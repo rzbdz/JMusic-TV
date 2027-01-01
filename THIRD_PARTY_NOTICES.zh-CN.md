@@ -29,6 +29,34 @@ YesPlayMusic 按 GNU 通用公共许可证第 3 版发布（见 [LICENSE](LICENS
 
 完整的依赖列表及确切版本见 [pubspec.lock](pubspec.lock)。
 
+### AM for TV（MIT 许可）
+
+TV 播放详情页（`lib/tv/np/`）的部分动效、布局与背景处理方式改编自 [AM for TV](https://github.com/Sam20060720/am_atv)，仅用于注明来源，不代表其认可本分支。
+
+```text
+MIT License
+
+Copyright (c) 2026 AM for TV contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ## 商标
 
 YesPlayMusic 不内置任何音乐服务。本仓库或插件中提到的第三方音乐服务名称是其各自所有者的商标，仅用于说明兼容性。
