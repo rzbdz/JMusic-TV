@@ -119,15 +119,135 @@ Widget _rows({
   ),
 );
 
+/// TV playlist rows: 64-high rows with 4 gap, inside the list's 28 side padding,
+/// each with an index, 52 cover, title and artist lines, and a duration.
+Widget _tvPlaylistRows() => ClipRect(
+  child: OverflowBox(
+    alignment: Alignment.topLeft,
+    maxHeight: double.infinity,
+    child: Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Column(
+        children: [
+          for (var i = 0; i < 12; i++)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(28, 0, 28, 4),
+              child: SizedBox(
+                height: 64,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  child: Row(
+                    children: [
+                      SizedBox(width: 44, child: Center(child: _text(14, 12))),
+                      _box(w: 52, h: 52, r: 8),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _text(_widths[i % _widths.length], 18),
+                            const SizedBox(height: 3),
+                            _text(_widths[i % _widths.length] * 0.5, 12),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      _text(36, 14),
+                      const SizedBox(width: 8),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    ),
+  ),
+);
+
 // ───── Album ─────
 
 /// Final · album page: a 400-wide cover and info on the left, track list on the right.
 class AlbumSkeleton extends StatelessWidget {
   const AlbumSkeleton({super.key});
 
+  /// TV: a 300-wide column with a 240 cover, 32pt title and 48-high buttons; 60-high track rows.
+  Widget _tv(BuildContext context, AppState app) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 40),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: 300,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SizedBox(height: 20),
+              BackBtn(onTap: app.back),
+              const SizedBox(height: 24),
+              _Shine(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _box(w: 240, h: 240, r: 12, c: _bone),
+                    const SizedBox(height: 16),
+                    _text(72, 13),
+                    const SizedBox(height: 8),
+                    _text(220, 30),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        _dot(28),
+                        const SizedBox(width: 10),
+                        _text(96, 15),
+                      ],
+                    ),
+                    const SizedBox(height: 24),
+                    Row(
+                      children: [
+                        _box(w: 112, h: 48, r: 24),
+                        for (var i = 0; i < 3; i++) ...[
+                          const SizedBox(width: 10),
+                          _dot(48),
+                        ],
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 64),
+        Expanded(
+          child: _Shine(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const SizedBox(height: 96),
+                SizedBox(
+                  height: 28,
+                  child: Row(
+                    children: [_text(48, 20), const Spacer(), _text(96, 13)],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Container(height: 1, color: P.line),
+                const SizedBox(height: 12),
+                Expanded(child: _rows(h: 60, gap: 2)),
+              ],
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final app = context.appRead;
+    if (tvLayout) return _tv(context, app);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 40),
       child: Row(
@@ -211,6 +331,7 @@ class PlaylistSkeleton extends StatelessWidget {
   Widget build(BuildContext context) {
     final app = context.appRead;
     if (mobileLayout && !tvLayout) return _phone(context, app);
+    if (tvLayout) return _tv(context, app);
     return Stack(
       children: [
         Positioned(left: 40, top: 20, child: BackBtn(onTap: app.back)),
@@ -299,6 +420,83 @@ class PlaylistSkeleton extends StatelessWidget {
     );
   }
 
+  /// TV: a 200 cover beside the title, meta, description and 52-high buttons,
+  /// then the filter button, sort tabs and count, then the 64-high rows.
+  Widget _tv(BuildContext context, AppState app) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(40, 24, 40, 0),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            BackBtn(onTap: app.back),
+            const SizedBox(width: 24),
+            Expanded(
+              child: _Shine(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _box(w: 200, h: 200, r: 18, c: _bone),
+                    const SizedBox(width: 32),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const SizedBox(height: 4),
+                          _text(64, 14),
+                          const SizedBox(height: 8),
+                          _text(260, 30),
+                          const SizedBox(height: 10),
+                          _text(160, 15),
+                          const SizedBox(height: 8),
+                          _text(560, 14),
+                          const SizedBox(height: 8),
+                          _text(420, 14),
+                          const SizedBox(height: 20),
+                          Row(
+                            children: [
+                              _box(w: 112, h: 52, r: 26),
+                              for (var i = 0; i < 3; i++) ...[
+                                const SizedBox(width: 12),
+                                _dot(52),
+                              ],
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+      const SizedBox(height: 20),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 40),
+        child: _Shine(
+          child: Row(
+            children: [
+              _box(w: 320, h: 44, r: 22),
+              const SizedBox(width: 24),
+              _text(36, 14),
+              const SizedBox(width: 24),
+              _text(68, 14),
+              const SizedBox(width: 24),
+              _text(68, 14),
+              const Spacer(),
+              _text(140, 14),
+            ],
+          ),
+        ),
+      ),
+      const SizedBox(height: 10),
+      Expanded(child: _Shine(child: _tvPlaylistRows())),
+    ],
+  );
+
   /// Phones: same stack as the loaded page — cover, title, meta, description,
   /// buttons, section head, search box, sort tabs, rows — on the page wash.
   Widget _phone(BuildContext context, AppState app) {
@@ -377,6 +575,7 @@ class ArtistSkeleton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final app = context.appRead;
+    final tv = tvLayout;
     return ClipRect(
       child: SingleChildScrollView(
         physics: const NeverScrollableScrollPhysics(),
@@ -392,19 +591,26 @@ class ArtistSkeleton extends StatelessWidget {
                 children: [
                   Row(
                     children: [
-                      _dot(148),
+                      _dot(tv ? 104 : 148),
                       const SizedBox(width: 32),
                       Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           _text(36, 13),
-                          const SizedBox(height: 12),
-                          _text(320, 52),
+                          SizedBox(height: tv ? 4 : 12),
+                          _text(tv ? 200 : 320, tv ? 32 : 52),
                         ],
                       ),
                       const Spacer(),
-                      _box(w: 96, h: 48, r: 24),
-                      const SizedBox(width: 10),
+                      if (tv) ...[
+                        _box(w: 112, h: 48, r: 24),
+                        const SizedBox(width: 10),
+                        _box(w: 104, h: 48, r: 24),
+                        const SizedBox(width: 10),
+                      ] else ...[
+                        _box(w: 96, h: 48, r: 24),
+                        const SizedBox(width: 10),
+                      ],
                       _dot(48),
                     ],
                   ),
@@ -443,17 +649,20 @@ class ArtistSkeleton extends StatelessWidget {
                             ),
                             const SizedBox(height: 14),
                             for (var i = 0; i < 5; i++)
-                              SizedBox(
-                                height: 52,
-                                child: Row(
-                                  children: [
-                                    _box(w: 40, h: 40, r: 6),
-                                    const SizedBox(width: 12),
-                                    _text(_widths[i]),
-                                    const Spacer(),
-                                    _text(32, 12),
-                                    const SizedBox(width: 20),
-                                  ],
+                              Padding(
+                                padding: EdgeInsets.only(bottom: tv ? 4 : 0),
+                                child: SizedBox(
+                                  height: 52,
+                                  child: Row(
+                                    children: [
+                                      _box(w: 40, h: 40, r: 6),
+                                      const SizedBox(width: 12),
+                                      _text(_widths[i]),
+                                      const Spacer(),
+                                      _text(32, 12),
+                                      const SizedBox(width: 20),
+                                    ],
+                                  ),
                                 ),
                               ),
                           ],
