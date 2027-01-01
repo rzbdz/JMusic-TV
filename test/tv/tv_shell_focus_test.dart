@@ -1,7 +1,9 @@
 // TV shell: Now Playing is the root layer (auto-opened when the restored
-// queue or playback starts from the page); the browse layer keeps the rail
-// and the mini player reachable with the D-pad; reduced motion makes the
-// layer and page switches instant.
+// queue or playback starts from the page) and the only D-pad-reachable layer
+// while open; the browse layer has no bottom mini player — the cover at the
+// top of the rail opens Now Playing instead; the rail and the page route the
+// D-pad between each other; reduced motion makes the layer and page switches
+// instant.
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -39,6 +41,11 @@ Future<void> _frames(WidgetTester t, [int n = 12]) async {
   }
 }
 
+Future<void> _press(WidgetTester t, LogicalKeyboardKey key) async {
+  await t.sendKeyEvent(key);
+  await _frames(t, 3);
+}
+
 void main() {
   late AppState app;
 
@@ -74,11 +81,24 @@ void main() {
     // Reduced motion: no slide animation, the page is up at once.
     expect(find.byType(NowPlayingHost), findsOneWidget);
     expect(_focusIn<NowPlayingHost>(), isTrue, reason: 'focus: $_focusedKey');
-    // The browse layer behind it cannot take the D-pad.
-    await t.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
-    await _frames(t, 3);
-    expect(_focusIn<MiniPlayer>() || _focusIn<Rail>(), isFalse);
+    // The browse layer behind it is excluded from focus: no D-pad direction
+    // leaks back into the rail, the feed or the (now absent) player bar.
+    expect(find.byType(MiniPlayer), findsNothing);
+    for (final key in [
+      LogicalKeyboardKey.arrowLeft,
+      LogicalKeyboardKey.arrowRight,
+      LogicalKeyboardKey.arrowUp,
+      LogicalKeyboardKey.arrowDown,
+      LogicalKeyboardKey.arrowUp,
+      LogicalKeyboardKey.arrowDown,
+    ]) {
+      await _press(t, key);
+      expect(_focusIn<NowPlayingHost>(), isTrue, reason: 'after $key');
+      expect(_focusIn<Rail>() || _focusIn<PageHost>(), isFalse);
+    }
     expect(t.takeException(), isNull);
+    // Let the startup toast/retry timers settle.
+    await t.pump(const Duration(seconds: 3));
   });
 
   testWidgets('TV: no queue launches into the browse layer, rail focused', (
@@ -87,52 +107,77 @@ void main() {
     await boot(t);
     expect(app.npOpen, isFalse);
     expect(_focusIn<Rail>(), isTrue, reason: 'focused: ${_focusedKey()}');
-    expect(find.byType(MiniPlayer), findsOneWidget);
+    // The TV browse layer has no bottom mini player.
+    expect(find.byType(MiniPlayer), findsNothing);
+    // Without a queue there is no Now Playing cover either.
+    expect(find.byKey(const ValueKey('rail-now')), findsNothing);
     // D-pad right leaves the rail for the page.
-    await t.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-    await _frames(t, 3);
+    await _press(t, LogicalKeyboardKey.arrowRight);
     expect(_focusIn<Rail>(), isFalse);
     expect(_focusIn<PageHost>(), isTrue, reason: 'focused: ${_focusedKey()}');
     // D-pad left comes back to the rail from the page.
     for (var i = 0; i < 12 && !_focusIn<Rail>(); i++) {
-      await t.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
-      await _frames(t, 3);
+      await _press(t, LogicalKeyboardKey.arrowLeft);
     }
     expect(_focusIn<Rail>(), isTrue, reason: 'focused: ${_focusedKey()}');
     expect(t.takeException(), isNull);
   });
 
-  testWidgets('TV: mini player is reachable and has no volume slider', (
-    t,
-  ) async {
+  testWidgets('TV: rail now-playing cover opens Now Playing', (t) async {
     await boot(t);
-    // A queue appears (e.g. restored after a pause, or added by MCP).
+    // A queue appears (restored after a pause, or added by MCP): the cover
+    // replaces the hidden mini player at the top of the rail.
     app.queue = [_track('a')];
     app.notifyListeners();
     await _frames(t);
-    expect(find.byType(MiniPlayer), findsOneWidget);
-    expect(
-      find.descendant(
-        of: find.byType(MiniPlayer),
-        matching: find.byType(VolumeSeg),
-      ),
-      findsNothing,
-    );
-    // Down from the rail walks to the mini player bar.
-    for (var i = 0; i < 12 && !_focusIn<MiniPlayer>(); i++) {
-      await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-      await _frames(t, 3);
+    expect(find.byType(MiniPlayer), findsNothing);
+    expect(find.byKey(const ValueKey('rail-now')), findsOneWidget);
+    expect(find.byType(RailNowCover), findsOneWidget);
+
+    // From the Home button, UP reaches the cover above it.
+    expect(_focusIn<Rail>(), isTrue, reason: 'focused: ${_focusedKey()}');
+    for (var i = 0; i < 6 && _focusedKey() != 'rail-now'; i++) {
+      await _press(t, LogicalKeyboardKey.arrowUp);
     }
-    expect(_focusIn<MiniPlayer>(), isTrue, reason: 'focused: ${_focusedKey()}');
-    // Walk to the Now Playing segment (the left-most control) and open it.
-    for (var i = 0; i < 12 && _focusedKey() != 'mini-now-seg'; i++) {
-      await t.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
-      await _frames(t, 3);
-    }
-    expect(_focusedKey(), 'mini-now-seg');
+    expect(_focusedKey(), 'rail-now');
+
+    // UP at the top of the rail wraps to the bottom (the avatar); DOWN wraps
+    // back to the cover.
+    await _press(t, LogicalKeyboardKey.arrowUp);
+    expect(_focusedKey(), 'sidebar-avatar');
+    await _press(t, LogicalKeyboardKey.arrowDown);
+    expect(_focusedKey(), 'rail-now');
+
+    // OK opens Now Playing and the overlay takes the focus.
     await t.sendKeyEvent(LogicalKeyboardKey.select);
     await _frames(t);
     expect(app.npOpen, isTrue);
+    expect(find.byType(NowPlayingHost), findsOneWidget);
+    expect(_focusIn<NowPlayingHost>(), isTrue, reason: 'focused: ${_focusedKey()}');
+    // UP in Now Playing stays in Now Playing, never back to the rail/feed.
+    await _press(t, LogicalKeyboardKey.arrowUp);
+    expect(_focusIn<NowPlayingHost>(), isTrue, reason: 'focused: ${_focusedKey()}');
+    expect(_focusIn<Rail>() || _focusIn<PageHost>(), isFalse);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('TV: page down at the bottom edge stays in the page', (
+    t,
+  ) async {
+    await boot(t);
+    await _press(t, LogicalKeyboardKey.arrowRight);
+    expect(_focusIn<PageHost>(), isTrue, reason: 'focused: ${_focusedKey()}');
+    for (var i = 0; i < 8; i++) {
+      await _press(t, LogicalKeyboardKey.arrowDown);
+      expect(_focusIn<PageHost>(), isTrue, reason: 'after down $i');
+      expect(_focusIn<NowPlayingHost>() || _focusIn<Rail>(), isFalse);
+      expect(app.npOpen, isFalse);
+    }
+    // Up at the top of the page also stays in the page.
+    for (var i = 0; i < 4; i++) {
+      await _press(t, LogicalKeyboardKey.arrowUp);
+      expect(_focusIn<PageHost>(), isTrue, reason: 'after up $i');
+    }
     expect(t.takeException(), isNull);
   });
 
@@ -140,8 +185,7 @@ void main() {
     await boot(t);
     expect(app.npOpen, isFalse);
     // Focus is in the page (right from the rail).
-    await t.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-    await _frames(t, 3);
+    await _press(t, LogicalKeyboardKey.arrowRight);
     expect(_focusIn<PageHost>(), isTrue);
 
     // Playing a list from the page (what a track / album / playlist tap does).
@@ -154,7 +198,25 @@ void main() {
     await t.pump(const Duration(seconds: 3));
   });
 
-  testWidgets('TV: desktop keeps the volume slider and slide transition', (
+  testWidgets('TV: rail cover has no ticker under reduced motion', (
+    t,
+  ) async {
+    await boot(t, queue: [_track('a')]);
+    // Launch opens Now Playing; close it to see the browse layer.
+    app.closeNowPlaying();
+    await _frames(t);
+    expect(find.byType(RailNowCover), findsOneWidget);
+    // A playing track with reduced motion must not animate the equalizer:
+    // pumping plain frames schedules no transient callbacks from the cover.
+    expect(
+      t.binding.transientCallbackCount,
+      0,
+      reason: 'no continuous ticker on TV reduce motion',
+    );
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('TV: desktop keeps the mini player, volume slider, no cover', (
     t,
   ) async {
     app.queue = [_track('a')];
@@ -166,6 +228,7 @@ void main() {
     addTearDown(t.view.reset);
     await t.pumpWidget(appFor(app));
     await _frames(t);
+    expect(find.byType(MiniPlayer), findsOneWidget);
     expect(
       find.descendant(
         of: find.byType(MiniPlayer),
@@ -173,6 +236,7 @@ void main() {
       ),
       findsOneWidget,
     );
+    expect(find.byKey(const ValueKey('rail-now')), findsNothing);
     expect(app.npOpen, isFalse);
     await t.pump(const Duration(seconds: 1));
   });

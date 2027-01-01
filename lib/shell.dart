@@ -235,12 +235,11 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
   /// The rail on the left of a TV.
   final FocusScopeNode _railScope = FocusScopeNode(debugLabel: 'tv-rail');
 
-  /// The mini player bar at the bottom of a TV.
-  final FocusScopeNode _bottomScope = FocusScopeNode(debugLabel: 'tv-mini');
-
-  /// Wraps the rail, the page area and the mini player. The D-pad moves within
-  /// a region with Flutter's directional traversal; at the edges
-  /// [TvShellFocusAction] hands the focus to the neighbouring region.
+  /// Wraps the rail and the page area. The D-pad moves within a region with
+  /// Flutter's directional traversal; at the edges [TvShellFocusAction] hands
+  /// the focus to the neighbouring region. On a TV the browse layer has no
+  /// bottom player bar (Now Playing opens from the cover on the rail), so
+  /// there is no third region.
   final FocusScopeNode _shellScope = FocusScopeNode(
     debugLabel: 'tv-shell',
     traversalEdgeBehavior: TraversalEdgeBehavior.closedLoop,
@@ -366,9 +365,9 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
   /// Focuses the page when no real control of the shell holds the focus
   /// (startup, page change, Now Playing closed). The remembered item of the
   /// page is restored first, then the first focusable one; the new page may
-  /// still be loading, so it keeps trying briefly. Focus on the rail, the mini
-  /// player, a dialog or a control is never taken away. A focus left on a
-  /// removed widget (e.g. the closing Now Playing page) does not count.
+  /// still be loading, so it keeps trying briefly. Focus on the rail, a dialog
+  /// or a control is never taken away. A focus left on a removed widget (e.g.
+  /// the closing Now Playing page) does not count.
   void _ensureContentFocus({int attempts = 15}) {
     if (!tvLayout || !mounted) return;
     final token = ++_focusToken;
@@ -380,8 +379,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
           f != null &&
           f is! FocusScopeNode &&
           (f.ancestors.contains(_contentScope) ||
-              f.ancestors.contains(_railScope) ||
-              f.ancestors.contains(_bottomScope));
+              f.ancestors.contains(_railScope));
       if (held) return;
       final remembered = _contentScope.focusedChild;
       if (remembered != null &&
@@ -406,7 +404,6 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
     _app?.removeListener(_onAppChanged);
     _contentScope.dispose();
     _railScope.dispose();
-    _bottomScope.dispose();
     _shellScope.dispose();
     _npController.dispose();
     super.dispose();
@@ -471,19 +468,19 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
       children: [
         if (full) ...[
           const Positioned.fill(child: RepaintBoundary(child: PageHost())),
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            child: TipScope(
-              child: RepaintBoundary(
-                child: _tvRegion(
-                  _bottomScope,
-                  const MiniPlayer(onDark: true, collapse: true),
+          // On a TV the browse layer has no bottom player bar; Now Playing is
+          // the root layer and the rail cover is its shortcut.
+          if (!tvLayout)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: TipScope(
+                child: RepaintBoundary(
+                  child: const MiniPlayer(onDark: true, collapse: true),
                 ),
               ),
             ),
-          ),
         ] else ...[
           // Page, sidebar and player bar each get a RepaintBoundary, so the
           // player bar's progress updates don't re-record the whole page.
@@ -518,16 +515,20 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
             height: 72,
             child: DragWindow(),
           ),
-          Positioned(
-            left: 72,
-            right: 0,
-            bottom: 0,
-            child: TipScope(
-              child: RepaintBoundary(
-                child: _tvRegion(_bottomScope, const MiniPlayer()),
+          // Desktop/phone keep the floating player bar; a TV drops it (the
+          // D-pad could not reach it) in favour of the rail's Now Playing
+          // cover, so there is nothing below the page to own the focus.
+          if (!tvLayout)
+            Positioned(
+              left: 72,
+              right: 0,
+              bottom: 0,
+              child: TipScope(
+                child: RepaintBoundary(
+                  child: const MiniPlayer(),
+                ),
               ),
             ),
-          ),
         ],
       ],
     );
@@ -568,10 +569,11 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
           const Positioned.fill(child: SignInPromptLayer()),
           // Toasts sit at the bottom, 12 above the player bar, centered in the page area like the player bar:
           // floating player bar bottom 16 + height 64; on Now Playing the bar's bottom is 32 + height 72.
+          // On a TV the browse layer has no player bar, so toasts sit at the bottom edge.
           Positioned(
             left: full || app.npOpen ? 0 : 72,
             right: 0,
-            bottom: app.npOpen ? 116 : (app.hasQueue ? 92 : 32),
+            bottom: app.npOpen ? 116 : (!tvLayout && app.hasQueue ? 92 : 32),
             child: const ToastView(),
           ),
           // Windows has no system title bar; the caption buttons sit above every page
@@ -584,11 +586,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
       actions: tvLayout
           ? <Type, Action<Intent>>{
               DirectionalFocusIntent: TvShellFocusAction(
-                TvShellRegions(
-                  rail: _railScope,
-                  content: _contentScope,
-                  bottom: _bottomScope,
-                ),
+                TvShellRegions(rail: _railScope, content: _contentScope),
               ),
             }
           : const <Type, Action<Intent>>{},
@@ -597,7 +595,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
   }
 
   /// Gives a part of the browse layer its own focus scope on a TV, so the
-  /// shell can route the D-pad between the rail, the page and the mini player.
+  /// shell can route the D-pad between the rail and the page.
   Widget _tvRegion(FocusScopeNode scope, Widget child) =>
       tvLayout ? FocusScope(node: scope, child: child) : child;
 
@@ -1153,7 +1151,15 @@ class Rail extends StatelessWidget {
                     excludeFromSemantics: true,
                   ),
                 ),
-                const SizedBox(height: 36),
+                const SizedBox(height: 24),
+                // TV: Now Playing shortcut above Home, showing the current
+                // cover with a small equalizer. It replaces the bottom mini
+                // player bar, which a remote's D-pad could not reach.
+                if (tvLayout && app.hasQueue) ...[
+                  const RailNowCover(),
+                  const SizedBox(height: 16),
+                ] else
+                  const SizedBox(height: 12),
                 // Hidden when the current source provides no home or Discover (local mode has neither)
                 if (app.hasHome) ...[
                   _NavBtn(
@@ -1205,6 +1211,175 @@ class Rail extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// TV rail shortcut to Now Playing, above the Home button: the cover of the
+/// current track with a 3-bar equalizer overlay. OK opens Now Playing.
+///
+/// The bars move only while playing and only when motion is allowed; on a TV
+/// (reduced motion) they stay still and no ticker runs, so the rail costs no
+/// per-frame work. Paused tracks show the bars dimmed and the cover darkened.
+class RailNowCover extends StatefulWidget {
+  const RailNowCover({super.key});
+
+  @override
+  State<RailNowCover> createState() => _RailNowCoverState();
+}
+
+class _RailNowCoverState extends State<RailNowCover>
+    with SingleTickerProviderStateMixin {
+  static const _size = 48.0;
+  static const _radius = 15.0;
+
+  late final AnimationController _anim = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 900),
+  );
+  bool _running = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Only tick while playing with motion enabled; reduced motion (the TV
+    // default) keeps a still pose.
+    final run = context.app.playing && motionEnabled;
+    if (run == _running) return;
+    _running = run;
+    if (run) {
+      _anim.repeat();
+    } else {
+      _anim.stop();
+      _anim.value = 0;
+    }
+  }
+
+  @override
+  void dispose() {
+    _anim.dispose();
+    super.dispose();
+  }
+
+  Widget _bars(bool playing) {
+    // Still poses as fractions of the 8 px range above the 4 px base.
+    const stillPlaying = [0.55, 1.0, 0.75];
+    const stillPaused = [0.3, 0.5, 0.4];
+    return SizedBox(
+      height: 12,
+      child: AnimatedBuilder(
+        animation: _anim,
+        builder: (context, _) {
+          final t = _anim.value * 2 * math.pi;
+          return Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              for (var i = 0; i < 3; i++)
+                Padding(
+                  padding: EdgeInsets.only(left: i == 0 ? 0 : 2),
+                  child: Container(
+                    width: 3,
+                    height:
+                        4 +
+                        8 *
+                            (_running
+                                ? 0.4 +
+                                      0.6 *
+                                          (0.5 + 0.5 * math.sin(t + i * 2.1))
+                                : (playing
+                                      ? stillPlaying[i]
+                                      : stillPaused[i])),
+                    decoration: BoxDecoration(
+                      color: Color.fromRGBO(255, 255, 255, playing ? 0.95 : 0.7),
+                      borderRadius: BorderRadius.circular(1.5),
+                    ),
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.app;
+    final playing = app.playing;
+    final cover = app.track.cover;
+    return Tap(
+      key: const ValueKey('rail-now'),
+      tip: context.l10n.miniOpenNowPlaying,
+      onTap: () => app.openNowPlaying(),
+      focusRadius: _radius + 2,
+      builder: (_, h, p) => PressScale(
+        pressed: p,
+        child: SizedBox(
+          width: _size,
+          height: _size,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              ClipRSuperellipse(
+                borderRadius: BorderRadius.circular(_radius),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    if (cover.isNotEmpty)
+                      Cover(cover, w: _size, h: _size, r: 0)
+                    else
+                      DecoratedBox(
+                        decoration: squircle(_radius, color: P.raised),
+                        child: Center(
+                          child: Ico(
+                            'music',
+                            size: 24,
+                            color: navIcoMuted(P.dark),
+                          ),
+                        ),
+                      ),
+                    if (!playing) ColoredBox(color: ba(0.3)),
+                    // Scrim so the white bars stay readable on a bright cover.
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: Container(
+                        height: 18,
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [ba(0), ba(0.55)],
+                          ),
+                        ),
+                      ),
+                    ),
+                    Align(
+                      alignment: Alignment.bottomCenter,
+                      child: Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: _bars(playing),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              // Slight brightening on focus, matching the rail buttons.
+              IgnorePointer(
+                child: ClipRSuperellipse(
+                  borderRadius: BorderRadius.circular(_radius),
+                  child: AnimatedContainer(
+                    duration: fast,
+                    color: wa(h ? 0.12 : 0),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
