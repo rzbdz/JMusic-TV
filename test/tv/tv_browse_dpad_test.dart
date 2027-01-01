@@ -51,7 +51,7 @@ class _DemoSource extends Source {
   final info = const m.SourceInfo(id: 'demo', name: 'Demo');
 
   @override
-  Set<String> get ops => {Op.home, Op.browse, Op.playlist, Op.album};
+  Set<String> get ops => {Op.home, Op.browse, Op.playlist, Op.album, Op.search};
 
   @override
   Future<m.Browse> home() async => m.Browse(
@@ -109,6 +109,26 @@ class _DemoSource extends Source {
           kind: 'single',
           released: '2021-01-0${i + 1}',
         ),
+    ],
+  );
+
+  @override
+  Future<m.SearchResult> search(
+    String query,
+    m.SearchKind kind, {
+    int offset = 0,
+  }) async => m.SearchResult(
+    tracks: [
+      for (var i = 0; i < 5; i++)
+        m.Track(
+          id: 'sr$i',
+          name: 'Result $i',
+          source: 'demo',
+          duration: 180000,
+        ),
+    ],
+    playlists: [
+      for (var i = 0; i < 3; i++) m.Playlist(id: 'spl$i', name: 'List $i'),
     ],
   );
 
@@ -932,6 +952,89 @@ void main() {
     await _press(t, LogicalKeyboardKey.arrowDown);
     expect(_focusIn<LineTabs>(), isFalse);
     expect(belowTabs(), isTrue, reason: 'focus: ${_focusedRect()}');
+    await _frames(t, 12);
+    await t.pump(const Duration(seconds: 1));
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('TV search: field is a button (no keyboard), result tabs are focus = select', (
+    t,
+  ) async {
+    final app = AppState()..clearQueue();
+    addTearDown(app.dispose);
+    app.sources.add(_DemoSource());
+    app.setSource('demo');
+    await boot(t, app);
+    app.go('/search');
+    await _frames(t, 12);
+    // No text field until the user presses OK on the search button.
+    expect(find.byType(EditableText), findsNothing);
+    expect(_focusIn<PageHost>(), isFalse);
+    await _press(t, LogicalKeyboardKey.arrowRight);
+    expect(_focusIn<TvFilterButton>(), isTrue, reason: 'focus: ${_focusedKey()}');
+    expect(find.byType(EditableText), findsNothing);
+
+    // OK on the search button opens the dialog; typing and submitting runs
+    // the search and closes the dialog.
+    await t.sendKeyEvent(LogicalKeyboardKey.select);
+    await _frames(t, 12);
+    expect(find.byType(EditableText), findsOneWidget);
+    await t.enterText(find.byType(EditableText), 'demo');
+    await _frames(t, 4);
+    await t.testTextInput.receiveAction(TextInputAction.done);
+    await _frames(t, 30);
+    expect(find.byType(EditableText), findsNothing);
+    final lines = find.byType(LineTabs);
+    expect(lines, findsOneWidget);
+    LineTabs bar() => t.widget<LineTabs>(find.byType(LineTabs));
+    expect(bar().items.length, greaterThan(1));
+
+    // DOWN from the search button lands on the result tabs (Navigation bar).
+    expect(_focusIn<TvFilterButton>(), isTrue, reason: 'focus: ${_focusedKey()}');
+    await _press(t, LogicalKeyboardKey.arrowDown);
+    expect(_focusIn<LineTabs>(), isTrue, reason: 'focus: ${_focusedKey()}');
+    expect(bar().selected, 0);
+    final node = FocusManager.instance.primaryFocus;
+
+    // RIGHT / LEFT switch the result tab at once (no OK) and keep the focus on
+    // the bar; RIGHT at the end stays.
+    await _press(t, LogicalKeyboardKey.arrowRight);
+    expect(bar().selected, 1);
+    expect(identical(FocusManager.instance.primaryFocus, node), isTrue);
+    await _pressUntil(
+      t,
+      LogicalKeyboardKey.arrowRight,
+      () => bar().selected >= bar().items.length - 1,
+      max: 8,
+    );
+    final last = bar().selected;
+    expect(last, bar().items.length - 1);
+    await _press(t, LogicalKeyboardKey.arrowRight);
+    expect(bar().selected, last);
+    expect(identical(FocusManager.instance.primaryFocus, node), isTrue);
+    // OK on the tab bar is a no-op.
+    await _press(t, LogicalKeyboardKey.select);
+    expect(bar().selected, last);
+    expect(identical(FocusManager.instance.primaryFocus, node), isTrue);
+
+    // LEFT back to the first tab; LEFT again goes to the rail; RIGHT returns.
+    await _pressUntil(
+      t,
+      LogicalKeyboardKey.arrowLeft,
+      () => bar().selected == 0,
+      max: 8,
+    );
+    expect(bar().selected, 0);
+    expect(identical(FocusManager.instance.primaryFocus, node), isTrue);
+    await _press(t, LogicalKeyboardKey.arrowLeft);
+    expect(_focusIn<Rail>(), isTrue, reason: 'focus: ${_focusedKey()}');
+    await _press(t, LogicalKeyboardKey.arrowRight);
+    expect(_focusIn<LineTabs>(), isTrue, reason: 'focus: ${_focusedKey()}');
+
+    // DOWN from the tabs enters the results; UP returns to the tabs.
+    await _press(t, LogicalKeyboardKey.arrowDown);
+    expect(_focusIn<LineTabs>(), isFalse);
+    expect(_inContent(), isTrue, reason: 'focus: ${_focusedKey()}');
     await _frames(t, 12);
     await t.pump(const Duration(seconds: 1));
     expect(t.takeException(), isNull);
