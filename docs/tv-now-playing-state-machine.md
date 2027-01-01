@@ -52,10 +52,11 @@ heart under the artwork).
 
 `mode` · `prev` · **`play/pause`** · `next` · `trans?` · `queue`
 
-There is no like button in the row. The heart lives under the artwork, at the
-right end of the title block (outline red when not liked, solid red when
-liked); it is not remote-focusable — tap it with a pointer to toggle like
-(with the burst), or use the long-OK like gesture.
+There is no like button in the row. The heart (`NpHeart`) lives under the
+artwork, at the right end of the title block (thin `#F42850` outline when not
+liked, solid `#F42850` when liked); it is not remote-focusable — tap it with
+a pointer to toggle like (with the burst), or use the long-OK like gesture
+(bright `#FF2442` trace).
 
 - `mode` is the combined play-mode cycler: repeat off → repeat all → repeat
   one → shuffle → repeat off (its glyph follows the current mode).
@@ -79,7 +80,7 @@ liked); it is not remote-focusable — tap it with a pointer to toggle like
 | `OK` long | `Hidden` | `togglePlay()`, drop a lyric pick. Quick pause without pulling up the UI. |
 | `LEFT` short/long | `Hidden` | `prev(restart: false)` once per press (repeats swallowed). |
 | `RIGHT` short/long | `Hidden` | `next()` once per press. |
-| `UP` | `Hidden` | Move `sel` to `max(sel-1, 0)` starting from `lyricAnchorIndex` when `sel == null`; no playback change. If no lyrics: ignored (swallowed). Restarts the 3 s pick timeout. While picked, the lyric window centres on the pick. |
+| `UP` | `Hidden` | Move `sel` to `max(sel-1, 0)` starting from `lyricAnchorIndex` when `sel == null`; no playback change. If no lyrics: ignored (swallowed). Restarts the 3 s pick timeout. While picked, the picked line becomes the viewport anchor (rounded pick backdrop + accent marker on it). |
 | `DOWN` | `Hidden` | Move `sel` to `min(sel+1, last)`; same rules. Restarts the 3 s pick timeout. |
 | Pick timeout (3 s) | `Hidden` | A pick left without OK/UP/DOWN for `tvLyricPickTimeout` (3 s) clears itself: `sel = null`, lyrics return to following playback. |
 | `BACK` | `Hidden` | Leave the page (`handleBack`): if `exitHint` → 3 s exit rule (see below); else `closeNowPlaying()`. |
@@ -146,13 +147,27 @@ liked); it is not remote-focusable — tap it with a pointer to toggle like
 
 ## Visual states
 
-- Content margin: `edgeX = max(w × 0.10, 2/3 × artworkTopAtRest)` clamped
-  96–220 px (128 px at 1280×720) for the artwork column and the lyrics
-  column's right edge — the artwork is inset at least 2/3 of its top margin
-  from the left edge. The progress-line elapsed / remaining labels are flush
-  with the screen edges instead (16 px margin).
+The page is assembled from the `lib/tv/np/*` widgets (visuals fused from
+am_atv, MIT — see `THIRD_PARTY_NOTICES.md`); the state machine above stays
+ours.
+
+- **Background** (`NpBackdrop`): the cover sampled at 96 px, box-blurred
+  (3 × box r=10, ≈ σ 6 px at 96 px) and tone-mapped (desaturate 45 %, darken
+  to 28 %, lift to ≥ 45) — am_atv's `rememberBlurredBackdrop` recipe — drawn
+  full-screen as a 96 px bitmap (no live blur, no `BackdropFilter`, no
+  gradient wash), with a subtle bottom vignette (transparent → black α 0.45
+  over the bottom 35 %) for the progress line. Track changes debounce 300 ms
+  and crossfade 700 ms (instant under `reduceMotion`); a flat placeholder
+  (`#5B596C`) shows until the first bitmap resolves; static LRU cache of 8.
+- **Content margin**: `edgeX = max(w × 0.10, 2/3 × artworkTopAtRest)` clamped
+  96–220 px (128 px at 1280×720) for the artwork column. The lyric viewport
+  spans the right half to the right edge: left = `max(w × 0.43, edgeX + slot
+  + gap)` (560 px at 1280×720), right inset = `(w × 0.065).clamp(52, 80)`
+  (80 px at 1280×720), full height. The progress-line elapsed / remaining
+  labels are flush with the screen edges instead (16 px, 6 px above the
+  line).
 - **Three close cover scales, centre-scaled** (`tvControlsShownScale` 0.95,
-  `tvControlsPausedScale` 0.91):
+  `tvControlsPausedScale` 0.91; `NpCoverArt`):
   1. **At rest** (controls hidden, playing or paused): scale **1.0** — the
      largest cover, filling its slot anchored at the lyric baseline.
   2. **Controls shown + paused**: scale **0.91** — the minimum, only a little
@@ -160,74 +175,94 @@ liked); it is not remote-focusable — tap it with a pointer to toggle like
   3. **Controls shown + playing** (the 5 s auto-hide window): scale **0.95** —
      slightly smaller than rest, a touch larger than paused.
   The cover is drawn centred in a fixed slot (`edgeX`, `lyricsTop`, side =
-  the rest column width), so its centre never moves. The title, artist and
-  heart scale and shift with it (the title row's left edge and top are
-  derived from the same blend). The layout is calibrated on level (3) — the
-  title/artist block and the permanent button-row slot fit above the
-  labels in that geometry; (2) shares the exact same box geometry
-  (`sBox = 0.95`), so boxes never move between (2) and (3) — only the cover,
-  title, artist and heart change size. Scalars animate over ~300 ms
-  easeOutCubic (instant under `reduceMotion`; not tied to the system
-  animation scale, so playback still animates on the TV). Long (two-line)
-  titles shrink the whole left column slot in small steps so the button slot
-  always keeps ≥ 28 px clear of the progress-line labels.
-- Hidden / controls shown: rounded-rectangle cover (small radius
-  `cover × 0.04`, 10–16 px, with drop shadow) whose slot top aligns with the
-  lyric window top, title and artist under it, large lyrics on the right,
-  thin progress line at the bottom edge; the elapsed / remaining (`−`)
-  labels appear above the line only while the controls are shown. When the
-  controls are shown, the button row sits in a permanent fixed slot under
-  the title/artist (it fades in over ~180 ms; nothing above or below it
-  moves between level (2) and (3)).
-- Heart: under the artwork at the right end of the title row, right edge
-  flush with the (scaled) column's right edge, centred on the title line,
-  size = title size × 1.15, red outline (not liked) / solid red (liked), no
-  disc, ring or background; tap toggles like with the burst. During the
-  long-OK like gesture the heart itself is the indicator: its outline
-  traces from dim red to bright red along the edge from the bottom tip up
-  (draining when unliking).
-- Buttons: rounded squares (width = height; play 1.15× larger, same shape),
-  corner radius `0.22 × size` capped just under the artwork radius — always
-  tighter than the cover's corner; the row spans exactly the (scaled) column
+  the rest column width) and scales from its centre over 300 ms decelerate
+  `1 − (1 − t)^2.4` (am_atv; the title row's tween uses the same curve;
+  `NpCoverArt` keeps `AnimationBehavior.preserve`, so it still animates when
+  the system reports animations disabled; instant under `reduceMotion`).
+  Cover tracks crossfade 360 ms. The title, artist and heart scale and shift
+  with it; the boxes are calibrated on level (3), and (2) shares the exact
+  same box geometry (`sBox = 0.95`) — boxes never move between (2) and (3).
+  Long (two-line) titles shrink the whole left column slot in small steps so
+  the button slot keeps ≥ 28 px clear of the labels. Artwork: rounded
+  rectangle, radius = slot × 0.04 (15 px at 720p, clamped 10–24), drop shadow
+  blur = slot × 0.08, offset y = slot × 0.035, and a white α .08 inner
+  hairline.
+- **Title block** under the cover: title (w800, Inter wide, 1–2 lines, drop
+  shadow), artist (w600, 72 % white) with the animated **now-playing band
+  indicator** (`NpBandIndicator`, 0.8 × artist size, ≈ 7 px right of the
+  artist; a 3-bar synthetic rhythm while playing, decaying to rest dashes on
+  pause, static under `reduceMotion`, no ticker there), and the exit hint.
+  Title, artist and hint start **flush with the cover's left edge**; the
+  whole row starts at the scaled column's left edge and shifts with the
+  cover.
+- **Heart** (`NpHeart`): right end of the title row, right edge flush with
+  the (scaled) column's right edge, centred on the title line, side = title
+  size × 1.15 (vector heart ≈ 0.92 × 0.86 of its box), no disc, ring or
+  background. Resting = thin outline `#F42850` (α 0.90, stroke
+  `max(1.3, size × 0.05)`); liked = solid `#F42850`. During the long-OK like
+  gesture the heart is the indicator: the raw gesture progress 0 → 1 is
+  passed as `trace` — liking dims the outline to α 0.30 while a bright
+  `#FF2442` stroke sweeps from the bottom tip around the edge; unliking
+  fades the solid out while the same trace sweeps. A like landing plays a
+  520 ms burst (ring + eight petals to ≈ 1.6 × the heart box, painted outside
+  the box, never clipped). Tap toggles like immediately.
+- **Buttons** (`NpControlButton` inside `NpChromeFade`): the row stays
+  mounted in a permanent slot under the title/artist at the controls-shown
+  geometry and fades in 280 ms / out 360 ms `Cubic(0.39, 0.575, 0.565, 1)`
+  (preserve; instant under `reduceMotion`; hidden → `IgnorePointer`).
+  Rounded squares (play 1.15× larger), corner radius `0.22 × size` (always
+  tighter than the artwork's); the row spans exactly the (scaled) column
   width (`spaceBetween`, first/last button edges == column edges): five
-  regular buttons + the 1.15× play button + five 0.16× gaps fill the wide
-  is-six-button case (`column / 6.95`); unfocused = translucent white fill
-  with white glyph; focused = solid white fill with dark glyph and a slight
-  scale-up (1.07); no tray, no mask.
-- The one persistent progress line gains elapsed / remaining (`−`) labels
-  above its ends (16 px from the screen edges) when the controls are shown
-  and becomes focusable (white line, lifted 4 px with a thumb) while the
-  scrubber holds the focus. No second, overlay progress bar.
-- Lyrics: golden-ratio sizing (big ≈ `h × 0.072`, clamped 38–60; small =
-  big / 1.5; translation = small / 1.5; row = big × 1.87), line height 1.25
-  (current) / 1.22 (others), letter spacing 0.3 / 0.15 px; non-current rows
-  carry a slight gaussian blur (`small × 0.03`, half for a picked line).
-  The lyrics column is anchored to the rest column's right edge (`edgeX +
-  slot + gap`), so the lyrics never move or scale with the cover.
-- Lyrics window: **top-aligned while following playback** — the current
-  (singing) line is always the first row, its top on the lyric baseline
-  (= the cover slot's top, which is the cover's top at rest), the following
-  lines below it; past lines are not built.
-  Before the first timestamp (`lyricIndex < 0`) line 0 takes the top slot
-  and the current style. While a lyric is picked with UP/DOWN the window is
-  centred on the picked line (5 rows, 2 above / 2 below, marker on the
-  picked line, the sung line still big if in view); when the pick clears
-  (OK seeks, 3 s timeout, cancel) the window returns to top-aligned. At
-  most 5 rows; fewer when the height between the baseline and the bottom
-  margin cannot fit them.
-- Background: bright, airy wash derived from the cover's dominant hue via
-  the existing Dart quantizer (`CoverPalette.fromPixels`; no AndroidX
-  Palette): an opaque vertical gradient with lightness ≈ 0.50 → 0.32 → 0.20
-  and a small hue drift, plus an axis-aligned radial glow top-left
-  (lightness 0.65, alpha 0.72 → 0.26 → 0 at the edges; lightness capped at
-  0.72, saturation kept below 0.9). Achromatic covers keep the dark neutral
-  (0.20 / 0.12 / 0.07). No diagonal gradient, so no seam on the TV GPU. A
-  soft bottom vignette keeps the progress line and lyrics legible.
-- `reduceMotion` (TV default): transitions are instant (no animation tickers at
-  rest); the like fill and the like burst use `AnimationBehavior.preserve` so
-  they still play in full even when the system reports animations disabled;
-  the ring fill decision itself is timer-based. The three-scale transition
-  collapses to instant when `reduceMotion` is on.
+  regular buttons + the 1.15× play button + five 0.16× gaps fill the
+  six-button case (`column / 6.95`). Unfocused = white α .14 (α .22 when
+  `active` — shuffle / translation on; hover α .20) with a white glyph;
+  focused = solid white with a dark glyph (`#141416`), 1.07 scale-up over
+  140 ms, press 0.972 over 80 ms; the glyph is 0.46 × size (0.54 × for
+  play); no tray, no mask.
+- **Progress line** (`NpProgressLine`): one persistent edge-to-edge line at
+  the bottom (track white α .15, played white α .90). When the controls are
+  shown it gains elapsed / remaining (`−`, U+2212) labels 16 px from the
+  screen edges, 6 px above the line, and accepts tap/drag seeking (preview
+  while dragging, seek on release). Focused (scrubber): 150 ms tween to a
+  7 px capsule lifted 10 px off the bottom edge, a 14 px white thumb at the
+  playhead (≥ 4 px above the bottom edge) and brighter labels / track. No
+  second, overlay progress bar.
+- **Lyrics** (`NpLyricsView`): the viewport is the full height of the right
+  half. The **anchor** (the sung line, or line 0 before the first timestamp;
+  the picked line while a pick is active) sits at **26 % of the view height**
+  from the top (187.2 px at 720p), with past lines scrolled up above it and
+  upcoming lines below; only rows within ±8 of the anchor and the viewport
+  (plus 180 px overscan) are built. Type: active main `(h × 0.070).clamp(38,
+  60)` (50.4 px at 720p, w800, line height 1.24, letter spacing 0.25, α
+  0.96); neighbours × 0.64 (32.3 px, w700, α 0.42 at distance 1 → 0.34 / 0.28
+  / 0.25 / 0.22 / 0.20 further out); translation under the original: active ×
+  0.62 (α 0.70), neighbours × 0.70 of the neighbour size (α ≤ 0.40), 5 px gap;
+  row gap `(h × 0.0333).clamp(16, 32)` (24 px at 720p). Multi-line rows wrap
+  (up to 4 lines, no ellipsis).
+  - **Blur**: non-current rows are blurred stepwise by distance from the
+    anchor — nearest σ = neighbour size × `tvLyricBlurFactor` (0.03 ≈ 0.97 px
+    at 720p, our old level), then ×1.7 / ×2.4 / ×3, capped at 3 px; the
+    anchor and the singing line are crisp. Static per-row `ImageFiltered`,
+    no blur animation.
+  - **Motion** (all `AnimationBehavior.preserve`): when the anchor changes
+    every row FLIPs from its old screen position to the new one over 750 ms
+    `Cubic(0.4, 0.1, 0, 1)`, rows below the new anchor stagger 0 / 65 / 114 /
+    146 / 163 ms by distance, rows above start immediately; jumps of more
+    than 2 lines snap. A pick change (UP/DOWN) runs a plain 240 ms tween
+    without stagger. The anchor line scales 0.98 → 1.0 over 650 ms
+    (top-left pivot).
+  - **Fades**: `ShaderMask` (`BlendMode.dstIn`): top 9 % transparent → opaque;
+    bottom 24 % (controls shown) ↔ 14 % (hidden), animated 420 ms.
+  - **Pick**: the picked line is the anchor (crisp, bright) with a rounded
+    backdrop (white α .17, radius 16, ±8 px vertical) and the 5 px accent
+    marker at the left.
+- `reduceMotion` (TV default): `NpCoverArt`'s scale, `NpChromeFade`,
+  `NpControlButton` focus/press and `NpBackdrop`'s crossfade are instant, the
+  band indicator is static, the title-row tween collapses; the lyric FLIP
+  scroll / emphasis / fade controllers and the like trace and burst use
+  `AnimationBehavior.preserve` so they still play in full even when the
+  system reports animations disabled. The like-gesture timers are
+  timer-based, independent of animation status.
 
 ## Walkthroughs
 
