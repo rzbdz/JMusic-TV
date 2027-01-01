@@ -4,6 +4,7 @@ import '../cover_color.dart';
 import '../data.dart';
 import '../l10n/l10n.dart';
 import '../menus.dart';
+import '../motion.dart';
 import '../shell.dart';
 import '../state.dart';
 import '../theme.dart';
@@ -328,7 +329,14 @@ class _ArtistPageState extends State<ArtistPage> {
                     const SizedBox(height: 16),
                     AnimatedSwitcher(
                       transitionBuilder: fadeOnly,
-                      duration: const Duration(milliseconds: 260),
+                      duration: motion(const Duration(milliseconds: 260)),
+                      layoutBuilder: (cur, prev) => Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          for (final p in prev) ExcludeFocus(child: p),
+                          ?cur,
+                        ],
+                      ),
                       child: LayoutBuilder(
                         key: ValueKey(tab),
                         builder: (context, c) {

@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import '../data.dart';
 import '../l10n/l10n.dart';
 import '../menus.dart';
+import '../motion.dart';
 import '../music/models.dart' as m;
 import '../music/source.dart';
 import '../state.dart';
@@ -287,9 +288,15 @@ class _SearchResultsState extends State<SearchResults> {
                 ),
         ),
         Expanded(
+          // Instant on TV (reduceMotion); the outgoing tab is excluded from
+          // focus so UP/DOWN can't land on a result list that is fading out.
           child: AnimatedSwitcher(
             transitionBuilder: fadeOnly,
-            duration: const Duration(milliseconds: 220),
+            duration: motion(const Duration(milliseconds: 220)),
+            layoutBuilder: (cur, prev) => Stack(
+              alignment: Alignment.center,
+              children: [for (final p in prev) ExcludeFocus(child: p), ?cur],
+            ),
             child: _tabBody(active),
           ),
         ),

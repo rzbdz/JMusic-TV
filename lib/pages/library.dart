@@ -10,6 +10,7 @@ import '../cover_color.dart';
 import '../data.dart';
 import '../l10n/l10n.dart';
 import '../menus.dart';
+import '../motion.dart';
 import '../music/models.dart' as m;
 import '../sort_order.dart';
 import '../state.dart';
@@ -124,8 +125,11 @@ class LibraryPage extends StatelessWidget {
           );
       }
     }
+    // TV (reduceMotion): the tab cross-fade is instant, and the outgoing tab
+    // is excluded from focus so a quick DOWN can never land on its controls
+    // while it is fading out.
     final content = AnimatedSwitcher(
-      duration: const Duration(milliseconds: 280),
+      duration: motion(const Duration(milliseconds: 280)),
       switchInCurve: Curves.easeOutCubic,
       transitionBuilder: (c, a) => FadeTransition(
         opacity: a,
@@ -137,8 +141,10 @@ class LibraryPage extends StatelessWidget {
           child: c,
         ),
       ),
-      layoutBuilder: (cur, prev) =>
-          Stack(fit: StackFit.expand, children: [...prev, ?cur]),
+      layoutBuilder: (cur, prev) => Stack(
+        fit: StackFit.expand,
+        children: [for (final p in prev) ExcludeFocus(child: p), ?cur],
+      ),
       child: KeyedSubtree(key: ValueKey(tab), child: body),
     );
     // On a TV the header rows and the content are separate focus scopes, so
@@ -2745,7 +2751,11 @@ class _PlaylistsBodyState extends State<_PlaylistsBody> {
         );
         return AnimatedSwitcher(
           transitionBuilder: fadeOnly,
-          duration: const Duration(milliseconds: 260),
+          duration: motion(const Duration(milliseconds: 260)),
+          layoutBuilder: (cur, prev) => Stack(
+            alignment: Alignment.center,
+            children: [for (final p in prev) ExcludeFocus(child: p), ?cur],
+          ),
           child: ScrollEdgeFade(
             key: ValueKey(_playlistTab),
             child: GridView.builder(

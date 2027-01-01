@@ -548,6 +548,79 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
+  testWidgets('TV library: tab cross-fade is instant on TV and the outgoing tab cannot take focus', (
+    t,
+  ) async {
+    final app = libraryApp();
+    addTearDown(app.dispose);
+    app.replace('/library/albums');
+    await boot(t, app);
+    Finder tabSwitcher() => find
+        .descendant(
+          of: find.byType(LibraryPage),
+          matching: find.byType(AnimatedSwitcher),
+        )
+        .first;
+    final shelf = find.byKey(const ValueKey('library-shelf-scale'));
+    final songsList = find.descendant(
+      of: tabSwitcher(),
+      matching: find.byType(ListView),
+    );
+
+    // TV (reduceMotion auto): the 280 ms cross-fade collapses to zero.
+    expect(t.widget<AnimatedSwitcher>(tabSwitcher()).duration, Duration.zero);
+
+    // Go to the tab row and switch 专辑 -> 歌曲: the album shelf leaves the
+    // tree at once instead of lingering as a focus target.
+    await _enterContent(t);
+    await _press(t, LogicalKeyboardKey.arrowUp);
+    await _press(t, LogicalKeyboardKey.arrowUp);
+    expect(_focusIn<LineTabs>(), isTrue, reason: 'focus: ${_focusedKey()}');
+    expect(shelf, findsOneWidget);
+    await _press(t, LogicalKeyboardKey.arrowLeft);
+    expect(app.path, '/library/songs');
+    await t.pump();
+    expect(shelf, findsNothing, reason: 'instant switch on TV');
+    expect(songsList, findsWidgets);
+
+    // Force full animations on (pref off): the switch 歌曲 -> 专辑 builds the
+    // albums entry with the 280 ms fade; switching straight back makes that
+    // album page the outgoing child, which still paints while fading out.
+    debugSetReduceMotionPref(kReduceMotionOff);
+    await _press(t, LogicalKeyboardKey.arrowRight);
+    expect(app.path, '/library/albums');
+    expect(
+      t.widget<AnimatedSwitcher>(tabSwitcher()).duration,
+      const Duration(milliseconds: 280),
+    );
+    await _press(t, LogicalKeyboardKey.arrowLeft);
+    expect(app.path, '/library/songs');
+    // _press pumped 150 ms of the 280 ms fade: the outgoing album page is
+    // still in the tree ...
+    expect(shelf, findsOneWidget, reason: 'still fading out');
+    // ... but wrapped in ExcludeFocus(excluding: true) so it is out of the
+    // focus tree and DOWN lands on the new songs content instead.
+    final outgoing = find.byKey(const ValueKey('albums'));
+    expect(outgoing, findsOneWidget);
+    final wrappers = t.widgetList<ExcludeFocus>(
+      find.ancestor(of: outgoing, matching: find.byType(ExcludeFocus)),
+    );
+    expect(
+      wrappers.any((w) => w.excluding),
+      isTrue,
+      reason: 'outgoing tab must be excluded from the focus tree',
+    );
+    await _press(t, LogicalKeyboardKey.arrowDown);
+    expect(_focusIn<TextTabs>(), isTrue, reason: 'focus: ${_focusedKey()}');
+    expect(t.widget<TextTabs>(find.byType(TextTabs)).labels.first, '加入时间');
+    await _press(t, LogicalKeyboardKey.arrowDown);
+    expect(_inContent(), isTrue, reason: 'focus: ${_focusedKey()}');
+    await t.pump(const Duration(seconds: 1));
+    expect(shelf, findsNothing);
+    debugSetReduceMotionPref(kReduceMotionAuto);
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('TV library: every tab routes content UP -> sort/filter row -> tab row', (
     t,
   ) async {

@@ -11,6 +11,7 @@ import 'package:flutter/widgets.dart';
 import '../data.dart';
 import '../l10n/l10n.dart';
 import '../menus.dart';
+import '../motion.dart';
 import '../music/models.dart' as m;
 import '../cache/requests.dart';
 import '../music/source.dart';
@@ -111,11 +112,15 @@ class _LoadedState<T> extends State<Loaded<T>> {
     }
     final ph = widget.placeholder;
     if (ph == null) return _body(v, Notice(context.l10n.stateLoading));
+    // Skeleton -> content fades on desktop/phones; instant on TV (reduceMotion),
+    // with the outgoing child excluded from focus.
     return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 260),
+      duration: motion(const Duration(milliseconds: 260)),
       switchInCurve: Curves.easeOut,
-      layoutBuilder: (cur, prev) =>
-          Stack(alignment: Alignment.topLeft, children: [...prev, ?cur]),
+      layoutBuilder: (cur, prev) => Stack(
+        alignment: Alignment.topLeft,
+        children: [for (final p in prev) ExcludeFocus(child: p), ?cur],
+      ),
       child: KeyedSubtree(
         key: ValueKey(v != null ? 1 : (_error != null ? 2 : 0)),
         child: _body(v, ph),
@@ -1014,10 +1019,12 @@ class _DiscoverState extends State<_Discover> {
         ...widget.head,
         _bars(loading),
         AnimatedSwitcher(
-          duration: const Duration(milliseconds: 260),
+          duration: motion(const Duration(milliseconds: 260)),
           switchInCurve: Curves.easeOut,
-          layoutBuilder: (cur, prev) =>
-              Stack(alignment: Alignment.topLeft, children: [...prev, ?cur]),
+          layoutBuilder: (cur, prev) => Stack(
+            alignment: Alignment.topLeft,
+            children: [for (final p in prev) ExcludeFocus(child: p), ?cur],
+          ),
           child: KeyedSubtree(
             key: ValueKey(cur != null ? _cacheKey : (err != null ? 2 : 0)),
             child: body,
