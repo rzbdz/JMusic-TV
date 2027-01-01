@@ -325,6 +325,17 @@ class PressScale extends StatelessWidget {
   }
 }
 
+/// The remote's OK keys: the D-pad centre (`select`), Enter, numpad Enter,
+/// space and the gamepad A button — the same set [TvFocusSelectBar] and the
+/// global TV input use. Custom `Focus.onKeyEvent` handlers on pages (e.g. the
+/// library album shelf) match this set so OK works like it does on a [Tap].
+bool isTvOkKey(LogicalKeyboardKey key) =>
+    key == LogicalKeyboardKey.select ||
+    key == LogicalKeyboardKey.enter ||
+    key == LogicalKeyboardKey.numpadEnter ||
+    key == LogicalKeyboardKey.space ||
+    key == LogicalKeyboardKey.gameButtonA;
+
 /// Duration of the TV focus feedback tweens (nav-bar highlight fade, card
 /// focus scale, segmented knob slide). They keep this duration on the TV even
 /// when the platform reports animations disabled — see [TvTween].

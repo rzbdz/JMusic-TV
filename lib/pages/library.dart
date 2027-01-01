@@ -732,7 +732,9 @@ class _AlbumsBodyState extends State<_AlbumsBody>
           _goTo(list, _target - 1);
           return KeyEventResult.handled;
         }
-        if (e.logicalKey == LogicalKeyboardKey.enter) {
+        // Every OK key the remote can send (select / Enter / numpad Enter /
+        // space / gamepad A), not just the keyboard's Enter.
+        if (isTvOkKey(e.logicalKey)) {
           app.go(AppState.albumRoute(list[_target].id));
           return KeyEventResult.handled;
         }

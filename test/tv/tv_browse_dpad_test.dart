@@ -639,6 +639,35 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
+  testWidgets('TV library albums: OK on the shelf opens the focused album (select and gamepad A)', (
+    t,
+  ) async {
+    final app = libraryApp();
+    addTearDown(app.dispose);
+    app.replace('/library/albums');
+    await boot(t, app);
+    // RIGHT from the rail: the shelf takes the focus.
+    await _press(t, LogicalKeyboardKey.arrowRight);
+    expect(_inContent(), isTrue, reason: 'focus: ${_focusedKey()}');
+    // The remote's OK is `select` (the D-pad centre), not the keyboard's Enter.
+    await _press(t, LogicalKeyboardKey.select);
+    await _frames(t, 8);
+    expect(app.path, startsWith('/album/'), reason: 'select opens the focused album');
+
+    // Back to the library: the shelf is focused again and gamepad A (or
+    // space) also opens the album.
+    app.back();
+    await _frames(t, 12);
+    expect(app.path, '/library/albums');
+    await _enterContent(t);
+    expect(_inContent(), isTrue, reason: 'focus: ${_focusedKey()}');
+    await _press(t, LogicalKeyboardKey.gameButtonA);
+    await _frames(t, 8);
+    expect(app.path, startsWith('/album/'), reason: 'gamepad A opens the focused album');
+    await t.pump(const Duration(seconds: 1));
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('TV library: content rows stop at the right end and leave left to rail', (
     t,
   ) async {
