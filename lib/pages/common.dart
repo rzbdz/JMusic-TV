@@ -384,6 +384,12 @@ class SearchFieldBar extends StatelessWidget {
 
 /// Sketch component `Tab/文字`; with `showLine` true it has a full-width divider and a selected indicator at the bottom (search page, plugin search page);
 /// with false it shows only text and count (library top navigation).
+///
+/// On a TV it is a gamepad-style Navigation control: the whole row is one
+/// focus stop, LEFT / RIGHT switch the tab immediately (no OK), and the
+/// focused bar gets an accent pill, accent underline and accent selected
+/// label while the other labels brighten. Pointer taps still pick a tab
+/// directly. Desktop and phone keep the per-tab [Tap].
 class LineTabs extends StatelessWidget {
   const LineTabs({
     super.key,
@@ -393,6 +399,7 @@ class LineTabs extends StatelessWidget {
     this.gap = 28,
     this.showLine = true,
     this.spread = false,
+    this.focusNode,
   });
 
   final List<(String label, String? count)> items;
@@ -404,61 +411,145 @@ class LineTabs extends StatelessWidget {
   /// Spread the tabs evenly across the full width (phones), ignoring [gap].
   final bool spread;
 
+  /// TV only: focus node of the bar's single focus stop (created internally
+  /// when null). See [TvFocusSelectBar] for when to pass a stable one.
+  final FocusNode? focusNode;
+
   @override
   Widget build(BuildContext context) {
-    Widget tabAt(int i, (String, String?) it) => Tap(
-      onTap: () => onChanged(i),
-      builder: (_, h, _) {
-        final active = i == selected;
-        final content = SizedBox(
-          height: 28,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              AnimatedDefaultTextStyle(
-                duration: fast,
-                style: ts(
-                  20,
+    final n = items.length;
+    final sel = n == 0 ? 0 : selected.clamp(0, n - 1);
+    Widget tabAt(
+      int i,
+      (String, String?) it, {
+      required bool hover,
+      required bool focused,
+    }) {
+      final active = i == sel;
+      final content = SizedBox(
+        height: 28,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            AnimatedDefaultTextStyle(
+              duration: fast,
+              style: ts(
+                20,
+                w: w700,
+                f: F.semi,
+                c: active
+                    ? (focused ? accent : P.ink)
+                    : (focused || hover ? P.muted : P.faint),
+              ),
+              child: CjkText(it.$1),
+            ),
+            if (it.$2 != null) ...[
+              const SizedBox(width: 6),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 2),
+                child: tx(
+                  it.$2!,
+                  13,
                   w: w700,
-                  f: F.semi,
-                  c: active ? P.ink : (h ? P.muted : P.faint),
+                  c: active
+                      ? (focused ? accent : P.muted)
+                      : (focused ? P.muted : P.faint),
+                  tnum: true,
                 ),
-                child: CjkText(it.$1),
               ),
-              if (it.$2 != null) ...[
-                const SizedBox(width: 6),
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 2),
-                  child: tx(
-                    it.$2!,
-                    13,
-                    w: w700,
-                    c: active ? P.muted : P.faint,
-                    tnum: true,
-                  ),
-                ),
+            ],
+          ],
+        ),
+      );
+      if (!showLine) return content;
+      return IntrinsicWidth(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            content,
+            const SizedBox(height: 6),
+            AnimatedOpacity(
+              duration: const Duration(milliseconds: 150),
+              opacity: active ? 1 : 0,
+              child: Container(height: 2, color: focused ? accent : P.ink),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (tvLayout) {
+      Widget pointerTab(int i, (String, String?) it, bool focused) => MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => onChanged(i),
+          child: tabAt(i, it, hover: false, focused: focused),
+        ),
+      );
+      final bar = TvFocusSelectBar(
+        focusNode: focusNode,
+        semanticLabel: n == 0 ? null : items[sel].$1,
+        onStep: (delta) {
+          final next = (sel + delta).clamp(0, n - 1);
+          if (next == sel) return false;
+          onChanged(next);
+          return true;
+        },
+        builder: (context, focused) => Stack(
+          clipBehavior: Clip.none,
+          children: [
+            TvFocusSelectHighlight(
+              focused: focused,
+              radius: 14,
+              inset: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            ),
+            Row(
+              mainAxisSize: showLine || spread
+                  ? MainAxisSize.max
+                  : MainAxisSize.min,
+              mainAxisAlignment: spread
+                  ? MainAxisAlignment.spaceBetween
+                  : MainAxisAlignment.start,
+              children: [
+                for (final (i, it) in items.indexed) ...[
+                  if (i > 0 && !spread) SizedBox(width: gap),
+                  if (spread)
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: pointerTab(i, it, focused),
+                      ),
+                    )
+                  else
+                    pointerTab(i, it, focused),
+                ],
               ],
-            ],
+            ),
+          ],
+        ),
+      );
+      if (!showLine) return bar;
+      return Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: Container(height: 1, color: P.dark ? wa(0.08) : P.line),
           ),
-        );
-        if (!showLine) return content;
-        return IntrinsicWidth(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              content,
-              const SizedBox(height: 6),
-              AnimatedOpacity(
-                duration: const Duration(milliseconds: 150),
-                opacity: active ? 1 : 0,
-                child: Container(height: 2, color: P.ink),
-              ),
-            ],
-          ),
-        );
-      },
+          bar,
+        ],
+      );
+    }
+
+    Widget tabDesktop(int i, (String, String?) it) => Tap(
+      onTap: () => onChanged(i),
+      builder: (_, h, _) => tabAt(i, it, hover: h, focused: false),
     );
     final row = Row(
       mainAxisSize: showLine || spread ? MainAxisSize.max : MainAxisSize.min,
@@ -474,11 +565,11 @@ class LineTabs extends StatelessWidget {
               child: FittedBox(
                 fit: BoxFit.scaleDown,
                 alignment: Alignment.centerLeft,
-                child: tabAt(i, it),
+                child: tabDesktop(i, it),
               ),
             )
           else
-            tabAt(i, it),
+            tabDesktop(i, it),
         ],
       ],
     );

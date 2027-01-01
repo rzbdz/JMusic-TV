@@ -5,6 +5,8 @@ import 'package:flutter/widgets.dart';
 import '../l10n/l10n.dart';
 import '../motion.dart';
 import '../theme.dart';
+import '../tv.dart';
+import 'focus_select.dart';
 import 'tap.dart';
 
 /// Small tag (Sketch component Tag: 28 high, capsule, white 8%, hover white 20%), tappable.
@@ -139,6 +141,12 @@ class CoverPill extends StatelessWidget {
 }
 
 /// Underlined text toggle like "Title A–Z / Release date".
+///
+/// On a TV it is a gamepad-style Navigation control: the whole row is one
+/// focus stop, LEFT / RIGHT move the underline immediately (no OK), and the
+/// focused bar gets an accent pill, accent selected label and accent
+/// underline while the other labels brighten. Pointer taps still pick a tab
+/// directly. Desktop and phone keep the per-tab [Tap].
 class TextTabs extends StatelessWidget {
   const TextTabs({
     super.key,
@@ -150,6 +158,7 @@ class TextTabs extends StatelessWidget {
     this.color,
     this.selectedColor,
     this.indicatorColor,
+    this.focusNode,
   });
   final List<String> labels;
   final int selected;
@@ -168,66 +177,114 @@ class TextTabs extends StatelessWidget {
   /// label moves the underline without shifting the rest of the row.
   final List<List<String>>? variants;
 
+  /// TV only: focus node of the bar's single focus stop (created internally
+  /// when null). See [TvFocusSelectBar] for when to pass a stable one.
+  final FocusNode? focusNode;
+
   @override
   Widget build(BuildContext context) {
-    final style = ts(13, w: w700, f: F.semi);
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (var i = 0; i < labels.length; i++) ...[
-          if (i > 0) SizedBox(width: gap),
-          Tap(
-            onTap: () => onChanged(i),
-            builder: (_, h, _) => IntrinsicWidth(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Stack(
-                    alignment: AlignmentDirectional.centerStart,
-                    children: [
-                      AnimatedDefaultTextStyle(
-                        duration: motion(fast),
-                        style: ts(
-                          13,
-                          w: w700,
-                          f: F.semi,
-                          c: i == selected
-                              ? (selectedColor ?? P.ink)
-                              : (color ?? (h ? P.muted : P.faint)),
-                        ),
-                        child: CjkText(labels[i]),
-                      ),
-                      // Invisible copies of the other labels this tab can show
-                      // keep its width fixed
-                      for (final variant in variants?[i] ?? const <String>[])
-                        if (variant != labels[i])
-                          ExcludeSemantics(
-                            child: Opacity(
-                              opacity: 0,
-                              child: DefaultTextStyle(
-                                style: style,
-                                child: CjkText(variant),
-                              ),
-                            ),
-                          ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  AnimatedOpacity(
-                    duration: motion(const Duration(milliseconds: 150)),
-                    opacity: i == selected ? 1 : 0,
-                    child: Container(
-                      height: 2,
-                      decoration: squircle(1, color: indicatorColor ?? P.ink),
+    final n = labels.length;
+    final sel = n == 0 ? 0 : selected.clamp(0, n - 1);
+    if (tvLayout) {
+      return TvFocusSelectBar(
+        focusNode: focusNode,
+        semanticLabel: n == 0 ? null : labels[sel],
+        onStep: (delta) {
+          final next = (sel + delta).clamp(0, n - 1);
+          if (next == sel) return false;
+          onChanged(next);
+          return true;
+        },
+        builder: (context, focused) => Stack(
+          clipBehavior: Clip.none,
+          children: [
+            TvFocusSelectHighlight(
+              focused: focused,
+              radius: 10,
+              inset: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            ),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (var i = 0; i < n; i++) ...[
+                  if (i > 0) SizedBox(width: gap),
+                  MouseRegion(
+                    cursor: SystemMouseCursors.click,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => onChanged(i),
+                      child: _tab(i, sel, hover: false, focused: focused),
                     ),
                   ),
                 ],
-              ),
+              ],
             ),
+          ],
+        ),
+      );
+    }
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var i = 0; i < n; i++) ...[
+          if (i > 0) SizedBox(width: gap),
+          Tap(
+            onTap: () => onChanged(i),
+            builder: (_, h, _) => _tab(i, sel, hover: h, focused: false),
           ),
         ],
       ],
+    );
+  }
+
+  /// One label slot: text as wide as its widest [variants] copy, with the
+  /// underline under the selected one.
+  Widget _tab(int i, int sel, {required bool hover, required bool focused}) {
+    final style = ts(13, w: w700, f: F.semi);
+    final active = i == sel;
+    final labelColor = active
+        ? (focused ? accent : (selectedColor ?? P.ink))
+        : (color ?? (focused || hover ? P.muted : P.faint));
+    final underlineColor = focused ? accent : (indicatorColor ?? P.ink);
+    return IntrinsicWidth(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Stack(
+            alignment: AlignmentDirectional.centerStart,
+            children: [
+              AnimatedDefaultTextStyle(
+                duration: motion(fast),
+                style: ts(13, w: w700, f: F.semi, c: labelColor),
+                child: CjkText(labels[i]),
+              ),
+              // Invisible copies of the other labels this tab can show
+              // keep its width fixed
+              for (final variant in variants?[i] ?? const <String>[])
+                if (variant != labels[i])
+                  ExcludeSemantics(
+                    child: Opacity(
+                      opacity: 0,
+                      child: DefaultTextStyle(
+                        style: style,
+                        child: CjkText(variant),
+                      ),
+                    ),
+                  ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          AnimatedOpacity(
+            duration: motion(const Duration(milliseconds: 150)),
+            opacity: active ? 1 : 0,
+            child: Container(
+              height: 2,
+              decoration: squircle(1, color: underlineColor),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

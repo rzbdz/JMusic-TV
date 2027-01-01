@@ -2,6 +2,7 @@
 
 export 'ui/buttons.dart';
 export 'ui/dialog.dart';
+export 'ui/focus_select.dart';
 export 'ui/frame_clock.dart';
 export 'ui/glass.dart';
 export 'ui/icons.dart';

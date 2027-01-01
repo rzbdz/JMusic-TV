@@ -1,0 +1,203 @@
+// TV gamepad-style "Navigation" controls: focus = select.
+//
+// See docs/tv-dpad-navigation.md. Navigation controls (tabs, segmented
+// controls, sort / filter bars) are not confirmed with OK: when the D-pad
+// lands on the bar the whole bar highlights, and LEFT / RIGHT switch the
+// active item immediately while the page content follows. [TvFocusSelectBar]
+// is the single focus stop all of those bars share; it never draws the
+// generic [Tap] focus ring — each bar paints its own whole-bar highlight.
+
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+
+import '../motion.dart';
+import '../theme.dart';
+
+/// Soft accent pill painted behind a whole underline-tab bar while the bar
+/// holds D-pad focus (see [TvFocusSelectBar]). It extends [inset] beyond the
+/// bar's layout box, so it must be placed in a [Stack] with `Clip.none` and
+/// never shifts the page layout.
+class TvFocusSelectHighlight extends StatelessWidget {
+  const TvFocusSelectHighlight({
+    super.key,
+    required this.focused,
+    required this.radius,
+    this.inset = const EdgeInsets.all(8),
+  });
+
+  final bool focused;
+  final double radius;
+  final EdgeInsets inset;
+
+  @override
+  Widget build(BuildContext context) {
+    return Positioned(
+      left: inset.left,
+      right: inset.right,
+      top: inset.top,
+      bottom: inset.bottom,
+      child: IgnorePointer(
+        child: AnimatedContainer(
+          duration: motion(fast),
+          decoration: squircle(
+            radius,
+            color: accent.withValues(alpha: focused ? 0.14 : 0),
+            side: BorderSide(
+              color: accent.withValues(alpha: focused ? 0.55 : 0),
+              width: 1.5,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A Navigation control for the TV layout: the whole bar is ONE focus stop.
+///
+/// [builder] is called with `focused == true` while the bar holds D-pad
+/// focus, so the bar paints its own whole-bar highlight (no per-item focus
+/// ring). LEFT / RIGHT call [onStep] with -1 / +1 straight away; return `true`
+/// from [onStep] when the selection changed to consume the key. Return `false`
+/// when the selection already sits at the end of the bar: the key is then
+/// left to the TV shell's row routing, so LEFT at the first item of a row
+/// goes to the rail and RIGHT moves on to the next control of the same row
+/// (or stops at the end of the row, per the shell's rules).
+///
+/// OK (remote select / enter / gamepad A) is deliberately a no-op: a
+/// Navigation bar is changed by focus, never confirmed, and pressing OK must
+/// not draw a confirm ring or trigger anything behind the bar. UP / DOWN are
+/// not intercepted, so the normal row-by-row traversal finds the bar as one
+/// stop and leaves it for the row above / below.
+///
+/// Focus retention: the bar keeps its own [FocusNode] for the lifetime of its
+/// element, so ordinary rebuilds — the host rebuilding with a new selection
+/// after [onStep], content below reloading — keep focus on the bar. If the
+/// host may rebuild the bar away (different widget type / key, an
+/// AnimatedSwitcher, a loading state replacing the header), give it a stable
+/// [focusNode] owned by the host and call `requestFocus()` again, or keep the
+/// bar at the same position in the tree with a stable key.
+class TvFocusSelectBar extends StatefulWidget {
+  const TvFocusSelectBar({
+    super.key,
+    required this.builder,
+    required this.onStep,
+    this.focusNode,
+    this.autofocus = false,
+    this.enabled = true,
+    this.semanticLabel,
+  });
+
+  /// Paints the bar; `focused` is true while the bar holds D-pad focus.
+  final Widget Function(BuildContext context, bool focused) builder;
+
+  /// Called with -1 for LEFT and +1 for RIGHT; returns whether the selection
+  /// moved (true consumes the key, false lets the shell move the focus).
+  final bool Function(int delta) onStep;
+
+  /// Optional host-owned focus node (TV only). Pass a stable node when the
+  /// bar may be rebuilt into another slot so the host can restore focus; when
+  /// null the bar creates its own node and keeps it across rebuilds.
+  final FocusNode? focusNode;
+
+  /// Takes the focus when nothing else has it.
+  final bool autofocus;
+
+  /// When false the bar is skipped by D-pad traversal and ignores LEFT/RIGHT.
+  final bool enabled;
+
+  /// Optional name read by screen readers (e.g. the active item).
+  final String? semanticLabel;
+
+  @override
+  State<TvFocusSelectBar> createState() => _TvFocusSelectBarState();
+}
+
+class _TvFocusSelectBarState extends State<TvFocusSelectBar> {
+  FocusNode? _ownNode;
+  bool _focused = false;
+
+  FocusNode get _node =>
+      widget.focusNode ?? (_ownNode ??= FocusNode(debugLabel: 'TvFocusSelectBar'));
+
+  @override
+  void dispose() {
+    _ownNode?.dispose();
+    super.dispose();
+  }
+
+  void _setFocused(bool focused) {
+    if (_focused == focused) return;
+    setState(() => _focused = focused);
+    if (focused) {
+      // Bring the focused bar into view when it lives in a scroll view
+      // (settings rows, long pages), like [Tap] does.
+      Scrollable.ensureVisible(
+        context,
+        alignment: 0.5,
+        duration: motion(const Duration(milliseconds: 140)),
+        curve: Curves.easeOut,
+      );
+    }
+  }
+
+  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    if (!widget.enabled) return KeyEventResult.ignored;
+    // Only act on key-down and auto-repeat (holding LEFT / RIGHT keeps
+    // stepping); key-ups are left alone.
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    final key = event.logicalKey;
+    final int delta;
+    if (key == LogicalKeyboardKey.arrowLeft) {
+      delta = -1;
+    } else if (key == LogicalKeyboardKey.arrowRight) {
+      delta = 1;
+    } else {
+      return KeyEventResult.ignored;
+    }
+    // Consume only when the selection actually moved; at the end of the bar
+    // the shell's row routing takes over (LEFT -> rail, RIGHT -> next row
+    // control or stop).
+    return widget.onStep(delta)
+        ? KeyEventResult.handled
+        : KeyEventResult.ignored;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final label = widget.semanticLabel;
+    Widget child = label == null
+        ? widget.builder(context, _focused)
+        : Semantics(
+            container: true,
+            label: label,
+            child: widget.builder(context, _focused),
+          );
+    return Shortcuts(
+      shortcuts: const <ShortcutActivator, Intent>{
+        SingleActivator(LogicalKeyboardKey.select): ActivateIntent(),
+        SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+        SingleActivator(LogicalKeyboardKey.numpadEnter): ActivateIntent(),
+        SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+        SingleActivator(LogicalKeyboardKey.gameButtonA): ActivateIntent(),
+      },
+      child: Actions(
+        actions: <Type, Action<Intent>>{
+          // OK on a Navigation bar: no confirmation, no ring, no action.
+          ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) => null),
+        },
+        child: Focus(
+          focusNode: _node,
+          autofocus: widget.autofocus,
+          canRequestFocus: widget.enabled,
+          skipTraversal: false,
+          onFocusChange: _setFocused,
+          onKeyEvent: _onKey,
+          child: child,
+        ),
+      ),
+    );
+  }
+}

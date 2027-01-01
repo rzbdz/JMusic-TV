@@ -4,6 +4,8 @@ import 'package:flutter/widgets.dart';
 
 import '../motion.dart';
 import '../theme.dart';
+import '../tv.dart';
+import 'focus_select.dart';
 import 'tap.dart';
 
 // ───────────── Switch / segments ─────────────
@@ -77,6 +79,11 @@ class Toggle extends StatelessWidget {
 }
 
 /// Segmented control with a white knob.
+///
+/// On a TV it is a gamepad-style Navigation control: the whole pill is one
+/// focus stop, the knob follows LEFT / RIGHT immediately (no OK), and the
+/// focused pill gets an accent ring with brighter labels. Pointer taps still
+/// pick a segment directly. Desktop and phone keep the per-segment [Tap].
 class Segmented extends StatelessWidget {
   const Segmented({
     super.key,
@@ -85,14 +92,20 @@ class Segmented extends StatelessWidget {
     required this.onChanged,
     required this.width,
     this.height = 36,
+    this.focusNode,
   });
   final List<String> labels;
   final int selected;
   final ValueChanged<int> onChanged;
   final double width, height;
 
+  /// TV only: focus node of the bar's single focus stop (created internally
+  /// when null). See [TvFocusSelectBar] for when to pass a stable one.
+  final FocusNode? focusNode;
+
   @override
   Widget build(BuildContext context) {
+    if (tvLayout) return _tv(context);
     final cw = (width - 8) / labels.length;
     return Container(
       width: width,
@@ -149,6 +162,98 @@ class Segmented extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  /// TV: focus = select. One focus stop for the pill; LEFT / RIGHT move the
+  /// knob right away, OK is a no-op, and the whole pill shows the focus.
+  Widget _tv(BuildContext context) {
+    final n = labels.length;
+    final cw = (width - 8) / n;
+    final sel = n == 0 ? 0 : selected.clamp(0, n - 1);
+    return TvFocusSelectBar(
+      focusNode: focusNode,
+      semanticLabel: n == 0 ? null : labels[sel],
+      onStep: (delta) {
+        final next = (sel + delta).clamp(0, n - 1);
+        if (next == sel) return false;
+        onChanged(next);
+        return true;
+      },
+      builder: (context, focused) => AnimatedContainer(
+        duration: motion(fast),
+        width: width,
+        height: height,
+        decoration: squircle(height / 2, color: focused ? P.hover : P.raised),
+        // Accent ring around the whole pill while focused (drawn in the
+        // foreground so the border never insets the segments).
+        foregroundDecoration: squircle(
+          height / 2,
+          side: BorderSide(
+            color: focused ? accent : accent.withValues(alpha: 0),
+            width: 2,
+          ),
+        ),
+        child: Stack(
+          children: [
+            AnimatedPositioned(
+              duration: motion(const Duration(milliseconds: 360)),
+              curve: motionCurve(const SpringCurve(bounce: 0.12)),
+              left: 4 + sel * cw,
+              top: 4,
+              width: cw,
+              height: height - 8,
+              child: Container(
+                decoration: squircle(
+                  (height - 8) / 2,
+                  color: P.thumb,
+                  shadows: motionShadows([
+                    BoxShadow(
+                      color: ba(0.25),
+                      blurRadius: 6,
+                      offset: const Offset(0, 2),
+                    ),
+                  ]),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(4),
+              child: Row(
+                children: [
+                  for (var i = 0; i < n; i++)
+                    SizedBox(
+                      width: cw,
+                      child: MouseRegion(
+                        cursor: SystemMouseCursors.click,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () {
+                            if (i != sel) onChanged(i);
+                          },
+                          child: Center(
+                            child: AnimatedDefaultTextStyle(
+                              duration: motion(fast),
+                              style: ts(
+                                13,
+                                w: w700,
+                                f: F.semi,
+                                c: i == sel
+                                    ? darkInk
+                                    : (focused ? P.ink : P.muted),
+                              ),
+                              child: CjkText(labels[i]),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
