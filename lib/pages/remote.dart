@@ -1294,51 +1294,12 @@ class _RemoteSearchPageState extends State<RemoteSearchPage> {
     });
   }
 
-  /// TV remote: down/up walk the open suggestion list, then leave the field
-  /// for the content; with no suggestions they leave at once. Enter picks the
-  /// highlighted suggestion, or submits the text when none is highlighted.
-  /// Left/right stay in the field to move the caret.
-  KeyEventResult _suggestionTvKey(FocusNode node, KeyEvent event) {
-    final key = event.logicalKey;
-    final down = key == LogicalKeyboardKey.arrowDown;
-    if (!down && key != LogicalKeyboardKey.arrowUp) {
-      if (event is KeyDownEvent &&
-          (key == LogicalKeyboardKey.enter ||
-              key == LogicalKeyboardKey.numpadEnter) &&
-          _activeSuggestion >= 0 &&
-          _suggestions.isNotEmpty) {
-        _word(_suggestions[_activeSuggestion]);
-        return KeyEventResult.handled;
-      }
-      if (event is KeyDownEvent && key == LogicalKeyboardKey.escape) {
-        _hideSuggestions();
-        return KeyEventResult.handled;
-      }
-      return KeyEventResult.ignored;
-    }
-    final open =
-        _suggestions.isNotEmpty &&
-        _supportsSuggestions(_src(context, widget.source));
-    if (open) {
-      if (down && _activeSuggestion < _suggestions.length - 1) {
-        _moveSuggestion(1);
-        return KeyEventResult.handled;
-      }
-      if (!down && _activeSuggestion > 0) {
-        _moveSuggestion(-1);
-        return KeyEventResult.handled;
-      }
-    }
-    _hideSuggestions();
-    node.focusInDirection(
-      down ? TraversalDirection.down : TraversalDirection.up,
-    );
-    return KeyEventResult.handled;
-  }
-
+  /// Desktop/phone only: there the search field is a live TextField in the
+  /// page. On TV the field is a [TvFilterButton] that edits the query in a
+  /// dialog and searches on confirm, so there are no in-page suggestions and
+  /// this handler is never installed on a TV focus node.
   KeyEventResult _suggestionKey(FocusNode node, KeyEvent event) {
     if (!mounted) return KeyEventResult.ignored;
-    if (tvLayout) return _suggestionTvKey(node, event);
     if (_suggestions.isEmpty ||
         !_supportsSuggestions(_src(context, widget.source))) {
       return KeyEventResult.ignored;
@@ -1463,6 +1424,8 @@ class _RemoteSearchPageState extends State<RemoteSearchPage> {
                   child: SizedBox(
                     key: _fieldKey,
                     child: tvLayout
+                        // TV: a dialog button (no typing in the page, so no
+                        // suggestion list either); results update on confirm.
                         ? TvFilterButton(
                             controller: _ctl,
                             placeholder: context.l10n.searchPlaceholder,
