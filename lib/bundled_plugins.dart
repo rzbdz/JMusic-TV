@@ -16,6 +16,7 @@ import 'package:path/path.dart' as p;
 
 import 'plugin/installer.dart';
 import 'plugin/manifest.dart';
+import 'tv.dart';
 import 'version.dart';
 
 /// A plugin bundled in `assets/bundled_plugins/<assetDir>/`.
@@ -166,6 +167,35 @@ Future<BundledPluginsResult> installBundledPlugins({
     failed: failed,
     defaultSource: defaultSource,
   );
+}
+
+/// TV builds default the bundled NetEase source to lossless FLAC.
+///
+/// Runs before the plugins load (and before [installBundledPlugins]) so the
+/// first start already picks the setting up. Only a missing `quality` key is
+/// seeded: an explicit choice, including the empty "follow the player" value,
+/// is left alone. Also resolves [tvLayout] for the rest of start-up.
+Future<void> seedTvPluginDefaults({required String supportDir}) async {
+  final prefs = _readPrefs(File(p.join(supportDir, 'prefs.json'))) ?? const {};
+  await initTvLayout(prefs['tv_mode'] as String?);
+  if (!tvLayout) return;
+  const id = 'youradoptyd.netease';
+  final file = File(p.join(supportDir, 'plugin-data', id, 'settings.json'));
+  Map<String, Object?> current = {};
+  if (file.existsSync()) {
+    try {
+      final old = jsonDecode(file.readAsStringSync());
+      if (old is Map) current = {for (final e in old.entries) '${e.key}': e.value};
+    } catch (_) {}
+  }
+  if (current.containsKey('quality')) return;
+  current['quality'] = 'lossless';
+  try {
+    file.parent.createSync(recursive: true);
+    file.writeAsStringSync(jsonEncode(current));
+  } on FileSystemException {
+    // A read-only data dir just means the setting falls back to the plugin default.
+  }
 }
 
 Future<void> _install(

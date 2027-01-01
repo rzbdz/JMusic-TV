@@ -173,4 +173,47 @@ void main() {
       expect(manifest['version'], '0.1.0');
     },
   );
+
+  group('seedTvPluginDefaults', () {
+    test('TV without a quality setting gets lossless', () async {
+      File(p.join(root.path, 'prefs.json')).writeAsStringSync(
+        jsonEncode({'tv_mode': 'on'}),
+      );
+      final settingsFile = File(
+        p.join(root.path, 'plugin-data', _netease, 'settings.json'),
+      )..createSync(recursive: true);
+      settingsFile.writeAsStringSync(jsonEncode({'cookie': 'keep'}));
+      await seedTvPluginDefaults(supportDir: root.path);
+      final settings =
+          jsonDecode(settingsFile.readAsStringSync()) as Map<String, Object?>;
+      expect(settings['quality'], 'lossless');
+      expect(settings['cookie'], 'keep');
+    });
+
+    test('an explicit choice is kept', () async {
+      File(p.join(root.path, 'prefs.json')).writeAsStringSync(
+        jsonEncode({'tv_mode': 'on'}),
+      );
+      final settingsFile = File(
+        p.join(root.path, 'plugin-data', _netease, 'settings.json'),
+      )..createSync(recursive: true);
+      settingsFile.writeAsStringSync(jsonEncode({'quality': ''}));
+      await seedTvPluginDefaults(supportDir: root.path);
+      final settings =
+          jsonDecode(settingsFile.readAsStringSync()) as Map<String, Object?>;
+      expect(settings['quality'], '');
+    });
+
+    test('phones are untouched', () async {
+      File(p.join(root.path, 'prefs.json')).writeAsStringSync(
+        jsonEncode({'tv_mode': 'off'}),
+      );
+      await seedTvPluginDefaults(supportDir: root.path);
+      expect(
+        File(p.join(root.path, 'plugin-data', _netease, 'settings.json'))
+            .existsSync(),
+        isFalse,
+      );
+    });
+  });
 }

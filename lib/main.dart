@@ -79,6 +79,12 @@ Future<void> main() async {
   // Install the plugins bundled in the APK (NetEase source + no-login fallback) before
   // the app state reads prefs.json, so a fresh TV install starts on the NetEase source
   // without needing GitHub access.
+  // Resolve the TV layout early and seed TV-only plugin defaults (lossless audio).
+  try {
+    await seedTvPluginDefaults(supportDir: AppState.supportDir());
+  } catch (e) {
+    AppLog.write('E', 'tv plugin defaults: $e');
+  }
   try {
     final bundled = await installBundledPlugins(
       supportDir: AppState.supportDir(),
