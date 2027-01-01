@@ -254,6 +254,7 @@ class _PlaylistPageState extends State<PlaylistPage> {
             restorationKey: _tracksRestorationKey,
           );
     _focus.addListener(() => setState(() {}));
+    _focus.onKeyEvent = tvFieldVerticalKey;
   }
 
   @override

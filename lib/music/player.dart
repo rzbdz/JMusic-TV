@@ -17,7 +17,9 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show kDebugMode, visibleForTesting;
 import 'package:media_kit/media_kit.dart' as mk;
 
+import '../debug.dart';
 import '../net/proxy.dart';
+import 'audio_tuning.dart';
 import 'eq.dart';
 import 'live_spectrum.dart';
 import 'models.dart';
@@ -75,7 +77,10 @@ class AudioEngine implements PlaybackEngine {
         _prunePlayedTracks().ignore();
         onCompleted?.call();
       }),
-      _p.stream.error.listen((e) => onError?.call(e)),
+      _p.stream.error.listen((e) {
+        debugLog('AUDIO', 'mpv error: $e', level: 'E');
+        onError?.call(e);
+      }),
       _p.stream.playlist.listen(_onPlaylist),
     ];
     final n = _native;
@@ -86,6 +91,9 @@ class AudioEngine implements PlaybackEngine {
       n.setProperty('prefetch-playlist', 'yes');
       // Lyrics are loaded by the app; stop mpv auto-loading sidecar .lrc files as subtitles.
       n.setProperty('sub-auto', 'no');
+      // Buffer, reconnect and audio-output tuning (see audio_tuning.dart).
+      // Applied before any stream opens; setAudioTuning() can change it later.
+      unawaited(applyTuning(_tuning));
       n.onLoadHooks.add(_onLoad);
       // Before anything plays: mpv starts its audio unit on the first play
       LiveSpectrum.instance.install();
@@ -95,6 +103,42 @@ class AudioEngine implements PlaybackEngine {
 
   mk.NativePlayer? get _native =>
       _p.platform is mk.NativePlayer ? _p.platform as mk.NativePlayer : null;
+
+  // ───── Stream buffering / output tuning ─────
+
+  /// Current tuning; platform defaults until [applyTuning] replaces it.
+  AudioTuning _tuning = AudioTuning.forPlatform();
+  AudioTuning get tuning => _tuning;
+  Future<void> _tuningQueue = Future<void>.value();
+
+  /// Applies a new tuning to the running mpv instance. mpv options are read
+  /// when a file opens, so the next track (and later seeks/reconnects) uses
+  /// the new values; the currently playing file keeps its buffer. Calls are
+  /// serialized so two quick changes cannot interleave their properties.
+  Future<void> applyTuning(AudioTuning t) {
+    _tuning = t;
+    final n = _native;
+    if (n == null) return Future.value();
+    _tuningQueue = _tuningQueue
+        .then((_) => _writeTuning(n))
+        .catchError((Object _) {});
+    return _tuningQueue;
+  }
+
+  Future<void> _writeTuning(mk.NativePlayer n) async {
+    final props = _tuning.mpvProperties();
+    for (final e in props.entries) {
+      try {
+        await n.setProperty(e.key, e.value);
+      } catch (_) {
+        // An mpv build without this option: keep the others
+      }
+    }
+    debugLog(
+      'AUDIO',
+      'mpv tuned: ${props.entries.map((e) => '${e.key}=${e.value}').join(' ')}',
+    );
+  }
 
   /// Called once per process to load libmpv.
   static void init() {
@@ -191,6 +235,10 @@ class AudioEngine implements PlaybackEngine {
     final gen = ++_openGen;
     _currentKey = key;
     _queuedKey = null;
+    debugLog(
+      'AUDIO',
+      'open $key (${Uri.tryParse(s.url)?.scheme ?? '?'}${s.type.isEmpty ? '' : ', ${s.type}'})',
+    );
     LiveSpectrum.instance.reset(hold: true);
     await _p.open(
       _media(s, key: key, start: start, rg: rg, gainDb: gainDb),

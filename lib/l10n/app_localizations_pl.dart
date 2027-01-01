@@ -1184,6 +1184,27 @@ class AppLocalizationsPl extends AppLocalizations {
       'Klienci muszą wysyłać nagłówek Authorization: Bearer <token>';
 
   @override
+  String get mcpLanAccess => 'Dostęp LAN';
+
+  @override
+  String get mcpLanHintOn =>
+      'Nasłuchuje na wszystkich interfejsach z wymaganym tokenem Bearer; żądania przeglądarki z nagłówkiem Origin są odrzucane';
+
+  @override
+  String get mcpLanHintOff =>
+      'Nasłuchuje tylko na 127.0.0.1; włącz, aby klienci AI w tej samej sieci LAN mogli łączyć się bezpośrednio (wymusza uwierzytelnianie tokenem Bearer)';
+
+  @override
+  String get mcpLanUrl => 'Adres LAN';
+
+  @override
+  String get mcpLanNoAddress => 'Nie znaleziono adresu IPv4 w sieci LAN';
+
+  @override
+  String get mcpLanTokenForced =>
+      'Zawsze włączone, gdy dostęp LAN jest włączony';
+
+  @override
   String get mcpHttpConfigTitle => 'Konfiguracja klienta (Streamable HTTP)';
 
   @override
@@ -2340,4 +2361,46 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get importPlaylistMergeFailed => 'Nie udało się scalić z playlistą';
+
+  @override
+  String get tvPerformanceTitle => 'TV & performance';
+
+  @override
+  String get tvModeTitle => 'TV mode';
+
+  @override
+  String get tvModeHint =>
+      'Auto: on Android TV only; On: force the TV layout (rail navigation)';
+
+  @override
+  String get tvModeAuto => 'Auto';
+
+  @override
+  String get tvModeOn => 'On';
+
+  @override
+  String get tvModeOff => 'Off';
+
+  @override
+  String get reduceMotionTitle => 'Reduce motion';
+
+  @override
+  String get reduceMotionHint =>
+      'Removes blur, shadows and transitions to cut rendering cost on TV; Auto: on for TV';
+
+  @override
+  String get motionAuto => 'Auto';
+
+  @override
+  String get motionOn => 'On';
+
+  @override
+  String get motionOff => 'Off';
+
+  @override
+  String get debugModeTitle => 'Debug mode';
+
+  @override
+  String get debugModeHint =>
+      'Shows FPS, memory, playback and MCP state on screen; F12 or double Menu on the remote also toggles it';
 }

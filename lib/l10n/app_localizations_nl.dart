@@ -1181,6 +1181,27 @@ class AppLocalizationsNl extends AppLocalizations {
       'Clients moeten de header Authorization: Bearer <token> meesturen';
 
   @override
+  String get mcpLanAccess => 'LAN-toegang';
+
+  @override
+  String get mcpLanHintOn =>
+      'Luistert op alle interfaces met verplicht Bearer-token; browserverzoeken met een Origin-header worden geweigerd';
+
+  @override
+  String get mcpLanHintOff =>
+      'Luistert alleen op 127.0.0.1; schakel in zodat AI-clients op hetzelfde LAN direct kunnen verbinden (forceert Bearer-tokenauthenticatie)';
+
+  @override
+  String get mcpLanUrl => 'LAN-adres';
+
+  @override
+  String get mcpLanNoAddress => 'Geen LAN-IPv4-adres gevonden';
+
+  @override
+  String get mcpLanTokenForced =>
+      'Altijd aan zolang LAN-toegang is ingeschakeld';
+
+  @override
   String get mcpHttpConfigTitle => 'Clientconfiguratie (Streamable HTTP)';
 
   @override
@@ -2337,4 +2358,46 @@ class AppLocalizationsNl extends AppLocalizations {
   @override
   String get importPlaylistMergeFailed =>
       'Kan niet samenvoegen in de afspeellijst';
+
+  @override
+  String get tvPerformanceTitle => 'TV & performance';
+
+  @override
+  String get tvModeTitle => 'TV mode';
+
+  @override
+  String get tvModeHint =>
+      'Auto: on Android TV only; On: force the TV layout (rail navigation)';
+
+  @override
+  String get tvModeAuto => 'Auto';
+
+  @override
+  String get tvModeOn => 'On';
+
+  @override
+  String get tvModeOff => 'Off';
+
+  @override
+  String get reduceMotionTitle => 'Reduce motion';
+
+  @override
+  String get reduceMotionHint =>
+      'Removes blur, shadows and transitions to cut rendering cost on TV; Auto: on for TV';
+
+  @override
+  String get motionAuto => 'Auto';
+
+  @override
+  String get motionOn => 'On';
+
+  @override
+  String get motionOff => 'Off';
+
+  @override
+  String get debugModeTitle => 'Debug mode';
+
+  @override
+  String get debugModeHint =>
+      'Shows FPS, memory, playback and MCP state on screen; F12 or double Menu on the remote also toggles it';
 }

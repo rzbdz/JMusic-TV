@@ -1169,6 +1169,26 @@ class AppLocalizationsVi extends AppLocalizations {
       'Máy khách phải gửi tiêu đề Authorization: Bearer <token>';
 
   @override
+  String get mcpLanAccess => 'Truy cập LAN';
+
+  @override
+  String get mcpLanHintOn =>
+      'Lắng nghe trên mọi giao diện với mã thông báo Bearer bắt buộc; yêu cầu từ trình duyệt có tiêu đề Origin bị từ chối';
+
+  @override
+  String get mcpLanHintOff =>
+      'Chỉ lắng nghe trên 127.0.0.1; bật để các ứng dụng AI trong cùng LAN kết nối trực tiếp (buộc xác thực bằng mã thông báo Bearer)';
+
+  @override
+  String get mcpLanUrl => 'Địa chỉ LAN';
+
+  @override
+  String get mcpLanNoAddress => 'Không tìm thấy địa chỉ IPv4 trong LAN';
+
+  @override
+  String get mcpLanTokenForced => 'Luôn bật khi truy cập LAN được bật';
+
+  @override
   String get mcpHttpConfigTitle => 'Cấu hình máy khách (Streamable HTTP)';
 
   @override
@@ -2319,4 +2339,46 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get importPlaylistMergeFailed => 'Không thể gộp vào danh sách phát';
+
+  @override
+  String get tvPerformanceTitle => 'TV & performance';
+
+  @override
+  String get tvModeTitle => 'TV mode';
+
+  @override
+  String get tvModeHint =>
+      'Auto: on Android TV only; On: force the TV layout (rail navigation)';
+
+  @override
+  String get tvModeAuto => 'Auto';
+
+  @override
+  String get tvModeOn => 'On';
+
+  @override
+  String get tvModeOff => 'Off';
+
+  @override
+  String get reduceMotionTitle => 'Reduce motion';
+
+  @override
+  String get reduceMotionHint =>
+      'Removes blur, shadows and transitions to cut rendering cost on TV; Auto: on for TV';
+
+  @override
+  String get motionAuto => 'Auto';
+
+  @override
+  String get motionOn => 'On';
+
+  @override
+  String get motionOff => 'Off';
+
+  @override
+  String get debugModeTitle => 'Debug mode';
+
+  @override
+  String get debugModeHint =>
+      'Shows FPS, memory, playback and MCP state on screen; F12 or double Menu on the remote also toggles it';
 }

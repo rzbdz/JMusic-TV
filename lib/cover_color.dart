@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import 'cache/image_cache.dart';
+import 'motion.dart';
 import 'music/images.dart';
 
 /// A set of colors extracted from a cover.
@@ -179,6 +180,10 @@ class CoverColors extends ChangeNotifier {
   // colors cached by an older build may not describe the image the UI shows.
   static const _schemaVersion = 2;
   static const _maxConcurrentExtractions = 6;
+
+  /// TV (reduceMotion): fewer decodes at once so extraction doesn't starve
+  /// the UI thread on a 2 GB device.
+  int get _concurrency => reduceMotion ? 2 : _maxConcurrentExtractions;
   static const _notifyBatchWindow = Duration(milliseconds: 100);
   static const defaultMaxEntries = 2000;
   static const defaultSaveDebounce = Duration(milliseconds: 500);
@@ -362,7 +367,7 @@ class CoverColors extends ChangeNotifier {
   }
 
   void _pumpQueue() {
-    while (_runningExtractions < _maxConcurrentExtractions) {
+    while (_runningExtractions < _concurrency) {
       final request = _dequeueRequest();
       if (request == null) return;
       request.queued = false;
@@ -560,6 +565,9 @@ class _CoverToneState extends State<CoverTone> {
           }
           target = hit ?? _lastValid ?? CoverPalette.fallback;
         }
+        // TV (reduceMotion): switch the palette immediately instead of
+        // tweening four colors over half a second.
+        if (reduceMotion) return widget.builder(context, target);
         return TweenAnimationBuilder<CoverPalette>(
           tween: _PaletteTween(end: target),
           duration: widget.duration,

@@ -13,6 +13,7 @@ import 'package:path/path.dart' as p;
 import 'analytics.dart';
 import 'cover_color.dart';
 import 'data.dart';
+import 'debug.dart';
 import 'l10n/l10n.dart';
 import 'library_pagination.dart';
 import 'music/local/local_index.dart';
@@ -27,11 +28,13 @@ import 'comments.dart';
 import 'mcp/config.dart';
 import 'mcp/mcp_server.dart';
 import 'music/models.dart' as m;
+import 'music/audio_tuning.dart';
 import 'music/eq.dart';
 import 'music/player.dart';
 import 'music/replay_gain.dart';
 import 'music/scrobble.dart';
 import 'music/source.dart';
+import 'music/stream_prefetch.dart';
 import 'player_state_store.dart';
 import 'plugin/cache_invalidation.dart';
 import 'plugin/diagnostics.dart';
@@ -45,6 +48,7 @@ import 'sort_order.dart';
 import 'storage_permission.dart';
 import 'system.dart';
 import 'theme.dart';
+import 'tv.dart';
 import 'ui.dart' show showToast;
 import 'ui/scroll_restoration.dart';
 import 'version.dart' show compareVersions;
@@ -131,6 +135,26 @@ class AppState extends ChangeNotifier {
     _restorePlayer();
     _loadSearchHistory();
     pos.addListener(_savePlayerSoon);
+    _initTvMode();
+  }
+
+  // ───── TV layout ─────
+
+  /// TV mode preference: `'auto'` (detect an Android TV), `'on'` or `'off'`.
+  String get tvMode => (_prefs()['tv_mode'] as String?) ?? 'auto';
+
+  Future<void> _initTvMode() async {
+    final before = tvLayout;
+    await initTvLayout(tvMode);
+    if (tvLayout != before && !_disposed) notifyListeners();
+  }
+
+  /// Forces the TV layout on or off, or returns to automatic detection.
+  Future<void> setTvMode(String mode) async {
+    final next = switch (mode) { 'on' || 'off' => mode, _ => 'auto' };
+    _savePrefs({'tv_mode': next});
+    await initTvLayout(next);
+    if (!_disposed) notifyListeners();
   }
 
   Timer? _trimTimer;
@@ -1754,6 +1778,9 @@ class AppState extends ChangeNotifier {
       _preloadedStreams.removeWhere(
         (key, s) => s.source == source && streamHit(key),
       );
+      _streamPrefetcher.removeWhere(
+        (key, src) => src == source && streamHit(key),
+      );
       final preloading = _preloadingAudioKey;
       if (preloading != null && audioHit(preloading)) {
         _preloadingAudioKey = null;
@@ -1787,6 +1814,7 @@ class AppState extends ChangeNotifier {
     cache.invalidate('$id@');
     audioCache.invalidate('$id@');
     _preloadedStreams.removeWhere((_, s) => s.source == id);
+    _streamPrefetcher.removeWhere((_, source) => source == id);
     final preloading = _preloadingAudioKey;
     if (preloading != null && preloading.startsWith('$id@')) {
       if (preloading != _cachingAudioKey) audioCache.cancel(preloading);
@@ -2884,6 +2912,7 @@ class AppState extends ChangeNotifier {
 
   PlaybackEngine _makeEngine() {
     final e = engineFactory();
+    if (e is AudioEngine) unawaited(e.applyTuning(audioTuning));
     e.onPosition = (d) {
       if (!_engineOnTrack || _scrubbing || _seeking > 0) return;
       // mpv reports the position many times a second; 10 per second is enough for the UI, with immediate updates on seek.
@@ -2943,7 +2972,8 @@ class AppState extends ChangeNotifier {
   // work running.
 
   /// How far ahead full audio is downloaded (remote cacheable entries only).
-  static const _prefetchAudioCount = 3;
+  /// Comes from the audio tuning (prefs "audioPerf", default 3).
+  int get _prefetchAudioCount => audioTuning.prefetchAudio;
 
   /// How far ahead lyrics and cover colors are warmed.
   static const _prefetchMetaCount = 5;
@@ -2966,6 +2996,81 @@ class AppState extends ChangeNotifier {
   final _preloadedStreams =
       <String, ({String source, m.AudioStream stream, DateTime at})>{};
   static const _preloadStreamTtl = Duration(minutes: 10);
+
+  // ── Audio pipeline tuning (mpv buffers, URL prefetch) ──
+
+  /// Audio tuning from prefs "audioPerf", falling back to platform defaults.
+  AudioTuning get audioTuning => AudioTuning.fromPrefs(
+    (_prefs()['audioPerf'] as Map?)?.cast<String, Object?>(),
+  );
+
+  /// Resolves upcoming stream URLs in parallel right after a track opens,
+  /// independently of the disk-cache pump (which may spend a long time
+  /// downloading the current track before it looks at the next ones).
+  late final StreamPrefetcher _streamPrefetcher = StreamPrefetcher(
+    concurrency: 2,
+  );
+
+  Timer? _urlPrefetchTimer;
+
+  /// Persists [t] and applies it to the engine and the prefetch scheduler.
+  void setAudioTuning(AudioTuning t) {
+    _savePrefs({'audioPerf': t.toJson()});
+    final e = _engine;
+    if (e is AudioEngine) unawaited(e.applyTuning(t));
+    _streamPrefetcher.concurrency = t.prefetchUrls.clamp(1, 3);
+    _cancelPrefetch();
+    if (playing) _schedulePrefetch();
+    notifyListeners();
+  }
+
+  /// Builds the prefetch target for an upcoming [t]: its stream URL is
+  /// resolved through [sources], and a result from before a source's stream
+  /// invalidation is rejected.
+  PrefetchTarget? _streamPrefetchTarget(Track t, m.Track ref) {
+    if (ref.source == 'local' || sources[ref.source] == null) return null;
+    final gen = _streamGen(ref.source);
+    return PrefetchTarget(
+      key: t.key,
+      source: ref.source,
+      gen: gen,
+      resolve: () async {
+        final s = await sources.stream(ref);
+        if (gen != _streamGen(ref.source)) {
+          throw StateError('stream URL invalidated');
+        }
+        return s;
+      },
+    );
+  }
+
+  /// Debounced URL prefetch of the next few queue entries. Runs after a short
+  /// settle (250 ms), long before the disk-cache pass, so pressing "next"
+  /// opens at once instead of waiting for the plugin round trip.
+  void _scheduleUrlPrefetch() {
+    _urlPrefetchTimer?.cancel();
+    _urlPrefetchTimer = null;
+    final want = audioTuning.prefetchUrls;
+    if (!playing || queue.isEmpty || want <= 0) {
+      _streamPrefetcher.clear();
+      return;
+    }
+    _urlPrefetchTimer = Timer(const Duration(milliseconds: 250), () {
+      final targets = <PrefetchTarget>[];
+      for (final t in _upcoming()) {
+        if (targets.length >= want) break;
+        final ref = t.ref;
+        if (ref == null) continue;
+        final target = _streamPrefetchTarget(t, ref);
+        if (target != null) targets.add(target);
+      }
+      _streamPrefetcher.update(targets);
+      debugLog(
+        'AUDIO',
+        'url prefetch: ${targets.length} upcoming, ready=${_streamPrefetcher.readyCount}',
+      );
+    });
+  }
 
   /// Queue entries after the current one in play order; wraps with repeat-all,
   /// empty with repeat-one. The same song can appear more than once.
@@ -3038,6 +3143,7 @@ class AppState extends ChangeNotifier {
   /// skipping costs no plugin requests.
   void _schedulePrefetch() {
     _reconcilePrefetch();
+    _scheduleUrlPrefetch();
     _prefetchTimer?.cancel();
     _prefetchTimer = null;
     if (!playing || queue.isEmpty) return;
@@ -3075,6 +3181,9 @@ class AppState extends ChangeNotifier {
   void _cancelPrefetch() {
     _prefetchTimer?.cancel();
     _prefetchTimer = null;
+    _urlPrefetchTimer?.cancel();
+    _urlPrefetchTimer = null;
+    _streamPrefetcher.clear();
     final preloading = _preloadingAudioKey;
     if (preloading != null && preloading != _cachingAudioKey) {
       audioCache.cancel(preloading);
@@ -3083,6 +3192,11 @@ class AppState extends ChangeNotifier {
   }
 
   m.AudioStream? _takePreloadedStream(String key) {
+    final pre = _streamPrefetcher.take(key);
+    if (pre != null) {
+      debugLog('AUDIO', 'stream url hit: $key');
+      return pre;
+    }
     final p = _preloadedStreams.remove(key);
     if (p == null) return null;
     if (DateTime.now().difference(p.at) >= _preloadStreamTtl) return null;
@@ -3144,28 +3258,35 @@ class AppState extends ChangeNotifier {
         final t = next.$1;
         final key = next.$2;
         final ref = t.ref!;
+        final pre = _streamPrefetcher.peek(t.key);
         final preloaded = _preloadedStreams[t.key];
         m.AudioStream? s;
-        if (preloaded != null &&
+        if (pre != null) {
+          s = pre.stream;
+        } else if (preloaded != null &&
             DateTime.now().difference(preloaded.at) < _preloadStreamTtl) {
           s = preloaded.stream;
         } else {
-          final streamGen = _streamGen(ref.source);
+          // Share the URL prefetcher: it may already be resolving this song,
+          // and the result is reused when the user switches to it.
+          final target = _streamPrefetchTarget(t, ref);
+          if (target == null) {
+            skip.add(key);
+            continue;
+          }
           try {
-            s = await sources.stream(ref);
+            s = await _streamPrefetcher.resolve(target);
           } catch (_) {
+            s = null;
+          }
+          if (s == null) {
             // A prefetch failure doesn't affect current playback; it retries
             // normally when switching to that song
             skip.add(key);
             continue;
           }
           if (!wanted(key) || !playing) continue;
-          if (streamGen != _streamGen(ref.source)) continue;
-          _preloadedStreams[t.key] = (
-            source: ref.source,
-            stream: s,
-            at: DateTime.now(),
-          );
+          if (target.gen != _streamGen(ref.source)) continue;
         }
         if (!AudioDiskCache.isCacheable(s)) {
           // HLS/DASH can't be cached as a file; the URL prefetch above is all
@@ -3560,7 +3681,14 @@ class AppState extends ChangeNotifier {
       cached = await audioCache.get(audioKey);
       if (_loadedKey != t.key) return;
     }
-    final preloaded = cached == null ? _takePreloadedStream(t.key) : null;
+    var preloaded = cached == null ? _takePreloadedStream(t.key) : null;
+    if (cached == null && preloaded == null) {
+      // A URL prefetch for this song may still be in flight; reuse it
+      // instead of asking the plugin again.
+      preloaded = await _streamPrefetcher.takeOrWait(t.key);
+      if (preloaded != null) debugLog('AUDIO', 'stream url awaited: ${t.key}');
+      if (_loadedKey != t.key) return;
+    }
     // When skipping through songs quickly, only ask the plugin for the URL and lyrics of the song that's settled on; preloaded ones start right away.
     if (ref.source != 'local' && cached == null && preloaded == null) {
       await Future<void>.delayed(const Duration(milliseconds: 300));
@@ -5331,6 +5459,8 @@ class AppState extends ChangeNotifier {
     _refreshTimer?.cancel();
     _pluginUpdateTimer?.cancel();
     _prefetchTimer?.cancel();
+    _urlPrefetchTimer?.cancel();
+    _streamPrefetcher.clear();
     _sleepTick?.cancel();
     if (_eqSave?.isActive ?? false) {
       _eqSave!.cancel();

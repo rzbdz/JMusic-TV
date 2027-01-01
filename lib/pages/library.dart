@@ -14,6 +14,7 @@ import '../music/models.dart' as m;
 import '../sort_order.dart';
 import '../state.dart';
 import '../theme.dart';
+import '../tv.dart';
 import '../ui.dart';
 import 'common.dart';
 import 'settings.dart' show openPluginSettings;
@@ -1991,47 +1992,49 @@ class _SongsBodyState extends State<_SongsBody> {
                       },
                     ),
                   ),
-                  // Phones keep the year scrubber too, pinned to the right edge
-                  Positioned(
-                    right: mobileLayout ? 0 : 24,
-                    top: mobileLayout ? 0 : 24,
-                    bottom: mobileLayout ? 0 : null,
-                    child: Align(
-                      alignment: mobileLayout
-                          ? Alignment.centerRight
-                          : Alignment.topRight,
-                      child: FittedBox(
-                        // Short screens scale the rail down instead of clipping it
-                        fit: mobileLayout ? BoxFit.scaleDown : BoxFit.none,
-                        child: ValueListenableBuilder(
-                          valueListenable: _frac,
-                          builder: (_, frac, _) => _YearScrubber(
-                            frac: frac,
-                            marks: marks,
-                            labelAt: (f) {
-                              if (rows.isEmpty) return '';
-                              final scrollY = maxExtent > 0
-                                  ? f * maxExtent
-                                  : _songsTopPad + f * rowsTotalH;
-                              return sectionLabel(
-                                rows[rowAtOffset(scrollY)].$1,
-                              );
-                            },
-                            onPick: (f) {
-                              if (!_scroll.hasClients || maxExtent <= 0) {
-                                return;
-                              }
-                              _scroll.animateTo(
-                                (f * maxExtent).clamp(0.0, maxExtent),
-                                duration: const Duration(milliseconds: 420),
-                                curve: Curves.easeOutCubic,
-                              );
-                            },
+                  // Phones keep the year scrubber too, pinned to the right edge.
+                  // TV drops it: it is drag-only, and D-pad focus scrolling covers it.
+                  if (!tvLayout)
+                    Positioned(
+                      right: mobileLayout ? 0 : 24,
+                      top: mobileLayout ? 0 : 24,
+                      bottom: mobileLayout ? 0 : null,
+                      child: Align(
+                        alignment: mobileLayout
+                            ? Alignment.centerRight
+                            : Alignment.topRight,
+                        child: FittedBox(
+                          // Short screens scale the rail down instead of clipping it
+                          fit: mobileLayout ? BoxFit.scaleDown : BoxFit.none,
+                          child: ValueListenableBuilder(
+                            valueListenable: _frac,
+                            builder: (_, frac, _) => _YearScrubber(
+                              frac: frac,
+                              marks: marks,
+                              labelAt: (f) {
+                                if (rows.isEmpty) return '';
+                                final scrollY = maxExtent > 0
+                                    ? f * maxExtent
+                                    : _songsTopPad + f * rowsTotalH;
+                                return sectionLabel(
+                                  rows[rowAtOffset(scrollY)].$1,
+                                );
+                              },
+                              onPick: (f) {
+                                if (!_scroll.hasClients || maxExtent <= 0) {
+                                  return;
+                                }
+                                _scroll.animateTo(
+                                  (f * maxExtent).clamp(0.0, maxExtent),
+                                  duration: const Duration(milliseconds: 420),
+                                  curve: Curves.easeOutCubic,
+                                );
+                              },
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  ),
                 ],
               );
             },
@@ -2267,24 +2270,26 @@ class HeartSmall extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Tap(
-      tip: liked ? context.l10n.actionUnlike : context.l10n.actionLike,
-      onTap: onTap,
-      builder: (_, h, p) => SizedBox(
-        width: 28,
-        height: 28,
-        child: Center(
-          child: TweenAnimationBuilder<double>(
-            key: ValueKey(liked),
-            tween: Tween(begin: liked ? 1.4 : 0.8, end: 1),
-            duration: const Duration(milliseconds: 400),
-            curve: bouncy,
-            builder: (_, sc, c) =>
-                Transform.scale(scale: sc * (p ? 0.85 : 1), child: c),
-            child: Ico(
-              liked ? 'heart-filled' : 'heart',
-              size: 16,
-              color: liked ? heart : (h ? P.ink : (color ?? P.muted)),
+    return tvSkipFocus(
+      Tap(
+        tip: liked ? context.l10n.actionUnlike : context.l10n.actionLike,
+        onTap: onTap,
+        builder: (_, h, p) => SizedBox(
+          width: 28,
+          height: 28,
+          child: Center(
+            child: TweenAnimationBuilder<double>(
+              key: ValueKey(liked),
+              tween: Tween(begin: liked ? 1.4 : 0.8, end: 1),
+              duration: const Duration(milliseconds: 400),
+              curve: bouncy,
+              builder: (_, sc, c) =>
+                  Transform.scale(scale: sc * (p ? 0.85 : 1), child: c),
+              child: Ico(
+                liked ? 'heart-filled' : 'heart',
+                size: 16,
+                color: liked ? heart : (h ? P.ink : (color ?? P.muted)),
+              ),
             ),
           ),
         ),
@@ -2768,41 +2773,43 @@ class _PlaylistCardView extends StatelessWidget {
                               ],
                             ),
                           ),
-                          Tap(
-                            tip: context.l10n.actionPlay,
-                            onTap: onPlay,
-                            builder: (_, hh, pp) {
-                              // Same pane of glass as the playlist header's
-                              // buttons: a faint tint plus a top sheen, frosted
-                              // over the card
-                              final size = mobileLayout ? 36.0 : 44.0;
-                              final light = pal.darkText;
-                              final base = light ? ba(0.06) : wa(0.12);
-                              final fill = pp
-                                  ? (light ? ba(0.04) : wa(0.08))
-                                  : (hh
-                                        ? (light ? ba(0.10) : wa(0.18))
-                                        : base);
-                              return PressScale(
-                                pressed: pp,
-                                hover: hh,
-                                up: 1.1,
-                                child: Frosted(
-                                  radius: size / 2,
-                                  child: AnimatedContainer(
-                                    duration: fast,
-                                    width: size,
-                                    height: size,
-                                    alignment: Alignment.center,
-                                    decoration: BoxDecoration(
-                                      shape: BoxShape.circle,
-                                      gradient: glassSheen(fill),
+                          tvSkipFocus(
+                            Tap(
+                              tip: context.l10n.actionPlay,
+                              onTap: onPlay,
+                              builder: (_, hh, pp) {
+                                // Same pane of glass as the playlist header's
+                                // buttons: a faint tint plus a top sheen, frosted
+                                // over the card
+                                final size = mobileLayout ? 36.0 : 44.0;
+                                final light = pal.darkText;
+                                final base = light ? ba(0.06) : wa(0.12);
+                                final fill = pp
+                                    ? (light ? ba(0.04) : wa(0.08))
+                                    : (hh
+                                          ? (light ? ba(0.10) : wa(0.18))
+                                          : base);
+                                return PressScale(
+                                  pressed: pp,
+                                  hover: hh,
+                                  up: 1.1,
+                                  child: Frosted(
+                                    radius: size / 2,
+                                    child: AnimatedContainer(
+                                      duration: fast,
+                                      width: size,
+                                      height: size,
+                                      alignment: Alignment.center,
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        gradient: glassSheen(fill),
+                                      ),
+                                      child: Ico('play', size: 20, color: fg),
                                     ),
-                                    child: Ico('play', size: 20, color: fg),
                                   ),
-                                ),
-                              );
-                            },
+                                );
+                              },
+                            ),
                           ),
                         ],
                       ),

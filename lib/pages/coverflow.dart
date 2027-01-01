@@ -10,6 +10,7 @@ import '../cover_color.dart';
 import '../data.dart';
 import '../l10n/l10n.dart';
 import '../menus.dart';
+import '../motion.dart';
 import '../music/source.dart';
 import '../shell.dart';
 import '../state.dart';
@@ -342,8 +343,8 @@ class _CoverflowPageState extends State<CoverflowPage>
     _drag = null;
     _anim.animateTo(
       _target.toDouble(),
-      duration: const Duration(milliseconds: 520),
-      curve: const SpringCurve(bounce: 0.06),
+      duration: motion(const Duration(milliseconds: 520)),
+      curve: motionCurve(const SpringCurve(bounce: 0.06)),
     );
     setState(() {});
   }
@@ -397,6 +398,10 @@ class _CoverflowPageState extends State<CoverflowPage>
       }
     }
     final cur = n == 0 ? null : items[_target];
+    // TV (reduceMotion): the 3D rotating stage (perspective transforms, a
+    // reflected ShaderMask copy of every cover, spring animations) is far too
+    // expensive on a low-end TV GPU. Show a flat, focusable grid instead.
+    if (reduceMotion) return _tvBuild(context, app, l, items, cur);
     final titleKey = ValueKey('$_tab/$_target');
     String count(int i) {
       if (lib == null) return '0';
@@ -712,6 +717,157 @@ class _CoverflowPageState extends State<CoverflowPage>
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  // ───────────── TV mode: flat grid (reduceMotion) ─────────────
+
+  Widget _tvBuild(
+    BuildContext context,
+    AppState app,
+    AppLocalizations l,
+    List<_Item> items,
+    _Item? cur,
+  ) {
+    final lib = app.library;
+    String count(int i) {
+      if (lib == null) return '0';
+      final c = [
+        lib.tracks.length,
+        lib.albums.length,
+        lib.playlists.length,
+        lib.artists.length,
+      ][i];
+      return c == 0 && lib.loading.contains(_parts[i])
+          ? '…'
+          : formatCount(c, Localizations.localeOf(context));
+    }
+
+    return ColoredBox(
+      color: black,
+      child: CoverTone(
+        coverId: cur == null ? '' : _coverOf(app, cur, fetch: true),
+        builder: (_, p) => ColoredBox(
+          color: cur == null ? const Color(0xFF1C1C20) : p.deep,
+          child: SafeArea(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 12, 24, 8),
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      for (final (i, label) in _labels(l).indexed)
+                        CoverPill(
+                          label: label,
+                          count: count(i),
+                          active: _tab == i,
+                          onTap: () => _selectTab(i),
+                        ),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: items.isEmpty
+                      ? Center(child: _emptyMessage(app))
+                      : LayoutBuilder(
+                          builder: (context, box) {
+                            final cols = (box.maxWidth / 230).floor().clamp(
+                              2,
+                              6,
+                            );
+                            return GridView.builder(
+                              padding: const EdgeInsets.fromLTRB(24, 8, 24, 32),
+                              gridDelegate:
+                                  SliverGridDelegateWithFixedCrossAxisCount(
+                                    crossAxisCount: cols,
+                                    mainAxisSpacing: 16,
+                                    crossAxisSpacing: 16,
+                                    childAspectRatio: 0.72,
+                                  ),
+                              itemCount: items.length,
+                              itemBuilder: (context, i) =>
+                                  _tvCard(context, app, i, items[i]),
+                            );
+                          },
+                        ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _tvCard(BuildContext context, AppState app, int i, _Item it) {
+    final l = context.l10n;
+    final cover = _coverOf(app, it, fetch: true);
+    final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 2;
+    final current = it.playingIn(app);
+    final VoidCallback? action = current
+        ? context.appRead.togglePlay
+        : it.play ?? (it.route.isEmpty ? null : () => _open(it));
+    final tip = current && app.playing
+        ? l.actionPause
+        : (current || it.play != null ? l.actionPlay : l.actionOpen);
+    return Tap(
+      key: ValueKey('tv/$_tab/$i'),
+      tip: tip,
+      semanticLabel: it.title,
+      onTap: action,
+      onMenu: it.menu == null
+          ? null
+          : (pos) => showMenu(context, pos, it.menu!(context)),
+      builder: (context, h, p) => DecoratedBox(
+        decoration: squircle(
+          16,
+          color: h ? wa(0.12) : wa(0),
+          side: BorderSide(
+            color: h ? const Color(0xFFF7F7F8) : wa(0),
+            width: 2,
+          ),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (_, box) {
+                    final s = math.min(box.maxWidth, box.maxHeight);
+                    return Center(
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(
+                          it.round ? s / 2 : 12,
+                        ),
+                        child: _art(cover, s, dpr, round: it.round),
+                      ),
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(height: 8),
+              tx(
+                it.title,
+                15,
+                w: w700,
+                f: F.semi,
+                c: const Color(0xFFF7F7F8),
+                lines: 1,
+              ),
+              if (it.sub.isNotEmpty) ...[
+                const SizedBox(height: 2),
+                tx(it.sub, 12, w: w600, c: wa(0.6), lines: 1),
+              ],
+            ],
+          ),
+        ),
       ),
     );
   }

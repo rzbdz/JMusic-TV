@@ -43,6 +43,10 @@ class AudioDiskCache {
   static HttpClient _createHttp() {
     final c = HttpClient()
       ..connectionTimeout = const Duration(seconds: 20)
+      // Keep idle connections alive longer: the prefetch pump downloads the
+      // next tracks back to back, reusing one keep-alive connection instead
+      // of paying a DNS + TCP + TLS handshake per track.
+      ..idleTimeout = const Duration(seconds: 45)
       // No maxConnectionsPerHost: through a proxy to https, queued requests are never woken up
       // and hang forever (a Dart SDK issue, see image_cache.dart).
       ..userAgent =
@@ -489,9 +493,18 @@ class AudioDiskCache {
     return _bytes = n;
   }
 
+  /// Schedules a cleanup pass after a download. trim() walks the whole cache
+  /// directory, so once the running total is known to be under the cap it is
+  /// skipped (a big per-track download finishing on the TV's slow flash was a
+  /// needless I/O burst); the pass runs when the tally is unknown or over cap.
   void _trimSoon() {
     _trimTimer?.cancel();
-    _trimTimer = Timer(const Duration(seconds: 5), () => trim().ignore());
+    _trimTimer = Timer(const Duration(seconds: 30), () {
+      if (_disposed) return;
+      final bytes = _bytes;
+      if (maxBytes > 0 && bytes != null && bytes <= maxBytes) return;
+      trim().ignore();
+    });
   }
 
   /// Changes the cache directory, cancelling in-flight downloads and resetting the cached size tally.

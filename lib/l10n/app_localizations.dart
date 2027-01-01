@@ -2206,6 +2206,42 @@ abstract class AppLocalizations {
   /// **'开启后客户端请求头需携带 Authorization: Bearer <token>'**
   String get mcpRequireTokenHint;
 
+  /// Label of the switch that lets other devices on the LAN connect to the MCP server
+  ///
+  /// In zh, this message translates to:
+  /// **'局域网访问'**
+  String get mcpLanAccess;
+
+  /// Hint shown when LAN access is on; describes the security restrictions
+  ///
+  /// In zh, this message translates to:
+  /// **'监听所有网卡，强制要求 Bearer Token；携带 Origin 头的浏览器请求会被拒绝'**
+  String get mcpLanHintOn;
+
+  /// Hint shown when LAN access is off; explains what turning it on does
+  ///
+  /// In zh, this message translates to:
+  /// **'仅监听 127.0.0.1；开启后同一局域网内的 AI 客户端可直接连接（会强制启用 Bearer Token）'**
+  String get mcpLanHintOff;
+
+  /// Label and copy-dialog name for the LAN endpoint URL
+  ///
+  /// In zh, this message translates to:
+  /// **'局域网地址'**
+  String get mcpLanUrl;
+
+  /// Shown when no LAN IPv4 address could be detected
+  ///
+  /// In zh, this message translates to:
+  /// **'未检测到局域网 IPv4 地址'**
+  String get mcpLanNoAddress;
+
+  /// Hint for the Bearer token switch while LAN access locks it on
+  ///
+  /// In zh, this message translates to:
+  /// **'局域网访问时强制开启'**
+  String get mcpLanTokenForced;
+
   /// No description provided for @mcpHttpConfigTitle.
   ///
   /// In zh, this message translates to:
@@ -4065,6 +4101,84 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'合并歌单失败'**
   String get importPlaylistMergeFailed;
+
+  /// TV & performance
+  ///
+  /// In zh, this message translates to:
+  /// **'电视与性能'**
+  String get tvPerformanceTitle;
+
+  /// TV mode
+  ///
+  /// In zh, this message translates to:
+  /// **'电视模式'**
+  String get tvModeTitle;
+
+  /// Auto: on Android TV only; On: force the TV layout (rail navigation)
+  ///
+  /// In zh, this message translates to:
+  /// **'自动：在 Android TV 上自动启用；开启：强制使用电视布局（侧栏导航）'**
+  String get tvModeHint;
+
+  /// Auto
+  ///
+  /// In zh, this message translates to:
+  /// **'自动'**
+  String get tvModeAuto;
+
+  /// On
+  ///
+  /// In zh, this message translates to:
+  /// **'开启'**
+  String get tvModeOn;
+
+  /// Off
+  ///
+  /// In zh, this message translates to:
+  /// **'关闭'**
+  String get tvModeOff;
+
+  /// Reduce motion
+  ///
+  /// In zh, this message translates to:
+  /// **'减少动画'**
+  String get reduceMotionTitle;
+
+  /// Removes blur, shadows and transitions to cut rendering cost on TV; Auto: on for TV
+  ///
+  /// In zh, this message translates to:
+  /// **'去掉模糊、阴影和过渡动画，降低电视上的渲染开销；自动：电视默认开启'**
+  String get reduceMotionHint;
+
+  /// Auto
+  ///
+  /// In zh, this message translates to:
+  /// **'自动'**
+  String get motionAuto;
+
+  /// On
+  ///
+  /// In zh, this message translates to:
+  /// **'开启'**
+  String get motionOn;
+
+  /// Off
+  ///
+  /// In zh, this message translates to:
+  /// **'关闭'**
+  String get motionOff;
+
+  /// Debug mode
+  ///
+  /// In zh, this message translates to:
+  /// **'调试模式'**
+  String get debugModeTitle;
+
+  /// Shows FPS, memory, playback and MCP state on screen; F12 or double Menu on the remote also toggles it
+  ///
+  /// In zh, this message translates to:
+  /// **'在屏幕上显示帧率、内存、播放和 MCP 状态；遥控器按 F12 / 两次菜单键也可切换'**
+  String get debugModeHint;
 }
 
 class _AppLocalizationsDelegate

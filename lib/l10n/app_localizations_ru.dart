@@ -1179,6 +1179,26 @@ class AppLocalizationsRu extends AppLocalizations {
       'Клиенты должны передавать заголовок Authorization: Bearer <token>';
 
   @override
+  String get mcpLanAccess => 'Доступ по LAN';
+
+  @override
+  String get mcpLanHintOn =>
+      'Прослушивает все интерфейсы с обязательным Bearer-токеном; запросы браузера с заголовком Origin отклоняются';
+
+  @override
+  String get mcpLanHintOff =>
+      'Прослушивает только 127.0.0.1; включите, чтобы AI-клиенты в той же LAN подключались напрямую (принудительно включает аутентификацию по Bearer-токену)';
+
+  @override
+  String get mcpLanUrl => 'Адрес в LAN';
+
+  @override
+  String get mcpLanNoAddress => 'Не найден IPv4-адрес в LAN';
+
+  @override
+  String get mcpLanTokenForced => 'Всегда включено, пока включён доступ по LAN';
+
+  @override
   String get mcpHttpConfigTitle => 'Настройка клиента (Streamable HTTP)';
 
   @override
@@ -2328,4 +2348,46 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get importPlaylistMergeFailed => 'Не удалось объединить с плейлистом';
+
+  @override
+  String get tvPerformanceTitle => 'TV & performance';
+
+  @override
+  String get tvModeTitle => 'TV mode';
+
+  @override
+  String get tvModeHint =>
+      'Auto: on Android TV only; On: force the TV layout (rail navigation)';
+
+  @override
+  String get tvModeAuto => 'Auto';
+
+  @override
+  String get tvModeOn => 'On';
+
+  @override
+  String get tvModeOff => 'Off';
+
+  @override
+  String get reduceMotionTitle => 'Reduce motion';
+
+  @override
+  String get reduceMotionHint =>
+      'Removes blur, shadows and transitions to cut rendering cost on TV; Auto: on for TV';
+
+  @override
+  String get motionAuto => 'Auto';
+
+  @override
+  String get motionOn => 'On';
+
+  @override
+  String get motionOff => 'Off';
+
+  @override
+  String get debugModeTitle => 'Debug mode';
+
+  @override
+  String get debugModeHint =>
+      'Shows FPS, memory, playback and MCP state on screen; F12 or double Menu on the remote also toggles it';
 }

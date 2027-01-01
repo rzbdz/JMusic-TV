@@ -2,6 +2,7 @@
 
 import 'package:flutter/widgets.dart';
 
+import '../motion.dart';
 import '../theme.dart';
 import 'tap.dart';
 
@@ -19,53 +20,58 @@ class Toggle extends StatelessWidget {
     return Tap(
       onTap: cb == null ? null : () => cb(!value),
       toggled: value,
-      builder: (_, h, p) => Opacity(
-        opacity: cb == null ? 0.45 : 1,
-        child: TweenAnimationBuilder<double>(
-          tween: Tween(end: value ? 1 : 0),
-          duration: const Duration(milliseconds: 320),
-          curve: const SpringCurve(bounce: 0.2),
-          builder: (_, k, _) {
-            final kc = k.clamp(0.0, 1.0);
-            final w = p && cb != null ? 24.0 : 20.0;
-            return Container(
-              width: 44,
-              height: 26,
-              decoration: squircle(13, color: Color.lerp(P.raised, accent, kc)),
-              child: Stack(
-                children: [
-                  Positioned(
-                    top: 3,
-                    left: 3 + (18 + 20 - w) * k,
-                    child: AnimatedContainer(
-                      duration: fast,
-                      width: w,
-                      height: 20,
-                      decoration: squircle(
-                        10,
-                        color: Color.lerp(
-                          P.dark ? P.muted : white,
-                          P.dark ? P.ground : white,
-                          kc,
-                        ),
-                        shadows: P.dark
-                            ? null
-                            : [
-                                BoxShadow(
-                                  color: ba(0.2),
-                                  blurRadius: 4,
-                                  offset: const Offset(0, 1),
-                                ),
-                              ],
-                      ),
+      builder: (_, h, p) {
+        Widget body(double k, double w) => Container(
+          width: 44,
+          height: 26,
+          decoration: squircle(13, color: Color.lerp(P.raised, accent, k)),
+          child: Stack(
+            children: [
+              Positioned(
+                top: 3,
+                left: 3 + (18 + 20 - w) * k,
+                child: AnimatedContainer(
+                  duration: motion(fast),
+                  width: w,
+                  height: 20,
+                  decoration: squircle(
+                    10,
+                    color: Color.lerp(
+                      P.dark ? P.muted : white,
+                      P.dark ? P.ground : white,
+                      k,
                     ),
+                    // TV (reduceMotion): no soft knob shadow, no springy tween.
+                    shadows: (P.dark || reduceMotion)
+                        ? null
+                        : [
+                            BoxShadow(
+                              color: ba(0.2),
+                              blurRadius: 4,
+                              offset: const Offset(0, 1),
+                            ),
+                          ],
                   ),
-                ],
+                ),
               ),
-            );
-          },
-        ),
-      ),
+            ],
+          ),
+        );
+        return Opacity(
+          opacity: cb == null ? 0.45 : 1,
+          child: reduceMotion
+              ? body(value ? 1 : 0, 20)
+              : TweenAnimationBuilder<double>(
+                  tween: Tween(end: value ? 1 : 0),
+                  duration: const Duration(milliseconds: 320),
+                  curve: const SpringCurve(bounce: 0.2),
+                  builder: (_, k, _) {
+                    final kc = k.clamp(0.0, 1.0);
+                    return body(kc, p && cb != null ? 24.0 : 20.0);
+                  },
+                ),
+        );
+      },
     );
   }
 }
@@ -95,8 +101,8 @@ class Segmented extends StatelessWidget {
       child: Stack(
         children: [
           AnimatedPositioned(
-            duration: const Duration(milliseconds: 360),
-            curve: const SpringCurve(bounce: 0.12),
+            duration: motion(const Duration(milliseconds: 360)),
+            curve: motionCurve(const SpringCurve(bounce: 0.12)),
             left: 4 + selected * cw,
             top: 4,
             width: cw,
@@ -105,13 +111,13 @@ class Segmented extends StatelessWidget {
               decoration: squircle(
                 (height - 8) / 2,
                 color: P.thumb,
-                shadows: [
+                shadows: motionShadows([
                   BoxShadow(
                     color: ba(0.25),
                     blurRadius: 6,
                     offset: const Offset(0, 2),
                   ),
-                ],
+                ]),
               ),
             ),
           ),
@@ -127,7 +133,7 @@ class Segmented extends StatelessWidget {
                       selected: i == selected,
                       builder: (_, h, _) => Center(
                         child: AnimatedDefaultTextStyle(
-                          duration: fast,
+                          duration: motion(fast),
                           style: ts(
                             13,
                             w: w700,

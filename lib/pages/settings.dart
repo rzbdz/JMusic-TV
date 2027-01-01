@@ -8,7 +8,9 @@ import 'package:flutter/widgets.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:path/path.dart' as p;
 
+import '../debug.dart';
 import '../l10n/l10n.dart';
+import '../motion.dart';
 import '../mcp/config.dart';
 import '../media_session.dart';
 import '../music/eq.dart';
@@ -96,13 +98,14 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget build(BuildContext context) {
     final app = context.app;
     final l = context.l10n;
-    // Phones have no keyboard shortcuts and no MCP client apps to configure
+    // Phones have no keyboard shortcuts to configure; MCP is useful everywhere
+    // (on phones and TVs it is the only way external AI clients can reach it).
     final nav = [
       (SettingsTab.general, 'gear', l.settingsGeneral),
       if (!mobileLayout)
         (SettingsTab.shortcuts, 'keyboard', l.settingsShortcuts),
       (SettingsTab.plugins, 'plugin', l.settingsPlugins),
-      if (!mobileLayout) (SettingsTab.mcp, 'mcp', 'MCP'),
+      (SettingsTab.mcp, 'mcp', 'MCP'),
       (SettingsTab.about, 'info', l.settingsAbout),
     ];
     final currentNav = _nav.value;
@@ -292,6 +295,8 @@ class _GeneralTab extends StatelessWidget {
     final left = Column(
       children: [
         _Section(title: l.settingsAppearance, child: const _Appearance()),
+        const SizedBox(height: 28),
+        _Section(title: l.tvPerformanceTitle, child: const _TvPerf()),
         const SizedBox(height: 28),
         _Section(
           title: l.importPlaylistTitle,
@@ -2977,6 +2982,18 @@ class _McpTabState extends State<_McpTab> {
   final _portCtrl = TextEditingController();
   final _portFocus = FocusNode();
   int? _syncedPort;
+  List<String> _lanIps = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadLanIps();
+  }
+
+  Future<void> _loadLanIps() async {
+    final ips = await lanIpv4Addresses();
+    if (mounted) setState(() => _lanIps = ips);
+  }
 
   @override
   void dispose() {
@@ -3020,13 +3037,16 @@ class _McpTabState extends State<_McpTab> {
         : srv.running
         ? const Color(0xFF30A46C)
         : P.faint;
+    // With LAN access on, show the address a client on another device uses.
+    final lanHost = _lanIps.isEmpty ? null : _lanIps.first;
+    final lanUrl = lanHost == null ? null : cfg.endpointUrlOn(lanHost);
     final statusText = srv.error != null
         ? srv.error!
         : srv.running
-        ? l.mcpRunning(cfg.endpointUrl)
+        ? l.mcpRunning(cfg.lan ? (lanUrl ?? cfg.endpointUrl) : cfg.endpointUrl)
         : l.mcpStopped;
 
-    final httpJson = cfg.httpClientConfigJson();
+    final httpJson = cfg.httpClientConfigJson(host: cfg.lan ? lanHost : null);
     final stdioJson = cfg.stdioBridgeConfigJson();
 
     return Flex(
@@ -3044,14 +3064,14 @@ class _McpTabState extends State<_McpTab> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     _row(
-                      72,
+                      78,
                       l.mcpEnableLocal,
                       Toggle(
                         value: cfg.enabled,
                         onChanged: (v) =>
                             app.updateMcpConfig(cfg.copyWith(enabled: v)),
                       ),
-                      hint: l.mcpEnableHint,
+                      hint: cfg.lan ? l.mcpLanHintOn : l.mcpEnableHint,
                     ),
                     _rule(),
                     Padding(
@@ -3141,6 +3161,17 @@ class _McpTabState extends State<_McpTab> {
                       ),
                       hint: l.mcpReadOnlyHint,
                     ),
+                    _rule(),
+                    _row(
+                      92,
+                      l.mcpLanAccess,
+                      Toggle(
+                        value: cfg.lan,
+                        onChanged: (v) =>
+                            app.updateMcpConfig(cfg.copyWith(lan: v)),
+                      ),
+                      hint: cfg.lan ? l.mcpLanHintOn : l.mcpLanHintOff,
+                    ),
                   ],
                 ),
               ),
@@ -3155,10 +3186,16 @@ class _McpTabState extends State<_McpTab> {
                       l.mcpRequireToken,
                       Toggle(
                         value: cfg.requireAuth,
-                        onChanged: (v) =>
-                            app.updateMcpConfig(cfg.copyWith(requireAuth: v)),
+                        // LAN access always needs a token; lock the switch while it is on.
+                        onChanged: cfg.lan
+                            ? null
+                            : (v) => app.updateMcpConfig(
+                                cfg.copyWith(requireAuth: v),
+                              ),
                       ),
-                      hint: l.mcpRequireTokenHint,
+                      hint: cfg.lan
+                          ? l.mcpLanTokenForced
+                          : l.mcpRequireTokenHint,
                     ),
                     if (cfg.requireAuth && cfg.token.isNotEmpty) ...[
                       _rule(),
@@ -3189,6 +3226,51 @@ class _McpTabState extends State<_McpTab> {
                               onTap: () => app.updateMcpConfig(
                                 cfg.copyWith(token: McpConfig.generateToken()),
                               ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                    if (cfg.lan) ...[
+                      _rule(),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            tx(l.mcpLanUrl, 13, w: w600, c: P.muted),
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: lanUrl == null
+                                      ? tx(
+                                          l.mcpLanNoAddress,
+                                          13,
+                                          w: w600,
+                                          c: P.faint,
+                                        )
+                                      : tx(
+                                          _lanIps
+                                              .map(cfg.endpointUrlOn)
+                                              .join('\n'),
+                                          13,
+                                          w: w600,
+                                          c: P.ink,
+                                          tnum: true,
+                                          lines: _lanIps.length,
+                                        ),
+                                ),
+                                if (lanUrl != null) ...[
+                                  const SizedBox(width: 8),
+                                  Btn(
+                                    label: l.actionCopy,
+                                    size: BtnSize.s,
+                                    kind: BtnKind.secondary,
+                                    onTap: () => _copy(lanUrl, l.mcpLanUrl),
+                                  ),
+                                ],
+                              ],
                             ),
                           ],
                         ),
@@ -3292,6 +3374,72 @@ class _McpTabState extends State<_McpTab> {
                 ),
               ),
             ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// TV layout, reduced motion and the on-screen debug overlay.
+class _TvPerf extends StatelessWidget {
+  const _TvPerf();
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.app;
+    final l = context.l10n;
+    return Column(
+      children: [
+        _row(
+          72,
+          l.tvModeTitle,
+          Segmented(
+            labels: [l.tvModeAuto, l.tvModeOn, l.tvModeOff],
+            selected: switch (app.tvMode) {
+              'on' => 1,
+              'off' => 2,
+              _ => 0,
+            },
+            width: 216,
+            onChanged: (i) => app.setTvMode(const ['auto', 'on', 'off'][i]),
+          ),
+          hint: l.tvModeHint,
+        ),
+        _rule(),
+        _row(
+          72,
+          l.reduceMotionTitle,
+          Segmented(
+            labels: [l.motionAuto, l.motionOn, l.motionOff],
+            selected: switch (reduceMotionPref) {
+              'on' => 1,
+              'off' => 2,
+              _ => 0,
+            },
+            width: 216,
+            onChanged: (i) {
+              setReduceMotionPref(const ['auto', 'on', 'off'][i]);
+              FrameClock.instance.resync();
+              app.update(() {});
+            },
+          ),
+          hint: l.reduceMotionHint,
+        ),
+        _rule(),
+        ValueListenableBuilder<bool>(
+          valueListenable: debugEnabledNotifier,
+          builder: (_, on, _) => _row(
+            72,
+            l.debugModeTitle,
+            Toggle(
+              value: on,
+              onChanged: (v) {
+                setDebugEnabled(v, supportDir: AppState.supportDir());
+                app.update(() {});
+              },
+            ),
+            hint: l.debugModeHint,
           ),
         ),
       ],

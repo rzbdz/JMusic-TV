@@ -1174,6 +1174,26 @@ class AppLocalizationsEn extends AppLocalizations {
       'Clients must send Authorization: Bearer <token> header';
 
   @override
+  String get mcpLanAccess => 'LAN access';
+
+  @override
+  String get mcpLanHintOn =>
+      'Listening on all interfaces with a required Bearer token; browser requests with an Origin header are refused';
+
+  @override
+  String get mcpLanHintOff =>
+      'Listens on 127.0.0.1 only; turn on to let AI clients on the same LAN connect directly (forces Bearer token auth)';
+
+  @override
+  String get mcpLanUrl => 'LAN address';
+
+  @override
+  String get mcpLanNoAddress => 'No LAN IPv4 address found';
+
+  @override
+  String get mcpLanTokenForced => 'Always on while LAN access is enabled';
+
+  @override
   String get mcpHttpConfigTitle => 'Client Configuration (Streamable HTTP)';
 
   @override
@@ -2321,4 +2341,46 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get importPlaylistMergeFailed => 'Couldn’t merge into the playlist';
+
+  @override
+  String get tvPerformanceTitle => 'TV & performance';
+
+  @override
+  String get tvModeTitle => 'TV mode';
+
+  @override
+  String get tvModeHint =>
+      'Auto: on Android TV only; On: force the TV layout (rail navigation)';
+
+  @override
+  String get tvModeAuto => 'Auto';
+
+  @override
+  String get tvModeOn => 'On';
+
+  @override
+  String get tvModeOff => 'Off';
+
+  @override
+  String get reduceMotionTitle => 'Reduce motion';
+
+  @override
+  String get reduceMotionHint =>
+      'Removes blur, shadows and transitions to cut rendering cost on TV; Auto: on for TV';
+
+  @override
+  String get motionAuto => 'Auto';
+
+  @override
+  String get motionOn => 'On';
+
+  @override
+  String get motionOff => 'Off';
+
+  @override
+  String get debugModeTitle => 'Debug mode';
+
+  @override
+  String get debugModeHint =>
+      'Shows FPS, memory, playback and MCP state on screen; F12 or double Menu on the remote also toggles it';
 }

@@ -2,6 +2,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 
+import '../motion.dart';
 import '../theme.dart';
 
 // ───────────── Floating phone chrome metrics ─────────────
@@ -52,10 +53,22 @@ class GlassSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final shape = floating
+        ? BorderRadius.circular(radius)
+        : BorderRadius.vertical(top: Radius.circular(radius));
+    // TV (reduceMotion): a blurred backdrop is far too expensive on a
+    // low-end GPU — a flat sheet in the surface colour reads the same.
+    if (reduceMotion) {
+      return ClipRRect(
+        borderRadius: shape,
+        child: ColoredBox(
+          color: P.dark ? const Color(0xFF18181B) : const Color(0xFFF7F7F8),
+          child: child,
+        ),
+      );
+    }
     return ClipRRect(
-      borderRadius: floating
-          ? BorderRadius.circular(radius)
-          : BorderRadius.vertical(top: Radius.circular(radius)),
+      borderRadius: shape,
       child: BackdropFilter(
         filter: ui.ImageFilter.blur(
           sigmaX: sigma,
@@ -85,6 +98,17 @@ class Frosted extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (reduceMotion) {
+      // Flat translucent fill instead of the blur (see GlassSheet).
+      return ClipPath(
+        clipper: ShapeBorderClipper(
+          shape: RoundedSuperellipseBorder(
+            borderRadius: BorderRadius.circular(radius),
+          ),
+        ),
+        child: ColoredBox(color: P.dark ? wa(0.12) : ba(0.06), child: child),
+      );
+    }
     return ClipPath(
       clipper: ShapeBorderClipper(
         shape: RoundedSuperellipseBorder(
@@ -157,6 +181,22 @@ class GlassPanel extends StatelessWidget {
     final shape = RoundedSuperellipseBorder(
       borderRadius: BorderRadius.circular(radius),
     );
+    if (reduceMotion) {
+      // No backdrop blur, no gradient sheen and no soft shadow: a flat panel
+      // with the same rim keeps the layout and hit area identical.
+      final fill =
+          tint ?? (dark ? const Color(0xFF18181B) : const Color(0xFFF4F4F5));
+      return DecoratedBox(
+        decoration: squircle(
+          radius,
+          color: fill,
+          side: BorderSide(color: dark ? wa(0.14) : ba(0.08), width: 1),
+        ),
+        child: padding == null
+            ? child
+            : Padding(padding: padding!, child: child),
+      );
+    }
     return DecoratedBox(
       // The shadow sits outside the clip, so it isn't blurred or cut off
       decoration: squircle(

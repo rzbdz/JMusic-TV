@@ -13,6 +13,17 @@ import 'settings.dart' show openPluginSettings;
 
 OverlayEntry? _entry;
 AppModalLease? _lease;
+VoidCallback? _closeCurrent;
+FocusReturn? _focusReturn;
+
+/// Closes the music source popup, if open. Returns false when it wasn't open.
+bool closeSourceSwitcher() {
+  final close = _closeCurrent;
+  if (close == null) return false;
+  _closeCurrent = null;
+  close();
+  return true;
+}
 
 /// Pops up to the right of [anchor] (the avatar), bottom-aligned with it.
 void showSourceSwitcher(BuildContext anchor) {
@@ -26,12 +37,18 @@ void showSourceSwitcher(BuildContext anchor) {
     if (!identical(_entry, self)) return;
     _entry = null;
     _lease = null;
+    if (_closeCurrent == close) _closeCurrent = null;
     lease.release();
     menuOwner.value = null;
     self.remove();
+    final back = _focusReturn;
+    _focusReturn = null;
+    back?.restore();
   }
 
   _lease = lease;
+  _closeCurrent = close;
+  _focusReturn = FocusReturn();
   self = _entry = OverlayEntry(
     builder: (ctx) => Shortcuts(
       shortcuts: const {
@@ -46,8 +63,7 @@ void showSourceSwitcher(BuildContext anchor) {
             },
           ),
         },
-        child: Focus(
-          autofocus: true,
+        child: ModalFocusScope(
           child: Stack(
             children: [
               Positioned.fill(

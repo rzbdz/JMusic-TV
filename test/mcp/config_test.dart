@@ -83,6 +83,95 @@ void main() {
     });
   });
 
+  group('McpConfig LAN access', () {
+    test('lan 默认关闭，fromJson 读取', () {
+      expect(const McpConfig().lan, isFalse);
+      expect(McpConfig.fromJson(<String, Object?>{}).lan, isFalse);
+      expect(McpConfig.fromJson({'lan': 'true'}).lan, isFalse);
+    });
+
+    test('lan 强制要求鉴权：开启时自动生成 token，已有 token 保留', () {
+      final c = const McpConfig().copyWith(lan: true);
+      expect(c.lan, isTrue);
+      expect(c.requireAuth, isTrue);
+      expect(c.token, matches(RegExp(r'^[0-9a-f]{32}$')));
+
+      final keep = McpConfig.fromJson({
+        'lan': true,
+        'requireAuth': false,
+        'token': 'abc',
+      });
+      expect(keep.requireAuth, isTrue);
+      expect(keep.token, 'abc');
+
+      final fromJson = McpConfig.fromJson({'lan': true});
+      expect(fromJson.requireAuth, isTrue);
+      expect(fromJson.token, matches(RegExp(r'^[0-9a-f]{32}$')));
+
+      // Copying a LAN config can't turn auth off while lan stays on
+      final locked = fromJson.copyWith(requireAuth: false);
+      expect(locked.requireAuth, isTrue);
+      expect(locked.token, fromJson.token);
+    });
+
+    test('toJson / fromJson 往返保留 lan 与 token', () {
+      final c = const McpConfig(
+        enabled: true,
+        port: 20002,
+        lan: true,
+        requireAuth: true,
+        token: 'deadbeef',
+      );
+      final back = McpConfig.fromJson(jsonDecode(jsonEncode(c.toJson())));
+      expect(back, c);
+      expect(back.hashCode, c.hashCode);
+      expect(back.lan, isTrue);
+      expect(back.token, 'deadbeef');
+      expect(back == back.copyWith(lan: false), isFalse);
+    });
+
+    test('关闭 lan 保留已有 token', () {
+      final off = const McpConfig(
+        requireAuth: true,
+        token: 't0k',
+        lan: true,
+      ).copyWith(lan: false);
+      expect(off.lan, isFalse);
+      expect(off.requireAuth, isTrue);
+      expect(off.token, 't0k');
+    });
+
+    test('endpointUrlOn 与 LAN 客户端配置片段', () {
+      const c = McpConfig(
+        port: 20001,
+        lan: true,
+        requireAuth: true,
+        token: 't0k',
+      );
+      expect(c.endpointUrl, 'http://127.0.0.1:20001/mcp');
+      expect(c.endpointUrlOn('192.168.1.20'), 'http://192.168.1.20:20001/mcp');
+
+      final http =
+          jsonDecode(c.httpClientConfigJson(host: '192.168.1.20')) as Map;
+      final srv = (http['mcpServers'] as Map)['yesplaymusic'] as Map;
+      expect(srv['url'], 'http://192.168.1.20:20001/mcp');
+      expect((srv['headers'] as Map)['Authorization'], 'Bearer t0k');
+
+      // Without a host the snippet falls back to loopback
+      final local = jsonDecode(c.httpClientConfigJson()) as Map;
+      final srvLocal = (local['mcpServers'] as Map)['yesplaymusic'] as Map;
+      expect(srvLocal['url'], 'http://127.0.0.1:20001/mcp');
+    });
+
+    test('lanIpv4Addresses 返回非回环地址（无网络时为空）', () async {
+      final ips = await lanIpv4Addresses();
+      for (final ip in ips) {
+        expect(ip, isNot(startsWith('127.')));
+        expect(ip, isNot(contains(':')));
+      }
+    });
+  });
+
   group('json_rpc', () {
     test('result / error / notification 结构', () {
       expect(jsonRpcResult(1, {'a': 1}), {

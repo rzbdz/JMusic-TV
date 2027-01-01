@@ -1141,6 +1141,25 @@ class AppLocalizationsZh extends AppLocalizations {
       '开启后客户端请求头需携带 Authorization: Bearer <token>';
 
   @override
+  String get mcpLanAccess => '局域网访问';
+
+  @override
+  String get mcpLanHintOn => '监听所有网卡，强制要求 Bearer Token；携带 Origin 头的浏览器请求会被拒绝';
+
+  @override
+  String get mcpLanHintOff =>
+      '仅监听 127.0.0.1；开启后同一局域网内的 AI 客户端可直接连接（会强制启用 Bearer Token）';
+
+  @override
+  String get mcpLanUrl => '局域网地址';
+
+  @override
+  String get mcpLanNoAddress => '未检测到局域网 IPv4 地址';
+
+  @override
+  String get mcpLanTokenForced => '局域网访问时强制开启';
+
+  @override
   String get mcpHttpConfigTitle => '客户端配置（Streamable HTTP）';
 
   @override
@@ -2265,6 +2284,45 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get importPlaylistMergeFailed => '合并歌单失败';
+
+  @override
+  String get tvPerformanceTitle => '电视与性能';
+
+  @override
+  String get tvModeTitle => '电视模式';
+
+  @override
+  String get tvModeHint => '自动：在 Android TV 上自动启用；开启：强制使用电视布局（侧栏导航）';
+
+  @override
+  String get tvModeAuto => '自动';
+
+  @override
+  String get tvModeOn => '开启';
+
+  @override
+  String get tvModeOff => '关闭';
+
+  @override
+  String get reduceMotionTitle => '减少动画';
+
+  @override
+  String get reduceMotionHint => '去掉模糊、阴影和过渡动画，降低电视上的渲染开销；自动：电视默认开启';
+
+  @override
+  String get motionAuto => '自动';
+
+  @override
+  String get motionOn => '开启';
+
+  @override
+  String get motionOff => '关闭';
+
+  @override
+  String get debugModeTitle => '调试模式';
+
+  @override
+  String get debugModeHint => '在屏幕上显示帧率、内存、播放和 MCP 状态；遥控器按 F12 / 两次菜单键也可切换';
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hant`).
@@ -3403,6 +3461,26 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
       '開啟後用戶端請求標頭需攜帶 Authorization: Bearer <token>';
 
   @override
+  String get mcpLanAccess => '區域網路存取';
+
+  @override
+  String get mcpLanHintOn =>
+      '監聽所有網路介面，強制要求 Bearer Token；帶有 Origin 標頭的瀏覽器請求會被拒絕';
+
+  @override
+  String get mcpLanHintOff =>
+      '僅監聽 127.0.0.1；開啟後同一區域網路內的 AI 用戶端可直接連線（會強制啟用 Bearer Token）';
+
+  @override
+  String get mcpLanUrl => '區域網路位址';
+
+  @override
+  String get mcpLanNoAddress => '未偵測到區域網路 IPv4 位址';
+
+  @override
+  String get mcpLanTokenForced => '區域網路存取時強制開啟';
+
+  @override
   String get mcpHttpConfigTitle => '用戶端設定（Streamable HTTP）';
 
   @override
@@ -4527,4 +4605,46 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get importPlaylistMergeFailed => '合併歌單失敗';
+
+  @override
+  String get tvPerformanceTitle => 'TV & performance';
+
+  @override
+  String get tvModeTitle => 'TV mode';
+
+  @override
+  String get tvModeHint =>
+      'Auto: on Android TV only; On: force the TV layout (rail navigation)';
+
+  @override
+  String get tvModeAuto => 'Auto';
+
+  @override
+  String get tvModeOn => 'On';
+
+  @override
+  String get tvModeOff => 'Off';
+
+  @override
+  String get reduceMotionTitle => 'Reduce motion';
+
+  @override
+  String get reduceMotionHint =>
+      'Removes blur, shadows and transitions to cut rendering cost on TV; Auto: on for TV';
+
+  @override
+  String get motionAuto => 'Auto';
+
+  @override
+  String get motionOn => 'On';
+
+  @override
+  String get motionOff => 'Off';
+
+  @override
+  String get debugModeTitle => 'Debug mode';
+
+  @override
+  String get debugModeHint =>
+      'Shows FPS, memory, playback and MCP state on screen; F12 or double Menu on the remote also toggles it';
 }

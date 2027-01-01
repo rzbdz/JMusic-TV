@@ -7,6 +7,8 @@ import 'dart:math' as math;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
+import '../motion.dart';
+
 /// Wraps a scrollable widget and fades its start and/or end edges whenever
 /// there is scrollable content overflowing past that edge.
 ///
@@ -168,6 +170,9 @@ class ScrollEdgeFadeState extends State<ScrollEdgeFade> {
 
   @override
   Widget build(BuildContext context) {
+    // TV (reduceMotion): the ShaderMask re-rasterizes the whole list on every
+    // scroll tick; draw the list without the edge fade instead.
+    if (reduceMotion) return widget.child;
     return NotificationListener<ScrollNotification>(
       onNotification: (n) {
         if (n.depth == 0 && n.metrics.axis == widget.axis) {

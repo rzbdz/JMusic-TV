@@ -4,6 +4,8 @@ import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+import '../motion.dart';
+
 /// Called on every [FrameClock] tick: [now] is the clock time (the same value
 /// for every listener of one tick), [dt] the seconds since the previous tick.
 typedef FrameTick = void Function(Duration now, double dt);
@@ -107,8 +109,14 @@ class FrameClock {
     }
   }
 
+  /// Re-evaluates whether the timer should run, e.g. after the reduce-motion
+  /// preference changed at runtime.
+  void resync() => _sync();
+
   void _sync() {
-    final want = _listeners.isNotEmpty && _visible;
+    // TV (reduceMotion): subscribers stay registered but no frames are
+    // scheduled for ambient animation (spectrum bars, playing indicators).
+    final want = _listeners.isNotEmpty && _visible && motionEnabled;
     if (want && _timer == null) {
       // The first tick after a (re)start gets one interval, not the pause.
       _last = null;

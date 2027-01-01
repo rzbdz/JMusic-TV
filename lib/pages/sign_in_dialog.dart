@@ -31,8 +31,7 @@ class SignInPromptLayer extends StatelessWidget {
             },
           ),
         },
-        child: Focus(
-          autofocus: true,
+        child: ModalFocusScope(
           child: Stack(
             children: [
               Positioned.fill(

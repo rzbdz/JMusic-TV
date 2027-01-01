@@ -50,6 +50,11 @@ flutter:
     - assets/icons/png/20/
     - assets/icons/png/16/
     - assets/plugins/
+    - assets/bundled_plugins/netease/
+    - assets/bundled_plugins/netease/locales/
+    - assets/bundled_plugins/all-music/
+    - assets/bundled_plugins/all-music/lib/
+    - assets/bundled_plugins/all-music/locales/
     - assets/app_icon.png
   fonts:
     - family: Archivo

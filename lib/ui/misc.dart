@@ -6,6 +6,7 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 
+import '../motion.dart';
 import '../theme.dart';
 
 // ───────────── Misc ─────────────
@@ -43,7 +44,8 @@ class _FadeInState extends State<FadeIn> {
 
   @override
   Widget build(BuildContext context) {
-    if (!_animate!) return widget.child;
+    // TV (reduceMotion): list rows appear directly, no entrance fade/slide.
+    if (!_animate! || reduceMotion) return widget.child;
     final delay = widget.delay;
     final total = 360 + delay;
     return TweenAnimationBuilder<double>(
@@ -86,6 +88,16 @@ class NoBars extends ScrollBehavior {
   @override
   ScrollPhysics getScrollPhysics(BuildContext context) =>
       const ClampingScrollPhysics();
+
+  // The edge glow / stretch is an animated overlay; skip it on TV.
+  @override
+  Widget buildOverscrollIndicator(
+    BuildContext context,
+    Widget child,
+    ScrollableDetails details,
+  ) => reduceMotion
+      ? child
+      : super.buildOverscrollIndicator(context, child, details);
 }
 
 /// A toast for placeholder actions like copying a link.
@@ -178,13 +190,15 @@ class _SpinnerState extends State<Spinner> with SingleTickerProviderStateMixin {
   late final _c = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 900),
-  )..repeat();
+  );
   late final Timer _show;
   bool _on = false;
 
   @override
   void initState() {
     super.initState();
+    // TV (reduceMotion): a static arc, no per-frame rotation.
+    if (!reduceMotion) _c.repeat();
     _show = Timer(widget.delay, () {
       if (mounted) setState(() => _on = true);
     });
@@ -198,17 +212,20 @@ class _SpinnerState extends State<Spinner> with SingleTickerProviderStateMixin {
   }
 
   @override
-  Widget build(BuildContext context) => AnimatedOpacity(
-    opacity: _on ? 1 : 0,
-    duration: const Duration(milliseconds: 200),
-    child: RotationTransition(
-      turns: _c,
-      child: CustomPaint(
-        size: Size.square(widget.size),
-        painter: _ArcPainter(P.ink.withValues(alpha: 0.6)),
-      ),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final arc = CustomPaint(
+      size: Size.square(widget.size),
+      painter: _ArcPainter(P.ink.withValues(alpha: 0.6)),
+    );
+    if (reduceMotion) {
+      return Opacity(opacity: _on ? 1 : 0, child: arc);
+    }
+    return AnimatedOpacity(
+      opacity: _on ? 1 : 0,
+      duration: const Duration(milliseconds: 200),
+      child: RotationTransition(turns: _c, child: arc),
+    );
+  }
 }
 
 class _ArcPainter extends CustomPainter {

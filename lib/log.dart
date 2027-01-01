@@ -12,6 +12,7 @@ import 'dart:ui';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
+import 'debug.dart';
 import 'system.dart';
 
 class AppLog {
@@ -88,14 +89,21 @@ class AppLog {
     final orig = _origPrint!;
     debugPrint = (String? message, {int? wrapWidth}) {
       orig(message, wrapWidth: wrapWidth);
-      if (message != null) write('I', message);
+      if (message != null) {
+        write('I', message);
+        // Also into the debug ring while debug mode is on (no-op otherwise).
+        debugNoteAppLog('I', message);
+      }
     };
     FlutterError.onError = (details) {
+      // Kept even when debug mode is off, and always printed to logcat.
+      debugRecordError(details.exceptionAsString(), stack: details.stack);
       write('E', '${details.exceptionAsString()}\n${details.stack ?? ''}');
       FlutterError.presentError(details);
     };
     PlatformDispatcher.instance.onError = (error, stack) {
       orig('Uncaught exception: $error\n$stack');
+      debugRecordError(error, stack: stack);
       write('E', '$error\n$stack');
       // Already logged; don't let the engine treat it as fatal
       return true;

@@ -4,6 +4,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
+import '../motion.dart';
 import '../theme.dart';
 
 // ───────────── Tooltip pill ─────────────
@@ -103,6 +104,30 @@ class TipPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final pill = Container(
+      height: 30,
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      decoration: squircle(
+        15,
+        color: onCover ? ba(0.75) : const Color(0xFF2E2E33),
+        shadows: onCover || reduceMotion
+            ? null
+            : [
+                BoxShadow(
+                  color: ba(0.4),
+                  blurRadius: 16,
+                  offset: const Offset(0, 6),
+                ),
+              ],
+      ),
+      // widthFactor: 1 makes the pill shrink to the text, otherwise the overlay's full-width constraint stretches it
+      child: Center(
+        widthFactor: 1,
+        child: tx(text, 12, w: w700, c: const Color(0xFFF7F7F8), tnum: true),
+      ),
+    );
+    // TV (reduceMotion): show/hide instantly, no fade/slide.
+    if (reduceMotion) return pill;
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0, end: 1),
       duration: const Duration(milliseconds: 140),
@@ -114,28 +139,7 @@ class TipPill extends StatelessWidget {
           child: child,
         ),
       ),
-      child: Container(
-        height: 30,
-        padding: const EdgeInsets.symmetric(horizontal: 14),
-        decoration: squircle(
-          15,
-          color: onCover ? ba(0.75) : const Color(0xFF2E2E33),
-          shadows: onCover
-              ? null
-              : [
-                  BoxShadow(
-                    color: ba(0.4),
-                    blurRadius: 16,
-                    offset: const Offset(0, 6),
-                  ),
-                ],
-        ),
-        // widthFactor: 1 makes the pill shrink to the text, otherwise the overlay's full-width constraint stretches it
-        child: Center(
-          widthFactor: 1,
-          child: tx(text, 12, w: w700, c: const Color(0xFFF7F7F8), tnum: true),
-        ),
-      ),
+      child: pill,
     );
   }
 }

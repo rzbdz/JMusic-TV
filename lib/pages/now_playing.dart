@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../cover_color.dart';
@@ -14,6 +15,7 @@ import '../menus.dart';
 import '../shell.dart';
 import '../state.dart';
 import '../theme.dart';
+import '../tv.dart';
 import '../ui.dart';
 import '../ui/modal_depth.dart';
 import 'comments.dart';
@@ -1712,6 +1714,29 @@ class _PhoneNowPlayingState extends State<_PhoneNowPlaying> {
   /// Page on screen; 0 is the cover, the others follow the list in [build].
   int _page = 0;
 
+  /// Lets the dots switch pages too, for the D-pad.
+  final _pages = PageController();
+
+  /// The button that takes the initial focus on TV.
+  final _play = GlobalKey<FocusAnchorState>();
+
+  @override
+  void dispose() {
+    _pages.dispose();
+    super.dispose();
+  }
+
+  void _showPage(int i) {
+    setState(() => _page = i);
+    if (_pages.hasClients) {
+      _pages.animateToPage(
+        i,
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final app = context.app;
@@ -1740,31 +1765,42 @@ class _PhoneNowPlayingState extends State<_PhoneNowPlaying> {
           ),
         ),
     ];
-    final page = _page.clamp(0, pages.length - 1);
+    final count = pages.length;
+    final page = _page.clamp(0, count - 1);
+    if (page != _page) {
+      // The pages got shorter (e.g. the next song has no lyrics)
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _pages.hasClients) _pages.jumpToPage(page);
+      });
+    }
 
     // The background uses the current song cover's dominant color, like desktop
-    return CoverTone(
-      coverId: t.cover,
-      duration: const Duration(milliseconds: 1200),
-      curve: Curves.easeInOut,
-      builder: (context, pal) => ColoredBox(
-        color: pal.deep,
-        child: SafeArea(
-          child: Column(
-            children: [
-              _PhoneHeader(page: page, count: pages.length),
-              Expanded(
-                child: PageView(
-                  // The page count changes when lyrics arrive (or the next song
-                  // has none), so rebuild the view instead of keeping a
-                  // controller that may point past the end.
-                  key: ValueKey('np-pages-${pages.length}'),
-                  onPageChanged: (i) => setState(() => _page = i),
-                  children: pages,
+    return ModalFocusScope(
+      primary: _play,
+      child: CoverTone(
+        coverId: t.cover,
+        duration: const Duration(milliseconds: 1200),
+        curve: Curves.easeInOut,
+        builder: (context, pal) => ColoredBox(
+          color: pal.deep,
+          child: SafeArea(
+            child: Column(
+              children: [
+                _PhoneHeader(page: page, count: count, onPage: _showPage),
+                Expanded(
+                  child: PageView(
+                    controller: _pages,
+                    // The page count changes when lyrics arrive (or the next song
+                    // has none), so rebuild the view instead of keeping a
+                    // controller that may point past the end.
+                    key: ValueKey('np-pages-$count'),
+                    onPageChanged: (i) => setState(() => _page = i),
+                    children: pages,
+                  ),
                 ),
-              ),
-              const _PhoneControls(),
-            ],
+                _PhoneControls(play: _play),
+              ],
+            ),
           ),
         ),
       ),
@@ -1773,10 +1809,17 @@ class _PhoneNowPlayingState extends State<_PhoneNowPlaying> {
 }
 
 class _PhoneHeader extends StatelessWidget {
-  const _PhoneHeader({required this.page, required this.count});
+  const _PhoneHeader({
+    required this.page,
+    required this.count,
+    required this.onPage,
+  });
 
   /// Page on screen and the number of pages, shown as dots under the title.
   final int page, count;
+
+  /// Switches to a page: the dots are buttons too, so the D-pad can change pages.
+  final ValueChanged<int> onPage;
 
   @override
   Widget build(BuildContext context) {
@@ -1846,17 +1889,31 @@ class _PhoneHeader extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 4),
-          // Swipe pages: a dot per page, the current one widened
+          // Swipe pages: a dot per page, the current one widened.
+          // The dots are also buttons, so pages can be switched without swiping.
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               for (var i = 0; i < count; i++)
-                AnimatedContainer(
-                  duration: fast,
-                  width: i == page ? 16 : 6,
-                  height: 6,
-                  margin: const EdgeInsets.symmetric(horizontal: 3),
-                  decoration: squircle(3, color: i == page ? white : wa(0.3)),
+                Tap(
+                  key: ValueKey('np-page-$i'),
+                  selected: i == page,
+                  onTap: count > 1 ? () => onPage(i) : null,
+                  builder: (_, h, _) => Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 4,
+                      vertical: 6,
+                    ),
+                    child: AnimatedContainer(
+                      duration: fast,
+                      width: i == page ? 16 : 6,
+                      height: 6,
+                      decoration: squircle(
+                        3,
+                        color: i == page ? white : wa(h ? 0.75 : 0.3),
+                      ),
+                    ),
+                  ),
                 ),
             ],
           ),
@@ -2334,7 +2391,10 @@ class _BeatBarsPainter extends CustomPainter {
       };
 
 class _PhoneControls extends StatelessWidget {
-  const _PhoneControls();
+  const _PhoneControls({this.play});
+
+  /// Marks the play/pause button as the page's initial focus on TV.
+  final GlobalKey<FocusAnchorState>? play;
 
   @override
   Widget build(BuildContext context) {
@@ -2369,34 +2429,40 @@ class _PhoneControls extends StatelessWidget {
                 size: 30,
                 glass: true,
               ),
-              Tap(
-                key: const ValueKey('np-phone-play'),
-                tip: app.playing ? l.actionPause : l.actionPlay,
-                tipOnCover: true,
-                onTap: app.togglePlay,
-                builder: (_, h, p) => PressScale(
-                  pressed: p,
-                  down: 0.9,
-                  child: Container(
-                    width: 60,
-                    height: 60,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: wa(p ? 0.24 : (h ? 0.18 : 0.12)),
-                      border: Border.all(color: wa(0.24), width: 0.8),
-                      boxShadow: [
-                        BoxShadow(
-                          color: ba(0.22),
-                          blurRadius: 14,
-                          offset: const Offset(0, 5),
+              FocusAnchor(
+                key: play,
+                child: Tap(
+                  key: const ValueKey('np-phone-play'),
+                  tip: app.playing ? l.actionPause : l.actionPlay,
+                  tipOnCover: true,
+                  onTap: app.togglePlay,
+                  builder: (_, h, p) => PressScale(
+                    pressed: p,
+                    down: 0.9,
+                    child: Container(
+                      width: 60,
+                      height: 60,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: wa(p ? 0.24 : (h ? 0.26 : 0.12)),
+                        border: Border.all(
+                          color: wa(h ? 0.7 : 0.24),
+                          width: h ? 1.6 : 0.8,
                         ),
-                      ],
-                    ),
-                    child: Ico(
-                      app.playing ? 'pause' : 'play',
-                      size: 30,
-                      color: white,
+                        boxShadow: [
+                          BoxShadow(
+                            color: ba(0.22),
+                            blurRadius: 14,
+                            offset: const Offset(0, 5),
+                          ),
+                        ],
+                      ),
+                      child: Ico(
+                        app.playing ? 'pause' : 'play',
+                        size: 30,
+                        color: white,
+                      ),
                     ),
                   ),
                 ),
@@ -2439,6 +2505,7 @@ class _PhoneControls extends StatelessWidget {
 
 OverlayEntry? _queueEntry;
 AppModalLease? _queueLease;
+FocusReturn? _queueFocus;
 
 /// Closes the phone queue sheet; false when it isn't open.
 bool closeQueueSheet() {
@@ -2448,6 +2515,9 @@ bool closeQueueSheet() {
   _queueLease?.release();
   _queueLease = null;
   entry.remove();
+  final back = _queueFocus;
+  _queueFocus = null;
+  back?.restore();
   return true;
 }
 
@@ -2455,115 +2525,159 @@ bool closeQueueSheet() {
 void showQueueSheet(BuildContext context) {
   closeQueueSheet();
   _queueLease = AppModalLease()..acquire();
+  _queueFocus = FocusReturn();
   _queueEntry = OverlayEntry(
     builder: (_) => _QueueSheet(onClose: closeQueueSheet),
   );
   Overlay.of(context, rootOverlay: true).insert(_queueEntry!);
 }
 
-class _QueueSheet extends StatelessWidget {
+class _QueueSheet extends StatefulWidget {
   const _QueueSheet({required this.onClose});
   final VoidCallback onClose;
+
+  @override
+  State<_QueueSheet> createState() => _QueueSheetState();
+}
+
+class _QueueSheetState extends State<_QueueSheet> {
+  /// The first queue row takes the initial focus instead of the close button.
+  final _list = GlobalKey<FocusAnchorState>();
 
   @override
   Widget build(BuildContext context) {
     final app = context.app;
     final l = context.l10n;
     final bottom = MediaQuery.paddingOf(context).bottom;
-    return Stack(
-      children: [
-        Positioned.fill(
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: onClose,
-            child: ColoredBox(color: ba(0.65)),
+    final onClose = widget.onClose;
+    return Shortcuts(
+      shortcuts: const {
+        SingleActivator(LogicalKeyboardKey.escape): DismissIntent(),
+      },
+      child: Actions(
+        actions: {
+          DismissIntent: CallbackAction<DismissIntent>(
+            onInvoke: (_) {
+              onClose();
+              return null;
+            },
           ),
-        ),
-        Positioned(
-          left: 0,
-          right: 0,
-          bottom: 0,
-          child: TweenAnimationBuilder<double>(
-            tween: Tween(begin: 0, end: 1),
-            duration: const Duration(milliseconds: 200),
-            curve: Curves.easeOutCubic,
-            builder: (_, t, child) => Transform.translate(
-              offset: Offset(0, (1 - t) * 40),
-              child: Opacity(opacity: t, child: child),
-            ),
-            child: GlassSheet(
-              child: Container(
-                constraints: BoxConstraints(
-                  maxHeight: MediaQuery.sizeOf(context).height * 0.62,
+        },
+        child: ModalFocusScope(
+          primary: _list,
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: onClose,
+                  child: ColoredBox(color: ba(0.65)),
                 ),
-                decoration: BoxDecoration(
-                  // Frosted, not solid: the page's colours show through the blur
-                  color: P.dark
-                      ? const Color(0xB81C1C1F)
-                      : const Color(0xABFFFFFF),
-                  borderRadius: const BorderRadius.vertical(
-                    top: Radius.circular(24),
+              ),
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: TweenAnimationBuilder<double>(
+                  tween: Tween(begin: 0, end: 1),
+                  duration: const Duration(milliseconds: 200),
+                  curve: Curves.easeOutCubic,
+                  builder: (_, t, child) => Transform.translate(
+                    offset: Offset(0, (1 - t) * 40),
+                    child: Opacity(opacity: t, child: child),
                   ),
-                  // A lit top edge is what makes a pane read as glass rather
-                  // than as a washed-out solid
-                  border: Border(
-                    top: BorderSide(color: P.dark ? wa(0.16) : wa(0.9)),
-                  ),
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const SizedBox(height: 10),
-                    Container(
-                      width: 36,
-                      height: 4,
-                      decoration: squircle(2, color: P.line),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 10, 8, 4),
-                      child: Row(
+                  child: GlassSheet(
+                    child: Container(
+                      constraints: BoxConstraints(
+                        maxHeight: MediaQuery.sizeOf(context).height * 0.62,
+                      ),
+                      decoration: BoxDecoration(
+                        // Frosted, not solid: the page's colours show through the blur
+                        color: P.dark
+                            ? const Color(0xB81C1C1F)
+                            : const Color(0xABFFFFFF),
+                        borderRadius: const BorderRadius.vertical(
+                          top: Radius.circular(24),
+                        ),
+                        // A lit top edge is what makes a pane read as glass rather
+                        // than as a washed-out solid
+                        border: Border(
+                          top: BorderSide(color: P.dark ? wa(0.16) : wa(0.9)),
+                        ),
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          Expanded(
-                            child: tx(l.miniQueue, 16, w: w800, c: P.ink),
+                          const SizedBox(height: 10),
+                          Container(
+                            width: 36,
+                            height: 4,
+                            decoration: squircle(2, color: P.line),
                           ),
-                          _PhoneIcon(
-                            'close',
-                            l.actionClose,
-                            onClose,
-                            size: 20,
-                            color: P.muted,
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(20, 10, 8, 4),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: tx(l.miniQueue, 16, w: w800, c: P.ink),
+                                ),
+                                _PhoneIcon(
+                                  'close',
+                                  l.actionClose,
+                                  onClose,
+                                  size: 20,
+                                  color: P.muted,
+                                ),
+                              ],
+                            ),
                           ),
+                          if (app.queue.isEmpty)
+                            Padding(
+                              padding: EdgeInsets.fromLTRB(
+                                20,
+                                12,
+                                20,
+                                24 + bottom,
+                              ),
+                              child: tx(
+                                l.npQueueEmpty,
+                                14,
+                                w: w600,
+                                c: P.faint,
+                              ),
+                            )
+                          else
+                            Flexible(
+                              child: FocusAnchor(
+                                key: _list,
+                                child: ListView.builder(
+                                  shrinkWrap: true,
+                                  padding: EdgeInsets.only(
+                                    top: 4,
+                                    bottom: 8 + bottom,
+                                  ),
+                                  itemCount: app.queue.length,
+                                  itemBuilder: (context, i) => _QueueRow(
+                                    track: app.queue[i],
+                                    current: i == app.index,
+                                    onTap: () {
+                                      onClose();
+                                      app.playQueueAt(i);
+                                    },
+                                  ),
+                                ),
+                              ),
+                            ),
                         ],
                       ),
                     ),
-                    if (app.queue.isEmpty)
-                      Padding(
-                        padding: EdgeInsets.fromLTRB(20, 12, 20, 24 + bottom),
-                        child: tx(l.npQueueEmpty, 14, w: w600, c: P.faint),
-                      )
-                    else
-                      Flexible(
-                        child: ListView.builder(
-                          shrinkWrap: true,
-                          padding: EdgeInsets.only(top: 4, bottom: 8 + bottom),
-                          itemCount: app.queue.length,
-                          itemBuilder: (context, i) => _QueueRow(
-                            track: app.queue[i],
-                            current: i == app.index,
-                            onTap: () {
-                              onClose();
-                              app.playQueueAt(i);
-                            },
-                          ),
-                        ),
-                      ),
-                  ],
+                  ),
                 ),
               ),
-            ),
+            ],
           ),
         ),
-      ],
+      ),
     );
   }
 }
@@ -2625,79 +2739,147 @@ class _PhoneProgress extends StatelessWidget {
       valueListenable: app.pos,
       builder: (context, _, _) {
         final duration = app.playbackDuration;
-        return Scrubber(
-          onChanged: app.scrub,
-          onCommit: app.seek,
-          builder: (_, at, dragging) {
-            final prog = (dragging && at != null ? at : app.progress).clamp(
-              0.0,
-              1.0,
-            );
-            return Column(
-              children: [
-                SizedBox(
-                  height: 24,
-                  child: LayoutBuilder(
-                    builder: (context, box) {
-                      final w = box.maxWidth;
-                      return Stack(
-                        alignment: Alignment.centerLeft,
-                        children: [
-                          Container(
-                            height: 4,
-                            decoration: squircle(2, color: wa(0.25)),
-                          ),
-                          Container(
-                            height: 4,
-                            width: w * prog,
-                            decoration: squircle(2, color: white),
-                          ),
-                          Positioned(
-                            left: (w * prog - 6).clamp(
-                              0.0,
-                              math.max(0.0, w - 12),
+        return _TvSeek(
+          child: Scrubber(
+            onChanged: app.scrub,
+            onCommit: app.seek,
+            builder: (_, at, dragging) {
+              final prog = (dragging && at != null ? at : app.progress).clamp(
+                0.0,
+                1.0,
+              );
+              return Column(
+                children: [
+                  SizedBox(
+                    height: 24,
+                    child: LayoutBuilder(
+                      builder: (context, box) {
+                        final w = box.maxWidth;
+                        return Stack(
+                          alignment: Alignment.centerLeft,
+                          children: [
+                            Container(
+                              height: 4,
+                              decoration: squircle(2, color: wa(0.25)),
                             ),
-                            child: Container(
-                              width: 12,
-                              height: 12,
-                              decoration: BoxDecoration(
-                                color: white,
-                                shape: BoxShape.circle,
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: ba(0.3),
-                                    blurRadius: 6,
-                                    offset: const Offset(0, 2),
-                                  ),
-                                ],
+                            Container(
+                              height: 4,
+                              width: w * prog,
+                              decoration: squircle(2, color: white),
+                            ),
+                            Positioned(
+                              left: (w * prog - 6).clamp(
+                                0.0,
+                                math.max(0.0, w - 12),
+                              ),
+                              child: Container(
+                                width: 12,
+                                height: 12,
+                                decoration: BoxDecoration(
+                                  color: white,
+                                  shape: BoxShape.circle,
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: ba(0.3),
+                                      blurRadius: 6,
+                                      offset: const Offset(0, 2),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
-                          ),
-                        ],
-                      );
-                    },
-                  ),
-                ),
-                Row(
-                  children: [
-                    tx(
-                      fmtTime(
-                        dragging && at != null ? at * duration : app.position,
-                      ),
-                      11,
-                      w: w600,
-                      c: wa(0.7),
-                      tnum: true,
+                          ],
+                        );
+                      },
                     ),
-                    const Spacer(),
-                    tx(fmtTime(duration), 11, w: w600, c: wa(0.5), tnum: true),
-                  ],
-                ),
-              ],
-            );
-          },
+                  ),
+                  Row(
+                    children: [
+                      tx(
+                        fmtTime(
+                          dragging && at != null ? at * duration : app.position,
+                        ),
+                        11,
+                        w: w600,
+                        c: wa(0.7),
+                        tnum: true,
+                      ),
+                      const Spacer(),
+                      tx(
+                        fmtTime(duration),
+                        11,
+                        w: w600,
+                        c: wa(0.5),
+                        tnum: true,
+                      ),
+                    ],
+                  ),
+                ],
+              );
+            },
+          ),
         );
       },
+    );
+  }
+}
+
+/// TV: the progress row can take focus; D-pad left / right seeks (center toggles
+/// playback), so seeking doesn't need a drag on the scrubber.
+class _TvSeek extends StatefulWidget {
+  const _TvSeek({required this.child});
+  final Widget child;
+
+  @override
+  State<_TvSeek> createState() => _TvSeekState();
+}
+
+class _TvSeekState extends State<_TvSeek> {
+  static const _step = 5.0;
+  bool _focused = false;
+
+  KeyEventResult _handle(FocusNode node, KeyEvent e) {
+    if (e is KeyUpEvent) return KeyEventResult.ignored;
+    final app = context.appRead;
+    switch (e.logicalKey) {
+      case LogicalKeyboardKey.arrowLeft:
+        app.seekBy(-_step);
+        return KeyEventResult.handled;
+      case LogicalKeyboardKey.arrowRight:
+        app.seekBy(_step);
+        return KeyEventResult.handled;
+      case LogicalKeyboardKey.select:
+      case LogicalKeyboardKey.enter:
+      case LogicalKeyboardKey.space:
+        if (e is KeyDownEvent) app.togglePlay();
+        return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!tvLayout) return widget.child;
+    return Focus(
+      onFocusChange: (v) => setState(() => _focused = v),
+      onKeyEvent: _handle,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          widget.child,
+          if (_focused)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: wa(0.55), width: 1.5),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
@@ -2747,10 +2929,13 @@ class _PhoneIcon extends StatelessWidget {
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: wa(p ? 0.24 : (h ? 0.18 : 0.12)),
+                        color: wa(p ? 0.24 : (h ? 0.22 : 0.12)),
                         // Rim and drop shadow, so the disc reads as glass on the
-                        // flat colour behind it
-                        border: Border.all(color: wa(0.22), width: 0.8),
+                        // flat colour behind it; hovered/focused gets a brighter rim
+                        border: Border.all(
+                          color: wa(h ? 0.6 : 0.22),
+                          width: h ? 1.4 : 0.8,
+                        ),
                         boxShadow: [
                           BoxShadow(
                             color: ba(0.2),
@@ -2761,7 +2946,16 @@ class _PhoneIcon extends StatelessWidget {
                       ),
                       child: Ico(icon, size: size, color: color ?? white),
                     )
-                  : Ico(icon, size: size, color: color ?? white),
+                  : Container(
+                      width: 44,
+                      height: 44,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: h ? wa(0.16) : null,
+                      ),
+                      child: Ico(icon, size: size, color: color ?? white),
+                    ),
             ),
           ),
         );

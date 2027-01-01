@@ -1145,6 +1145,26 @@ class AppLocalizationsKo extends AppLocalizations {
       '활성화 시 클라이언트는 Authorization: Bearer <token> 헤더를 포함해야 합니다';
 
   @override
+  String get mcpLanAccess => 'LAN 액세스';
+
+  @override
+  String get mcpLanHintOn =>
+      '모든 인터페이스에서 수신 대기하며 Bearer 토큰이 필요합니다. Origin 헤더가 있는 브라우저 요청은 거부됩니다';
+
+  @override
+  String get mcpLanHintOff =>
+      '127.0.0.1에서만 수신 대기합니다. 켜면 같은 LAN의 AI 클라이언트가 직접 연결할 수 있습니다(Bearer 토큰 필요)';
+
+  @override
+  String get mcpLanUrl => 'LAN 주소';
+
+  @override
+  String get mcpLanNoAddress => 'LAN IPv4 주소를 찾을 수 없습니다';
+
+  @override
+  String get mcpLanTokenForced => 'LAN 액세스 중에는 항상 켜짐';
+
+  @override
   String get mcpHttpConfigTitle => '클라이언트 설정 (Streamable HTTP)';
 
   @override
@@ -2280,4 +2300,46 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get importPlaylistMergeFailed => '플레이리스트에 합치지 못했습니다';
+
+  @override
+  String get tvPerformanceTitle => 'TV & performance';
+
+  @override
+  String get tvModeTitle => 'TV mode';
+
+  @override
+  String get tvModeHint =>
+      'Auto: on Android TV only; On: force the TV layout (rail navigation)';
+
+  @override
+  String get tvModeAuto => 'Auto';
+
+  @override
+  String get tvModeOn => 'On';
+
+  @override
+  String get tvModeOff => 'Off';
+
+  @override
+  String get reduceMotionTitle => 'Reduce motion';
+
+  @override
+  String get reduceMotionHint =>
+      'Removes blur, shadows and transitions to cut rendering cost on TV; Auto: on for TV';
+
+  @override
+  String get motionAuto => 'Auto';
+
+  @override
+  String get motionOn => 'On';
+
+  @override
+  String get motionOff => 'Off';
+
+  @override
+  String get debugModeTitle => 'Debug mode';
+
+  @override
+  String get debugModeHint =>
+      'Shows FPS, memory, playback and MCP state on screen; F12 or double Menu on the remote also toggles it';
 }

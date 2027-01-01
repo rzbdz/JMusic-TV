@@ -1169,6 +1169,26 @@ class AppLocalizationsTr extends AppLocalizations {
       'İstemciler Authorization: Bearer <token> üstbilgisini göndermelidir';
 
   @override
+  String get mcpLanAccess => 'LAN erişimi';
+
+  @override
+  String get mcpLanHintOn =>
+      'Zorunlu Bearer belirteciyle tüm arayüzlerde dinler; Origin başlığı taşıyan tarayıcı istekleri reddedilir';
+
+  @override
+  String get mcpLanHintOff =>
+      'Yalnızca 127.0.0.1 üzerinde dinler; aynı LAN\'daki AI istemcilerinin doğrudan bağlanması için açın (Bearer belirteç kimlik doğrulamasını zorunlu kılar)';
+
+  @override
+  String get mcpLanUrl => 'LAN adresi';
+
+  @override
+  String get mcpLanNoAddress => 'LAN IPv4 adresi bulunamadı';
+
+  @override
+  String get mcpLanTokenForced => 'LAN erişimi açıkken her zaman açık';
+
+  @override
   String get mcpHttpConfigTitle => 'İstemci Yapılandırması (Streamable HTTP)';
 
   @override
@@ -2321,4 +2341,46 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get importPlaylistMergeFailed => 'Çalma listesine birleştirilemedi';
+
+  @override
+  String get tvPerformanceTitle => 'TV & performance';
+
+  @override
+  String get tvModeTitle => 'TV mode';
+
+  @override
+  String get tvModeHint =>
+      'Auto: on Android TV only; On: force the TV layout (rail navigation)';
+
+  @override
+  String get tvModeAuto => 'Auto';
+
+  @override
+  String get tvModeOn => 'On';
+
+  @override
+  String get tvModeOff => 'Off';
+
+  @override
+  String get reduceMotionTitle => 'Reduce motion';
+
+  @override
+  String get reduceMotionHint =>
+      'Removes blur, shadows and transitions to cut rendering cost on TV; Auto: on for TV';
+
+  @override
+  String get motionAuto => 'Auto';
+
+  @override
+  String get motionOn => 'On';
+
+  @override
+  String get motionOff => 'Off';
+
+  @override
+  String get debugModeTitle => 'Debug mode';
+
+  @override
+  String get debugModeHint =>
+      'Shows FPS, memory, playback and MCP state on screen; F12 or double Menu on the remote also toggles it';
 }

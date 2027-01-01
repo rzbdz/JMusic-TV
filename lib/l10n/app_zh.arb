@@ -690,6 +690,30 @@
   "mcpAuthSection": "安全认证",
   "mcpRequireToken": "要求 Bearer Token",
   "mcpRequireTokenHint": "开启后客户端请求头需携带 Authorization: Bearer <token>",
+  "mcpLanAccess": "局域网访问",
+  "@mcpLanAccess": {
+    "description": "Label of the switch that lets other devices on the LAN connect to the MCP server"
+  },
+  "mcpLanHintOn": "监听所有网卡，强制要求 Bearer Token；携带 Origin 头的浏览器请求会被拒绝",
+  "@mcpLanHintOn": {
+    "description": "Hint shown when LAN access is on; describes the security restrictions"
+  },
+  "mcpLanHintOff": "仅监听 127.0.0.1；开启后同一局域网内的 AI 客户端可直接连接（会强制启用 Bearer Token）",
+  "@mcpLanHintOff": {
+    "description": "Hint shown when LAN access is off; explains what turning it on does"
+  },
+  "mcpLanUrl": "局域网地址",
+  "@mcpLanUrl": {
+    "description": "Label and copy-dialog name for the LAN endpoint URL"
+  },
+  "mcpLanNoAddress": "未检测到局域网 IPv4 地址",
+  "@mcpLanNoAddress": {
+    "description": "Shown when no LAN IPv4 address could be detected"
+  },
+  "mcpLanTokenForced": "局域网访问时强制开启",
+  "@mcpLanTokenForced": {
+    "description": "Hint for the Bearer token switch while LAN access locks it on"
+  },
   "mcpHttpConfigTitle": "客户端配置（Streamable HTTP）",
   "mcpHttpConfigDesc": "适用于 Antigravity、Cursor、Claude 等支持 HTTP MCP 的客户端：",
   "mcpCopyHttpConfig": "复制 HTTP 配置",
@@ -1666,5 +1690,57 @@
     "placeholders": {"name": {"type": "String"}}
   },
   "importPlaylistMergeFailed": "合并歌单失败",
-  "@importPlaylistMergeFailed": {"description": "Toast when the imported songs could not be added to the existing playlist"}
+  "@importPlaylistMergeFailed": {"description": "Toast when the imported songs could not be added to the existing playlist"},
+    "tvPerformanceTitle": "电视与性能",
+  "@tvPerformanceTitle": {
+    "description": "TV & performance"
+  },
+  "tvModeTitle": "电视模式",
+  "@tvModeTitle": {
+    "description": "TV mode"
+  },
+  "tvModeHint": "自动：在 Android TV 上自动启用；开启：强制使用电视布局（侧栏导航）",
+  "@tvModeHint": {
+    "description": "Auto: on Android TV only; On: force the TV layout (rail navigation)"
+  },
+  "tvModeAuto": "自动",
+  "@tvModeAuto": {
+    "description": "Auto"
+  },
+  "tvModeOn": "开启",
+  "@tvModeOn": {
+    "description": "On"
+  },
+  "tvModeOff": "关闭",
+  "@tvModeOff": {
+    "description": "Off"
+  },
+  "reduceMotionTitle": "减少动画",
+  "@reduceMotionTitle": {
+    "description": "Reduce motion"
+  },
+  "reduceMotionHint": "去掉模糊、阴影和过渡动画，降低电视上的渲染开销；自动：电视默认开启",
+  "@reduceMotionHint": {
+    "description": "Removes blur, shadows and transitions to cut rendering cost on TV; Auto: on for TV"
+  },
+  "motionAuto": "自动",
+  "@motionAuto": {
+    "description": "Auto"
+  },
+  "motionOn": "开启",
+  "@motionOn": {
+    "description": "On"
+  },
+  "motionOff": "关闭",
+  "@motionOff": {
+    "description": "Off"
+  },
+  "debugModeTitle": "调试模式",
+  "@debugModeTitle": {
+    "description": "Debug mode"
+  },
+  "debugModeHint": "在屏幕上显示帧率、内存、播放和 MCP 状态；遥控器按 F12 / 两次菜单键也可切换",
+  "@debugModeHint": {
+    "description": "Shows FPS, memory, playback and MCP state on screen; F12 or double Menu on the remote also toggles it"
+  }
 }

@@ -1,6 +1,8 @@
 // YesPlayMusic's in-app MCP server (Streamable HTTP + SSE notifications + lazy loading).
 //
-// Binds to 127.0.0.1 only, checks Origin against CSRF/DNS rebinding, optional Bearer token.
+// Binds to 127.0.0.1 by default; with `lan` it binds all IPv4 interfaces and
+// requires a Bearer token, rejecting any request that carries an Origin header.
+// On loopback, Origin is checked against CSRF/DNS rebinding; token is optional.
 // Endpoints:
 //   POST   /mcp     JSON-RPC 2.0 requests (initialize / tools/* / resources/* / ping)
 //   GET    /mcp     SSE notification channel (pushes notifications/tools/list_changed)
@@ -57,6 +59,9 @@ class McpServer {
 
   /// Applies a new config: starts, restarts (on port change) or stops the server as needed.
   Future<void> applyConfig(McpConfig next) async {
+    // LAN access forces a Bearer token; normalize before storing so the
+    // request checks and the bound address always agree.
+    next = next.normalized();
     final prev = _config;
     _config = next;
 
@@ -65,7 +70,9 @@ class McpServer {
       return;
     }
 
-    final needRestart = _http == null || prev.port != next.port;
+    // The socket has to be rebound when the port or the bind address changes.
+    final needRestart =
+        _http == null || prev.port != next.port || prev.lan != next.lan;
     if (needRestart) {
       await _start(next.port);
     } else if (prev.lazyLoading != next.lazyLoading ||
@@ -81,7 +88,11 @@ class McpServer {
     await stop(notify: false);
     _error = null;
     try {
-      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, port);
+      // LAN mode listens on every IPv4 interface; the loopback bind is the default.
+      final bind = _config.lan
+          ? InternetAddress.anyIPv4
+          : InternetAddress.loopbackIPv4;
+      final server = await HttpServer.bind(bind, port);
       _http = server;
       _sourceFingerprint = _computeSourceFingerprint();
       if (!_listeningState) {
@@ -160,7 +171,20 @@ class McpServer {
 
     // 1. Origin check (against browser CSRF / DNS rebinding)
     final origin = req.headers.value('origin');
-    if (origin != null && origin.isNotEmpty && !_isLocalOrigin(origin)) {
+    if (_config.lan) {
+      // No browser is a legitimate LAN MCP client: CLI clients never send an
+      // Origin header, and honouring one from a page would re-open DNS
+      // rebinding against the now non-loopback listener.
+      if (origin != null) {
+        res.statusCode = HttpStatus.forbidden;
+        res.headers.contentType = ContentType.json;
+        res.write(
+          jsonEncode({'error': 'Origin header not allowed in LAN mode'}),
+        );
+        await res.close();
+        return;
+      }
+    } else if (origin != null && origin.isNotEmpty && !_isLocalOrigin(origin)) {
       res.statusCode = HttpStatus.forbidden;
       res.headers.contentType = ContentType.json;
       res.write(jsonEncode({'error': 'Forbidden origin: $origin'}));

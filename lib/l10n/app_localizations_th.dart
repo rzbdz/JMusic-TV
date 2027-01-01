@@ -1162,6 +1162,26 @@ class AppLocalizationsTh extends AppLocalizations {
       'ไคลเอนต์ต้องส่งส่วนหัว Authorization: Bearer <token>';
 
   @override
+  String get mcpLanAccess => 'การเข้าถึง LAN';
+
+  @override
+  String get mcpLanHintOn =>
+      'รับฟังบนทุกอินเทอร์เฟซและบังคับใช้ Bearer token คำขอจากเบราว์เซอร์ที่มีส่วนหัว Origin จะถูกปฏิเสธ';
+
+  @override
+  String get mcpLanHintOff =>
+      'รับฟังเฉพาะ 127.0.0.1 เท่านั้น เปิดเพื่อให้ไคลเอนต์ AI ใน LAN เดียวกันเชื่อมต่อได้โดยตรง (บังคับใช้การยืนยันตัวตนด้วย Bearer token)';
+
+  @override
+  String get mcpLanUrl => 'ที่อยู่ LAN';
+
+  @override
+  String get mcpLanNoAddress => 'ไม่พบที่อยู่ IPv4 ของ LAN';
+
+  @override
+  String get mcpLanTokenForced => 'เปิดเสมอขณะเปิดการเข้าถึง LAN';
+
+  @override
   String get mcpHttpConfigTitle => 'การตั้งค่าไคลเอนต์ (Streamable HTTP)';
 
   @override
@@ -2304,4 +2324,46 @@ class AppLocalizationsTh extends AppLocalizations {
 
   @override
   String get importPlaylistMergeFailed => 'รวมเข้าเพลย์ลิสต์ไม่สำเร็จ';
+
+  @override
+  String get tvPerformanceTitle => 'TV & performance';
+
+  @override
+  String get tvModeTitle => 'TV mode';
+
+  @override
+  String get tvModeHint =>
+      'Auto: on Android TV only; On: force the TV layout (rail navigation)';
+
+  @override
+  String get tvModeAuto => 'Auto';
+
+  @override
+  String get tvModeOn => 'On';
+
+  @override
+  String get tvModeOff => 'Off';
+
+  @override
+  String get reduceMotionTitle => 'Reduce motion';
+
+  @override
+  String get reduceMotionHint =>
+      'Removes blur, shadows and transitions to cut rendering cost on TV; Auto: on for TV';
+
+  @override
+  String get motionAuto => 'Auto';
+
+  @override
+  String get motionOn => 'On';
+
+  @override
+  String get motionOff => 'Off';
+
+  @override
+  String get debugModeTitle => 'Debug mode';
+
+  @override
+  String get debugModeHint =>
+      'Shows FPS, memory, playback and MCP state on screen; F12 or double Menu on the remote also toggles it';
 }

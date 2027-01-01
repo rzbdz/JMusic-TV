@@ -16,6 +16,7 @@ import '../cache/requests.dart';
 import '../music/source.dart';
 import '../state.dart';
 import '../theme.dart';
+import '../tv.dart';
 import '../ui.dart';
 import 'album.dart';
 import 'artist.dart';
@@ -1275,9 +1276,52 @@ class _RemoteSearchPageState extends State<RemoteSearchPage> {
     });
   }
 
+  /// TV remote: down/up walk the open suggestion list, then leave the field
+  /// for the content; with no suggestions they leave at once. Enter picks the
+  /// highlighted suggestion, or submits the text when none is highlighted.
+  /// Left/right stay in the field to move the caret.
+  KeyEventResult _suggestionTvKey(FocusNode node, KeyEvent event) {
+    final key = event.logicalKey;
+    final down = key == LogicalKeyboardKey.arrowDown;
+    if (!down && key != LogicalKeyboardKey.arrowUp) {
+      if (event is KeyDownEvent &&
+          (key == LogicalKeyboardKey.enter ||
+              key == LogicalKeyboardKey.numpadEnter) &&
+          _activeSuggestion >= 0 &&
+          _suggestions.isNotEmpty) {
+        _word(_suggestions[_activeSuggestion]);
+        return KeyEventResult.handled;
+      }
+      if (event is KeyDownEvent && key == LogicalKeyboardKey.escape) {
+        _hideSuggestions();
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    }
+    final open =
+        _suggestions.isNotEmpty &&
+        _supportsSuggestions(_src(context, widget.source));
+    if (open) {
+      if (down && _activeSuggestion < _suggestions.length - 1) {
+        _moveSuggestion(1);
+        return KeyEventResult.handled;
+      }
+      if (!down && _activeSuggestion > 0) {
+        _moveSuggestion(-1);
+        return KeyEventResult.handled;
+      }
+    }
+    _hideSuggestions();
+    node.focusInDirection(
+      down ? TraversalDirection.down : TraversalDirection.up,
+    );
+    return KeyEventResult.handled;
+  }
+
   KeyEventResult _suggestionKey(FocusNode node, KeyEvent event) {
-    if (!mounted ||
-        _suggestions.isEmpty ||
+    if (!mounted) return KeyEventResult.ignored;
+    if (tvLayout) return _suggestionTvKey(node, event);
+    if (_suggestions.isEmpty ||
         !_supportsSuggestions(_src(context, widget.source))) {
       return KeyEventResult.ignored;
     }

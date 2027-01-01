@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import 'l10n/l10n.dart';
+import 'motion.dart';
 
 /// The design's "Color Tokens · dark / light".
 class Palette {
@@ -140,7 +141,8 @@ ShapeDecoration squircle(
     color: color,
     gradient: gradient,
     image: image,
-    shadows: shadows,
+    // On TV (reduceMotion) decorative blur shadows are dropped.
+    shadows: motionShadows(shadows),
     shape: RoundedSuperellipseBorder(
       borderRadius: BorderRadius.circular(radius),
       side: side ?? BorderSide.none,

@@ -3,6 +3,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../l10n/l10n.dart';
+import '../motion.dart';
 import '../theme.dart';
 import 'tap.dart';
 
@@ -26,7 +27,7 @@ class UiTag extends StatelessWidget {
       pressed: p,
       down: 0.95,
       child: AnimatedContainer(
-        duration: fast,
+        duration: motion(fast),
         height: 28,
         padding: const EdgeInsets.symmetric(horizontal: 12),
         // No alignment: setting it makes it fill the whole row inside Wrap
@@ -95,7 +96,7 @@ class CoverPill extends StatelessWidget {
         pressed: p && enabled,
         down: 0.95,
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
+          duration: motion(const Duration(milliseconds: 160)),
           height: 40,
           padding: const EdgeInsets.symmetric(horizontal: 16),
           alignment: Alignment.center,
@@ -186,7 +187,7 @@ class TextTabs extends StatelessWidget {
                     alignment: AlignmentDirectional.centerStart,
                     children: [
                       AnimatedDefaultTextStyle(
-                        duration: fast,
+                        duration: motion(fast),
                         style: ts(
                           13,
                           w: w700,
@@ -214,7 +215,7 @@ class TextTabs extends StatelessWidget {
                   ),
                   const SizedBox(height: 6),
                   AnimatedOpacity(
-                    duration: const Duration(milliseconds: 150),
+                    duration: motion(const Duration(milliseconds: 150)),
                     opacity: i == selected ? 1 : 0,
                     child: Container(
                       height: 2,
@@ -262,7 +263,7 @@ class SectionTitle extends StatelessWidget {
             Tap(
               onTap: onAll,
               builder: (_, h, _) => AnimatedDefaultTextStyle(
-                duration: fast,
+                duration: motion(fast),
                 style: ts(14, w: w700, f: F.semi, c: h ? P.ink : P.muted),
                 child: CjkText(allLabel ?? context.l10n.actionAll),
               ),

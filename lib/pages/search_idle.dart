@@ -7,6 +7,7 @@ import '../music/models.dart' as m;
 import '../state.dart';
 import '../theme.dart';
 import '../ui.dart';
+import 'common.dart';
 
 /// Content while the search box is empty (final "搜索 · 未输入", two variants):
 /// with history, recent searches and recent results, plus trending search tags;
@@ -248,12 +249,14 @@ class _HitRow extends StatelessWidget {
             const SizedBox(width: 12),
             if (kind.isNotEmpty) UiBadge(kind),
             if (hover)
-              Tap(
-                tip: context.l10n.searchRemoveHistory,
-                onTap: () => app.forgetHit(h),
-                builder: (_, x, _) => Padding(
-                  padding: const EdgeInsets.only(left: 12),
-                  child: Ico('close', size: 16, color: x ? P.ink : P.muted),
+              tvSkipFocus(
+                Tap(
+                  tip: context.l10n.searchRemoveHistory,
+                  onTap: () => app.forgetHit(h),
+                  builder: (_, x, _) => Padding(
+                    padding: const EdgeInsets.only(left: 12),
+                    child: Ico('close', size: 16, color: x ? P.ink : P.muted),
+                  ),
                 ),
               ),
           ],

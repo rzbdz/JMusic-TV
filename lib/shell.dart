@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -24,6 +25,7 @@ import 'pages/sign_in_dialog.dart';
 import 'pages/source_switcher.dart';
 import 'state.dart';
 import 'theme.dart';
+import 'tv.dart';
 import 'ui.dart';
 import 'updater.dart';
 
@@ -224,6 +226,18 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
   /// open a second dialog.
   String? _promptedVersion;
 
+  /// The page area on a TV: focus is moved here when the page changes and
+  /// nothing else holds it (the remote has no pointer to click with).
+  final FocusScopeNode _contentScope = FocusScopeNode(
+    debugLabel: 'tv-content',
+  );
+  AppState? _app;
+  String? _lastPath;
+  bool? _lastNpOpen;
+  bool _wasTv = false;
+  Timer? _focusTimer;
+  int _focusToken = 0;
+
   @override
   void initState() {
     super.initState();
@@ -231,8 +245,74 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final app = context.appRead;
+    if (!identical(app, _app)) {
+      _app?.removeListener(_onAppChanged);
+      _app = app..addListener(_onAppChanged);
+      _lastPath = app.path;
+      _lastNpOpen = app.npOpen;
+      _wasTv = tvLayout;
+      if (tvLayout) _ensureContentFocus();
+    }
+  }
+
+  /// Follows navigation and Now Playing so the focus never gets stranded when
+  /// the widget that held it leaves the tree.
+  void _onAppChanged() {
+    final app = _app;
+    if (app == null || !mounted) return;
+    final wasTv = _wasTv;
+    _wasTv = tvLayout;
+    if (!tvLayout) return;
+    final pathChanged = app.path != _lastPath;
+    final npChanged = app.npOpen != _lastNpOpen;
+    _lastPath = app.path;
+    _lastNpOpen = app.npOpen;
+    if (!wasTv) {
+      _ensureContentFocus();
+      return;
+    }
+    if (npChanged && app.npOpen) {
+      // Now Playing takes the focus itself.
+      _cancelFocusRetry();
+      return;
+    }
+    if (pathChanged || npChanged) _ensureContentFocus();
+  }
+
+  void _cancelFocusRetry() {
+    _focusToken++;
+    _focusTimer?.cancel();
+    _focusTimer = null;
+  }
+
+  /// Focuses the first focusable item of the page when nothing real holds the
+  /// focus (startup, page change, Now Playing closed). The new page may still
+  /// be loading, so it keeps trying briefly. Focus on the rail, a dialog or a
+  /// control is never taken away.
+  void _ensureContentFocus({int attempts = 15}) {
+    if (!tvLayout || !mounted) return;
+    final token = ++_focusToken;
+    var left = attempts;
+    void attempt() {
+      if (!mounted || token != _focusToken || !tvLayout) return;
+      if (!focusIsIdle) return;
+      if (focusFirstInScope(_contentScope)) return;
+      if (left-- <= 0) return;
+      _focusTimer = Timer(const Duration(milliseconds: 100), attempt);
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback((_) => attempt());
+  }
+
+  @override
   void dispose() {
     Updater.instance.removeListener(_maybePromptUpdate);
+    _cancelFocusRetry();
+    _app?.removeListener(_onAppChanged);
+    _contentScope.dispose();
     _npController.dispose();
     super.dispose();
   }
@@ -289,8 +369,8 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
   @override
   Widget build(BuildContext context) {
     final app = context.app;
-    if (mobileLayout) return _buildMobile(app);
-    _syncWindowPrefs(app.keepRunning, context.l10n);
+    if (mobileLayout && !tvLayout) return _buildMobile(app);
+    if (!mobileLayout) _syncWindowPrefs(app.keepRunning, context.l10n);
     final full = app.path.startsWith('/coverflow');
     final underlay = Stack(
       children: [
@@ -311,14 +391,21 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
           // player bar's progress updates don't re-record the whole page.
           // Don't clip the left side of the page: cover shadows etc. can extend under the sidebar instead of being cut at x72.
           // The sidebar is painted above the page, so icons are unaffected.
-          const Positioned(
+          Positioned(
             left: 72,
             top: 0,
             right: 0,
             bottom: 0,
             child: ClipRect(
-              clipper: _BleedLeft(),
-              child: RepaintBoundary(child: PageHost()),
+              clipper: const _BleedLeft(),
+              child: RepaintBoundary(
+                // Scopes the page's focusables so the TV shell can hand the
+                // focus to the first item after a page change.
+                child: FocusScope(
+                  node: _contentScope,
+                  child: const PageHost(),
+                ),
+              ),
             ),
           ),
           const Positioned(
@@ -737,14 +824,14 @@ class _PageTransitionSwitcherState extends State<PageTransitionSwitcher>
     _controller.forward();
   }
 
-  Widget _page(_TransitionPage page, double opacity, double x) {
-    return KeyedSubtree(
-      key: ObjectKey(page),
-      child: Opacity(
-        opacity: _unit(opacity),
-        child: Transform.translate(offset: Offset(x, 0), child: page.child),
-      ),
+  Widget _page(_TransitionPage page, double opacity, double x, {bool focusable = true}) {
+    Widget child = Opacity(
+      opacity: _unit(opacity),
+      child: Transform.translate(offset: Offset(x, 0), child: page.child),
     );
+    // The page on its way out must not catch the D-pad focus while it fades.
+    if (!focusable) child = ExcludeFocus(child: child);
+    return KeyedSubtree(key: ObjectKey(page), child: child);
   }
 
   @override
@@ -765,6 +852,7 @@ class _PageTransitionSwitcherState extends State<PageTransitionSwitcher>
               outgoing,
               outOpacity,
               -_direction * PageTransitionSwitcher._slide * (1 - outOpacity),
+              focusable: false,
             ),
           );
           children.add(
@@ -929,6 +1017,7 @@ class Rail extends StatelessWidget {
                     context.l10n.navHome,
                     on('/home'),
                     () => app.goTab(0),
+                    autofocus: tvLayout,
                   ),
                   const SizedBox(height: 8),
                 ],
@@ -938,6 +1027,7 @@ class Rail extends StatelessWidget {
                     context.l10n.navDiscover,
                     on('/discover'),
                     () => app.goTab(1),
+                    autofocus: tvLayout,
                   ),
                   const SizedBox(height: 8),
                 ],
@@ -946,6 +1036,7 @@ class Rail extends StatelessWidget {
                   context.l10n.navLibrary,
                   on('/library') || on('/album') || on('/playlist'),
                   () => app.goTab(2),
+                  autofocus: tvLayout,
                 ),
                 const SizedBox(height: 8),
                 _NavBtn(
@@ -953,6 +1044,7 @@ class Rail extends StatelessWidget {
                   context.l10n.navSearch,
                   on('/search'),
                   () => app.goTab(3),
+                  autofocus: tvLayout,
                 ),
                 const Spacer(),
                 _NavBtn(
@@ -960,6 +1052,7 @@ class Rail extends StatelessWidget {
                   context.l10n.navSettings,
                   on('/settings'),
                   () => app.go('/settings'),
+                  autofocus: tvLayout,
                 ),
                 const SizedBox(height: 12),
                 const _Avatar(),
@@ -974,10 +1067,20 @@ class Rail extends StatelessWidget {
 }
 
 class _NavBtn extends StatelessWidget {
-  const _NavBtn(this.icon, this.label, this.active, this.onTap);
+  const _NavBtn(
+    this.icon,
+    this.label,
+    this.active,
+    this.onTap, {
+    this.autofocus = false,
+  });
   final String icon, label;
   final bool active;
   final VoidCallback onTap;
+
+  /// On a TV the active tab takes the focus at startup, so the remote can
+  /// move right into the page right away.
+  final bool autofocus;
 
   @override
   Widget build(BuildContext context) {
@@ -985,6 +1088,7 @@ class _NavBtn extends StatelessWidget {
       key: ValueKey('nav-$icon'),
       tip: label,
       onTap: onTap,
+      autofocus: autofocus && active,
       builder: (_, h, p) => PressScale(
         pressed: p,
         child: AnimatedContainer(
@@ -2503,6 +2607,30 @@ class NowPlayingHost extends StatefulWidget {
 class _NowPlayingHostState extends State<NowPlayingHost> {
   AnimationController get _c => widget.controller;
 
+  /// Scopes the Now Playing page's focusables so opening it can hand the
+  /// focus to its first control (the remote has no pointer to click with).
+  final FocusScopeNode _scope = FocusScopeNode(debugLabel: 'now-playing');
+  bool _wasOpen = false;
+  Timer? _focusTimer;
+  int _focusToken = 0;
+
+  void _focusPage({int attempts = 15}) {
+    if (!tvLayout) return;
+    final token = ++_focusToken;
+    var left = attempts;
+    void attempt() {
+      if (!mounted || token != _focusToken) return;
+      // The page may focus a control of its own (autofocus); only fill in
+      // when nothing inside it holds the focus yet.
+      if (_scope.hasFocus) return;
+      if (focusFirstInScope(_scope)) return;
+      if (left-- <= 0) return;
+      _focusTimer = Timer(const Duration(milliseconds: 100), attempt);
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback((_) => attempt());
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -2513,6 +2641,20 @@ class _NowPlayingHostState extends State<NowPlayingHost> {
     if (!open && _c.status != AnimationStatus.reverse && _c.value > 0) {
       _c.reverse();
     }
+    if (open != _wasOpen) {
+      _wasOpen = open;
+      _focusToken++;
+      _focusTimer?.cancel();
+      if (open) _focusPage();
+    }
+  }
+
+  @override
+  void dispose() {
+    _focusToken++;
+    _focusTimer?.cancel();
+    _scope.dispose();
+    super.dispose();
   }
 
   @override
@@ -2540,7 +2682,10 @@ class _NowPlayingHostState extends State<NowPlayingHost> {
               onInvoke: (_) => context.appRead.closeNowPlaying(),
             ),
           },
-          child: const Focus(autofocus: true, child: NowPlayingPage()),
+          child: FocusScope(
+            node: _scope,
+            child: const NowPlayingPage(),
+          ),
         ),
       ),
     );

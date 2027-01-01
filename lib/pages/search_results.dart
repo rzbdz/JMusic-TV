@@ -948,18 +948,20 @@ class _SongRow extends StatelessWidget {
                   children: [
                     Cover(t.cover, w: 40, h: 40, r: 8),
                     if (h && !off)
-                      Tap(
-                        tip: current && app.playing
-                            ? context.l10n.actionPause
-                            : context.l10n.actionPlay,
-                        onTap: play,
-                        builder: (_, _, _) => Container(
-                          alignment: Alignment.center,
-                          decoration: squircle(8, color: ba(0.5)),
-                          child: Ico(
-                            current && app.playing ? 'pause' : 'play',
-                            size: 16,
-                            color: white,
+                      tvSkipFocus(
+                        Tap(
+                          tip: current && app.playing
+                              ? context.l10n.actionPause
+                              : context.l10n.actionPlay,
+                          onTap: play,
+                          builder: (_, _, _) => Container(
+                            alignment: Alignment.center,
+                            decoration: squircle(8, color: ba(0.5)),
+                            child: Ico(
+                              current && app.playing ? 'pause' : 'play',
+                              size: 16,
+                              color: white,
+                            ),
                           ),
                         ),
                       ),

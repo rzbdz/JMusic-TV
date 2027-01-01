@@ -28,9 +28,9 @@ android {
         versionCode = flutter.versionCode
         versionName = flutter.versionName
         ndk {
-            // Phones only: arm64 covers current devices and cuts two thirds of
-            // the native libraries (armv7 and x86_64 emulator builds are dropped)
-            abiFilters += listOf("arm64-v8a")
+            // TV build: the TCL Android 9 TV is 32-bit only (armeabi-v7a, zygote32).
+            // Phones: change to "arm64-v8a" (or build with --split-per-abi).
+            abiFilters += listOf("armeabi-v7a")
         }
     }
 
@@ -44,8 +44,8 @@ android {
 
     packaging {
         jniLibs {
-            // libmpv ships every ABI inside its AAR; a phone only needs arm64
-            excludes += listOf("lib/armeabi-v7a/**", "lib/x86/**", "lib/x86_64/**")
+            // libmpv ships every ABI inside its AAR; keep armeabi-v7a for the TV
+            excludes += listOf("lib/x86/**", "lib/x86_64/**")
         }
     }
 }

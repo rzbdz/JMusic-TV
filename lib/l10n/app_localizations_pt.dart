@@ -1175,6 +1175,27 @@ class AppLocalizationsPt extends AppLocalizations {
       'Os clientes devem enviar o cabeçalho Authorization: Bearer <token>';
 
   @override
+  String get mcpLanAccess => 'Acesso por LAN';
+
+  @override
+  String get mcpLanHintOn =>
+      'Escuta em todas as interfaces com token Bearer obrigatório; pedidos de navegador com cabeçalho Origin são recusados';
+
+  @override
+  String get mcpLanHintOff =>
+      'Escuta apenas em 127.0.0.1; ative para que clientes de IA na mesma LAN se conectem diretamente (força a autenticação por token Bearer)';
+
+  @override
+  String get mcpLanUrl => 'Endereço LAN';
+
+  @override
+  String get mcpLanNoAddress => 'Nenhum endereço IPv4 de LAN encontrado';
+
+  @override
+  String get mcpLanTokenForced =>
+      'Sempre ativado enquanto o acesso por LAN estiver ativado';
+
+  @override
   String get mcpHttpConfigTitle => 'Configuração do cliente (Streamable HTTP)';
 
   @override
@@ -2332,4 +2353,46 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get importPlaylistMergeFailed =>
       'Não foi possível combinar na playlist';
+
+  @override
+  String get tvPerformanceTitle => 'TV & performance';
+
+  @override
+  String get tvModeTitle => 'TV mode';
+
+  @override
+  String get tvModeHint =>
+      'Auto: on Android TV only; On: force the TV layout (rail navigation)';
+
+  @override
+  String get tvModeAuto => 'Auto';
+
+  @override
+  String get tvModeOn => 'On';
+
+  @override
+  String get tvModeOff => 'Off';
+
+  @override
+  String get reduceMotionTitle => 'Reduce motion';
+
+  @override
+  String get reduceMotionHint =>
+      'Removes blur, shadows and transitions to cut rendering cost on TV; Auto: on for TV';
+
+  @override
+  String get motionAuto => 'Auto';
+
+  @override
+  String get motionOn => 'On';
+
+  @override
+  String get motionOff => 'Off';
+
+  @override
+  String get debugModeTitle => 'Debug mode';
+
+  @override
+  String get debugModeHint =>
+      'Shows FPS, memory, playback and MCP state on screen; F12 or double Menu on the remote also toggles it';
 }

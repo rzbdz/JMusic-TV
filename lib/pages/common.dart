@@ -14,8 +14,36 @@ import '../music/spectrum.dart';
 import '../music/source.dart';
 import '../state.dart';
 import '../theme.dart';
+import '../tv.dart';
 import '../ui.dart';
 import '../ui/modal_depth.dart';
+
+/// On TV the row itself is the focus target: keep D-pad focus off the
+/// secondary controls nested inside it (play, like, remove); pointer taps
+/// still work.
+Widget tvSkipFocus(Widget child) =>
+    tvLayout ? ExcludeFocus(child: child) : child;
+
+/// On TV, up/down leaves a focused single-line text field instead of moving
+/// the caret, so the remote can move on to the content. Hook it up with
+/// `focus.onKeyEvent = tvFieldVerticalKey;`.
+KeyEventResult tvFieldVerticalKey(FocusNode node, KeyEvent event) {
+  if (!tvLayout) return KeyEventResult.ignored;
+  final key = event.logicalKey;
+  if (key != LogicalKeyboardKey.arrowUp &&
+      key != LogicalKeyboardKey.arrowDown) {
+    return KeyEventResult.ignored;
+  }
+  if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+    return KeyEventResult.handled;
+  }
+  node.focusInDirection(
+    key == LogicalKeyboardKey.arrowDown
+        ? TraversalDirection.down
+        : TraversalDirection.up,
+  );
+  return KeyEventResult.handled;
+}
 
 /// Shows a menu right below this element (for "More" buttons).
 void menuBelow(BuildContext context, MenuSpec spec) {
@@ -274,7 +302,8 @@ class RowIndex extends StatelessWidget {
       ),
     );
     if (hover && onTap != null) {
-      return Tap(onTap: onTap, builder: (_, _, _) => box);
+      // Inside a focused row on TV: the row is the focus target, not its index cell.
+      return tvSkipFocus(Tap(onTap: onTap, builder: (_, _, _) => box));
     }
     return box;
   }

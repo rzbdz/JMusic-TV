@@ -639,26 +639,28 @@ class _TopState extends State<_Top> {
                                     h: 28 / 26,
                                   ),
                                 ),
-                                Tap(
-                                  tip: context.l10n.actionPlay,
-                                  tipOnCover: true,
-                                  onTap: () => l.play?.call(app),
-                                  builder: (_, hh, p) => PressScale(
-                                    pressed: p,
-                                    hover: hh,
-                                    up: 1.08,
-                                    child: Container(
-                                      width: 56,
-                                      height: 56,
-                                      alignment: Alignment.center,
-                                      decoration: const BoxDecoration(
-                                        color: white,
-                                        shape: BoxShape.circle,
-                                      ),
-                                      child: const Ico(
-                                        'play',
-                                        size: 24,
-                                        color: darkInk,
+                                tvSkipFocus(
+                                  Tap(
+                                    tip: context.l10n.actionPlay,
+                                    tipOnCover: true,
+                                    onTap: () => l.play?.call(app),
+                                    builder: (_, hh, p) => PressScale(
+                                      pressed: p,
+                                      hover: hh,
+                                      up: 1.08,
+                                      child: Container(
+                                        width: 56,
+                                        height: 56,
+                                        alignment: Alignment.center,
+                                        decoration: const BoxDecoration(
+                                          color: white,
+                                          shape: BoxShape.circle,
+                                        ),
+                                        child: const Ico(
+                                          'play',
+                                          size: 24,
+                                          color: darkInk,
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -758,28 +760,32 @@ class _HotRow extends StatelessWidget {
                     ),
                   ),
                   if (h || liked)
-                    Tap(
-                      tip: liked
-                          ? context.l10n.actionUnlike
-                          : context.l10n.actionLike,
-                      onTap: () => app.toggleLike(track),
-                      builder: (_, hh, _) => Ico(
-                        liked ? 'heart-filled' : 'heart',
-                        size: 16,
-                        color: liked ? heart : (hh ? P.ink : P.muted),
+                    tvSkipFocus(
+                      Tap(
+                        tip: liked
+                            ? context.l10n.actionUnlike
+                            : context.l10n.actionLike,
+                        onTap: () => app.toggleLike(track),
+                        builder: (_, hh, _) => Ico(
+                          liked ? 'heart-filled' : 'heart',
+                          size: 16,
+                          color: liked ? heart : (hh ? P.ink : P.muted),
+                        ),
                       ),
                     ),
                   if (h) ...[
                     const SizedBox(width: 14),
-                    Tap(
-                      tip: current && app.playing
-                          ? context.l10n.actionPause
-                          : context.l10n.actionPlay,
-                      onTap: play,
-                      builder: (_, _, _) => Ico(
-                        current && app.playing ? 'pause' : 'play',
-                        size: 16,
-                        color: P.ink,
+                    tvSkipFocus(
+                      Tap(
+                        tip: current && app.playing
+                            ? context.l10n.actionPause
+                            : context.l10n.actionPlay,
+                        onTap: play,
+                        builder: (_, _, _) => Ico(
+                          current && app.playing ? 'pause' : 'play',
+                          size: 16,
+                          color: P.ink,
+                        ),
                       ),
                     ),
                   ],
@@ -833,25 +839,31 @@ class _DiscCard extends StatelessWidget {
                         child: AnimatedSlide(
                           duration: const Duration(milliseconds: 180),
                           offset: Offset(0, h ? 0 : 0.2),
-                          child: Tap(
-                            tip: context.l10n.actionPlay,
-                            tipOnCover: true,
-                            onTap: () => d.play!(app),
-                            builder: (_, hh, p) => PressScale(
-                              pressed: p,
-                              hover: hh,
-                              up: 1.08,
-                              child: Container(
-                                width: 44,
-                                height: 44,
-                                alignment: Alignment.center,
-                                decoration: const BoxDecoration(
-                                  color: white,
-                                  shape: BoxShape.circle,
-                                ),
-                                child: const Padding(
-                                  padding: EdgeInsets.only(left: 1),
-                                  child: Ico('play', size: 20, color: darkInk),
+                          child: tvSkipFocus(
+                            Tap(
+                              tip: context.l10n.actionPlay,
+                              tipOnCover: true,
+                              onTap: () => d.play!(app),
+                              builder: (_, hh, p) => PressScale(
+                                pressed: p,
+                                hover: hh,
+                                up: 1.08,
+                                child: Container(
+                                  width: 44,
+                                  height: 44,
+                                  alignment: Alignment.center,
+                                  decoration: const BoxDecoration(
+                                    color: white,
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: const Padding(
+                                    padding: EdgeInsets.only(left: 1),
+                                    child: Ico(
+                                      'play',
+                                      size: 20,
+                                      color: darkInk,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),

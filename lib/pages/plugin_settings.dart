@@ -111,6 +111,14 @@ class _PluginSettingsState extends State<_PluginSettings> {
   }
 
   @override
+  void initState() {
+    super.initState();
+    for (final f in _focus.values) {
+      f.onKeyEvent = tvFieldVerticalKey;
+    }
+  }
+
+  @override
   void dispose() {
     for (final c in _text.values) {
       c.dispose();

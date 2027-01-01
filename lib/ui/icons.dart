@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../data.dart';
+import '../motion.dart';
 import '../theme.dart';
 
 // ───────────── Icons / covers ─────────────
@@ -40,7 +41,7 @@ class Ico extends StatelessWidget {
         height: size,
         color: c,
         colorBlendMode: BlendMode.srcIn,
-        filterQuality: FilterQuality.medium,
+        filterQuality: reduceMotion ? FilterQuality.low : FilterQuality.medium,
         gaplessPlayback: true,
         excludeFromSemantics: true,
       );
@@ -81,7 +82,9 @@ class Cover extends StatelessWidget {
       width: w,
       height: h,
       fit: BoxFit.cover,
-      filterQuality: FilterQuality.medium,
+      // TV (reduceMotion): bilinear is the cheapest scaler; covers are decoded
+      // close to their display size already.
+      filterQuality: reduceMotion ? FilterQuality.low : FilterQuality.medium,
       gaplessPlayback: true,
       errorBuilder: (_, _, _) =>
           Container(width: w, height: h, color: P.raised),

@@ -13,6 +13,7 @@ import '../plugin/manifest.dart';
 import '../music/source.dart';
 import '../state.dart';
 import '../theme.dart';
+import '../tv.dart';
 import '../ui.dart';
 import 'common.dart';
 import 'plugin_ui.dart';
@@ -116,6 +117,7 @@ class _InstallFlowState extends State<_InstallFlow> {
   void initState() {
     super.initState();
     _url.addListener(() => setState(() {}));
+    _focus.onKeyEvent = tvFieldVerticalKey;
     if (widget.package == null && widget.link != null) _fetch();
   }
 
@@ -287,7 +289,8 @@ class _InstallFlowState extends State<_InstallFlow> {
                   child: InputBox(
                     controller: _url,
                     focusNode: _focus,
-                    autofocus: widget.link == null,
+                    // TV: don't pop the keyboard open the moment the dialog appears
+                    autofocus: widget.link == null && !tvLayout,
                     placeholder: l.pluginInstallPlaceholder,
                     size: 15,
                     onSubmitted: (_) => _fetch(),

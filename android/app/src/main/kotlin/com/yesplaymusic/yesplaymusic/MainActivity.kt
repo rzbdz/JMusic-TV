@@ -3,6 +3,8 @@ package com.yesplaymusic.yesplaymusic
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.app.UiModeManager
 import android.media.audiofx.Visualizer
 import android.net.Uri
 import android.os.Build
@@ -150,6 +152,10 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "yesplaymusic/window")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "isTelevision" -> {
+                        val ui = getSystemService(UI_MODE_SERVICE) as? UiModeManager
+                        result.success(ui?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION)
+                    }
                     "moveToBack" -> {
                         moveTaskToBack(true)
                         result.success(null)

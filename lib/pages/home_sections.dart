@@ -13,6 +13,7 @@ import '../menus.dart';
 import '../music/models.dart' as m;
 import '../state.dart';
 import '../theme.dart';
+import '../tv.dart';
 import '../ui.dart';
 import 'common.dart';
 import 'remote.dart' show Art;
@@ -304,11 +305,13 @@ class _CoversHero extends StatelessWidget {
                   title: mode.title,
                   sub: mode.subtitle,
                   buttons: [
-                    PlayPill(
-                      height: 40,
-                      onTap: playable.isEmpty && mode.playlist.isEmpty
-                          ? null
-                          : play,
+                    tvSkipFocus(
+                      PlayPill(
+                        height: 40,
+                        onTap: playable.isEmpty && mode.playlist.isEmpty
+                            ? null
+                            : play,
+                      ),
                     ),
                   ],
                 ),
@@ -455,21 +458,25 @@ class _StationHeroState extends State<_StationHero> {
                   : [(text: t.title, route: app.albumRouteOf(t))],
               subLinks: t == null ? null : joinLinks([artistLinks(app, t)]),
               buttons: [
-                PlayPill(
-                  height: 40,
-                  label: playing
-                      ? context.l10n.actionPause
-                      : context.l10n.actionPlay,
-                  icon: playing ? 'pause' : 'play',
-                  onTap: on ? app.togglePlay : start,
+                tvSkipFocus(
+                  PlayPill(
+                    height: 40,
+                    label: playing
+                        ? context.l10n.actionPause
+                        : context.l10n.actionPlay,
+                    icon: playing ? 'pause' : 'play',
+                    onTap: on ? app.togglePlay : start,
+                  ),
                 ),
                 const SizedBox(width: 8),
                 // Like and dislike are in the context menu
-                IconBtn(
-                  'next',
-                  tip: context.l10n.actionNext,
-                  enabled: t != null,
-                  onTap: t == null ? null : next,
+                tvSkipFocus(
+                  IconBtn(
+                    'next',
+                    tip: context.l10n.actionNext,
+                    enabled: t != null,
+                    onTap: t == null ? null : next,
+                  ),
                 ),
               ],
             ),
@@ -583,14 +590,16 @@ class _ModeRow extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 12),
-            IconBtn(
-              on && app.playing ? 'pause' : 'play',
-              size: BtnSize.s,
-              glass: true,
-              tip: on && app.playing
-                  ? context.l10n.actionPause
-                  : context.l10n.actionPlay,
-              onTap: play,
+            tvSkipFocus(
+              IconBtn(
+                on && app.playing ? 'pause' : 'play',
+                size: BtnSize.s,
+                glass: true,
+                tip: on && app.playing
+                    ? context.l10n.actionPause
+                    : context.l10n.actionPlay,
+                onTap: play,
+              ),
             ),
           ],
         ),
@@ -1394,7 +1403,9 @@ class _SongGridState extends State<SongGrid> {
               size: BtnSize.s,
               onTap: ok.isEmpty ? null : () => app.playList(ok, name: s.title),
             ),
-            if (pages > 1) ...[
+            // TV shows every page stacked: only the built page of a PageView
+            // can take focus, so paging would hide the rest from the remote.
+            if (pages > 1 && !tvLayout) ...[
               const SizedBox(width: 16),
               ..._pager(
                 prev: page > 0,
@@ -1406,15 +1417,21 @@ class _SongGridState extends State<SongGrid> {
           ],
         ),
         const SizedBox(height: 12),
-        SizedBox(
-          height: rows * rowH,
-          child: PageView.builder(
-            controller: _c,
-            itemCount: pages,
-            onPageChanged: (i) => setState(() => _page = i),
-            itemBuilder: (_, i) => pageAt(i),
+        if (tvLayout)
+          for (var i = 0; i < pages; i++) ...[
+            if (i > 0) const SizedBox(height: 12),
+            pageAt(i),
+          ]
+        else
+          SizedBox(
+            height: rows * rowH,
+            child: PageView.builder(
+              controller: _c,
+              itemCount: pages,
+              onPageChanged: (i) => setState(() => _page = i),
+              itemBuilder: (_, i) => pageAt(i),
+            ),
           ),
-        ),
       ],
     );
   }
@@ -1449,26 +1466,28 @@ class _SongCell extends StatelessWidget {
           ),
           child: Row(
             children: [
-              Tap(
-                onTap: off ? null : onPlay,
-                builder: (_, _, _) => Stack(
-                  children: [
-                    Cover(t.cover, w: 40, h: 40, r: 6),
-                    if ((h && !off) || current)
-                      Container(
-                        width: 40,
-                        height: 40,
-                        alignment: Alignment.center,
-                        decoration: squircle(6, color: ba(0.4)),
-                        child: current && !h
-                            ? PlayingBars(playing: app.playing, color: white)
-                            : Ico(
-                                current && app.playing ? 'pause' : 'play',
-                                size: 20,
-                                color: white,
-                              ),
-                      ),
-                  ],
+              tvSkipFocus(
+                Tap(
+                  onTap: off ? null : onPlay,
+                  builder: (_, _, _) => Stack(
+                    children: [
+                      Cover(t.cover, w: 40, h: 40, r: 6),
+                      if ((h && !off) || current)
+                        Container(
+                          width: 40,
+                          height: 40,
+                          alignment: Alignment.center,
+                          decoration: squircle(6, color: ba(0.4)),
+                          child: current && !h
+                              ? PlayingBars(playing: app.playing, color: white)
+                              : Ico(
+                                  current && app.playing ? 'pause' : 'play',
+                                  size: 20,
+                                  color: white,
+                                ),
+                        ),
+                    ],
+                  ),
                 ),
               ),
               const SizedBox(width: 12),
@@ -1488,15 +1507,17 @@ class _SongCell extends StatelessWidget {
               ),
               if (h || liked) ...[
                 const SizedBox(width: 8),
-                Tap(
-                  onTap: () => app.toggleLike(t),
-                  tip: liked
-                      ? context.l10n.actionUnlike
-                      : context.l10n.actionLike,
-                  builder: (_, _, _) => Ico(
-                    liked ? 'heart-filled' : 'heart',
-                    size: 16,
-                    color: liked ? heart : P.muted,
+                tvSkipFocus(
+                  Tap(
+                    onTap: () => app.toggleLike(t),
+                    tip: liked
+                        ? context.l10n.actionUnlike
+                        : context.l10n.actionLike,
+                    builder: (_, _, _) => Ico(
+                      liked ? 'heart-filled' : 'heart',
+                      size: 16,
+                      color: liked ? heart : P.muted,
+                    ),
                   ),
                 ),
               ],

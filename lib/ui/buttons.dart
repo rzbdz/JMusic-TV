@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../l10n/l10n.dart';
 import '../theme.dart';
+import '../tv.dart';
 import 'glass.dart';
 import 'icons.dart';
 import 'tap.dart';
@@ -136,6 +137,7 @@ class Btn extends StatelessWidget {
     Widget w = Tap(
       onTap: active ? onTap : null,
       cursor: active ? SystemMouseCursors.click : SystemMouseCursors.basic,
+      focusRing: false,
       tip: tip,
       tipOnCover: tipOnCover || onCover,
       builder: (_, h, p) {
@@ -153,7 +155,10 @@ class Btn extends StatelessWidget {
             size.height / 2,
             color: glass ? null : fill,
             gradient: glass ? glassSheen(fill) : null,
-            side: onCover ? BorderSide(color: rim, width: 0.8) : null,
+            // On a TV the remote has no pointer: ring the focused button.
+            side: onCover
+                ? BorderSide(color: rim, width: 0.8)
+                : (h && tvLayout ? BorderSide(color: accent, width: 2) : null),
           ),
           child: Row(
             mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
@@ -237,6 +242,7 @@ class IconBtn extends StatelessWidget {
     Widget w = Tap(
       onTap: active ? onTap : null,
       cursor: active ? SystemMouseCursors.click : SystemMouseCursors.basic,
+      focusRing: false,
       tip: tip,
       tipOnCover: tipOnCover || onCover,
       builder: (_, h, p) {
@@ -250,7 +256,10 @@ class IconBtn extends StatelessWidget {
             color: glass ? null : fill,
             shape: BoxShape.circle,
             gradient: glass ? glassSheen(fill) : null,
-            border: onCover ? Border.all(color: rim, width: 0.8) : null,
+            // On a TV the remote has no pointer: ring the focused button.
+            border: onCover
+                ? Border.all(color: rim, width: 0.8)
+                : (h && tvLayout ? Border.all(color: accent, width: 2) : null),
           ),
           child: ico,
         );

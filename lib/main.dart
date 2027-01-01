@@ -10,14 +10,23 @@ import 'package:path_provider/path_provider.dart';
 
 import 'analytics.dart';
 import 'binding.dart';
+import 'bundled_plugins.dart';
 import 'cover_color.dart';
+import 'debug.dart';
+import 'debug_net.dart';
+import 'debug_overlay.dart';
 import 'global_shortcuts.dart';
 import 'l10n/l10n.dart';
 import 'log.dart';
+import 'motion.dart';
 import 'music/player.dart';
 import 'media_session.dart';
 import 'net/proxy.dart';
 import 'pages/now_playing.dart' show closeQueueSheet;
+import 'provision.dart';
+import 'pages/plugin_ui.dart' show closePluginDialog;
+import 'pages/source_switcher.dart' show closeSourceSwitcher;
+import 'ui.dart' show closeMenu, closeDialogCard;
 import 'shell.dart';
 import 'shortcuts.dart';
 import 'state.dart';
@@ -37,6 +46,10 @@ Future<void> main() async {
   // Open the log first so errors during later initialization are recorded too
   AppLog.init(p.join(AppState.supportDir(), 'logs'));
   AppLog.captureErrors();
+  // Debug mode is off unless prefs.json says otherwise; see lib/debug.dart.
+  initDebug(supportDir: AppState.supportDir());
+  // TV defaults to reduced motion; the setting is stored in prefs.json.
+  loadMotionPrefs(AppState.supportDir());
   AppLog.write(
     'I',
     'YesPlayMusic $appVersion starting (${Platform.operatingSystem} '
@@ -59,6 +72,25 @@ Future<void> main() async {
         .where((a) => a.startsWith('assets/covers/') && a.endsWith('.jpg'))
         .map((a) => a.substring('assets/covers/'.length, a.length - 4)),
   );
+  // Install the plugins bundled in the APK (NetEase source + no-login fallback) before
+  // the app state reads prefs.json, so a fresh TV install starts on the NetEase source
+  // without needing GitHub access.
+  try {
+    final bundled = await installBundledPlugins(
+      supportDir: AppState.supportDir(),
+    );
+    if (bundled.installed.isNotEmpty || bundled.failed.isNotEmpty) {
+      AppLog.write(
+        bundled.failed.isEmpty ? 'I' : 'W',
+        'bundled plugins: installed=${bundled.installed} kept=${bundled.kept} '
+        'failed=${bundled.failed} default=${bundled.defaultSource}',
+      );
+    }
+  } catch (e) {
+    AppLog.write('E', 'bundled plugins: $e');
+  }
+  // Settings pushed over adb (e.g. the NetEase cookie) are applied before the plugins load.
+  await applyProvisioning(supportDir: AppState.supportDir());
   runApp(const YesPlayMusic());
 }
 
@@ -78,7 +110,8 @@ class _AppHttpOverrides extends HttpOverrides {
   HttpClient createHttpClient(SecurityContext? context) {
     final c = super.createHttpClient(context)..userAgent = 'YesPlayMusic';
     if (proxy != null) c.findProxy = proxy!.findProxy;
-    return c;
+    // Reports requests to debug mode; a pass-through when it is off.
+    return debugWrapHttpClient(c);
   }
 }
 
@@ -174,6 +207,10 @@ class _YesPlayMusicState extends State<YesPlayMusic>
   /// Playing, then walk the stack. Returns false when already at the root, which
   /// lets Android send the task to the background instead of finishing it.
   Future<bool> handleBack() async {
+    if (closePluginDialog()) return true;
+    if (closeSourceSwitcher()) return true;
+    if (closeMenu()) return true;
+    if (closeDialogCard()) return true;
     if (closeQueueSheet()) return true;
     if (state.npOpen) {
       state.closeNowPlaying();
@@ -226,14 +263,17 @@ class _YesPlayMusicState extends State<YesPlayMusic>
             return KeyedSubtree(
               child: AppScope(
                 state: state,
-                child: DefaultTextStyle(
-                  style: ts(14),
-                  child: AppMenuBar(
-                    app: state,
-                    child: Overlay(
-                      initialEntries: [
-                        OverlayEntry(builder: (_) => const Shell()),
-                      ],
+                child: DebugOverlay(
+                  state: state,
+                  child: DefaultTextStyle(
+                    style: ts(14),
+                    child: AppMenuBar(
+                      app: state,
+                      child: Overlay(
+                        initialEntries: [
+                          OverlayEntry(builder: (_) => const Shell()),
+                        ],
+                      ),
                     ),
                   ),
                 ),

@@ -377,6 +377,18 @@ class PluginDialogHeader extends StatelessWidget {
 
 OverlayEntry? _dialog;
 AppModalLease? _dialogLease;
+VoidCallback? _dialogDismiss;
+FocusReturn? _dialogFocusReturn;
+
+/// Closes the plugin dialog opened by [showPluginDialog], if open. Returns
+/// false when none was open.
+bool closePluginDialog() {
+  final dismiss = _dialogDismiss;
+  if (dismiss == null) return false;
+  _dialogDismiss = null;
+  dismiss();
+  return true;
+}
 
 /// Opens a plugin dialog (scrim, Esc closes, fade in). Returns a close function. When [width] is null
 /// the content decides the width (the two install steps differ). [onDismiss] is called on scrim tap or Esc.
@@ -399,6 +411,10 @@ VoidCallback showPluginDialog(
     if (identical(_dialog, self)) {
       _dialog = null;
       _dialogLease = null;
+      _dialogDismiss = null;
+      final back = _dialogFocusReturn;
+      _dialogFocusReturn = null;
+      back?.restore();
     }
     lease.release();
     self.remove();
@@ -409,6 +425,8 @@ VoidCallback showPluginDialog(
     close();
   }
 
+  _dialogDismiss = dismiss;
+  _dialogFocusReturn = FocusReturn();
   self = _dialog = OverlayEntry(
     builder: (ctx) => Shortcuts(
       shortcuts: const {
@@ -423,8 +441,7 @@ VoidCallback showPluginDialog(
             },
           ),
         },
-        child: Focus(
-          autofocus: true,
+        child: ModalFocusScope(
           child: Stack(
             children: [
               Positioned.fill(

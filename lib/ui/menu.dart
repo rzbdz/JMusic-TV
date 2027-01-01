@@ -81,12 +81,156 @@ final menuOwner = ValueNotifier<Object?>(null);
 
 OverlayEntry? _menuEntry;
 final _menuLease = AppModalLease();
+FocusReturn? _menuFocus;
 
-void closeMenu() {
-  _menuEntry?.remove();
+/// Closes the open menu, if any, and gives focus back to what opened it.
+/// Returns false when no menu was open.
+bool closeMenu() => _closeMenu(restoreFocus: true);
+
+bool _closeMenu({required bool restoreFocus}) {
+  final entry = _menuEntry;
+  if (entry == null) return false;
   _menuEntry = null;
+  entry.remove();
   _menuLease.release();
   menuOwner.value = null;
+  final back = _menuFocus;
+  _menuFocus = null;
+  if (restoreFocus) back?.restore();
+  return true;
+}
+
+// ───────────── Modal focus ─────────────
+
+/// A focus scope for overlays and modals (menus, sheets, dialogs).
+///
+/// Keeps D-pad and keyboard traversal inside [child] — Flutter's directional
+/// focus search only looks within the nearest scope — and, unless [autofocus]
+/// is false, moves focus into the modal once it is on screen (overriding any
+/// focus the page underneath had).
+class ModalFocusScope extends StatefulWidget {
+  const ModalFocusScope({
+    super.key,
+    required this.child,
+    this.autofocus = true,
+    this.primary,
+  });
+
+  final Widget child;
+  final bool autofocus;
+
+  /// A subtree that takes the initial focus ahead of the rest of the modal
+  /// (e.g. a dialog's body ahead of its close button).
+  final GlobalKey<FocusAnchorState>? primary;
+
+  @override
+  State<ModalFocusScope> createState() => ModalFocusScopeState();
+}
+
+class ModalFocusScopeState extends State<ModalFocusScope> {
+  final FocusScopeNode scope = FocusScopeNode(debugLabel: 'ModalFocusScope');
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.autofocus) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        // After an ancestor's autofocus has been applied at the end of the frame.
+        Future<void>.microtask(() {
+          if (mounted) takeFocus();
+        });
+      });
+    }
+  }
+
+  /// Moves focus into this scope: the [ModalFocusScope.primary] subtree first,
+  /// then the first focusable descendant of the scope itself.
+  bool takeFocus() {
+    if (!mounted) return false;
+    final preferred = widget.primary?.currentState;
+    if (preferred != null && !identical(preferred, this)) {
+      final first = firstFocusable(preferred.node);
+      if (first != null) {
+        first.requestFocus();
+        return true;
+      }
+    }
+    final first = firstFocusable(scope);
+    if (first != null) {
+      first.requestFocus();
+      return true;
+    }
+    return false;
+  }
+
+  /// The first focusable descendant of [node], in tree order.
+  static FocusNode? firstFocusable(FocusNode node) {
+    for (final n in node.traversalDescendants) {
+      if (n.context != null && n.canRequestFocus) return n;
+    }
+    return null;
+  }
+
+  @override
+  void dispose() {
+    scope.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      FocusScope(node: scope, child: widget.child);
+}
+
+/// Marks a subtree as the preferred initial focus of the enclosing
+/// [ModalFocusScope]. It is not focusable itself and does not create a scope,
+/// so D-pad navigation still reaches the widgets around it.
+class FocusAnchor extends StatefulWidget {
+  const FocusAnchor({super.key, required this.child});
+  final Widget child;
+
+  @override
+  State<FocusAnchor> createState() => FocusAnchorState();
+}
+
+class FocusAnchorState extends State<FocusAnchor> {
+  final FocusNode node = FocusNode(
+    canRequestFocus: false,
+    skipTraversal: true,
+    debugLabel: 'FocusAnchor',
+  );
+
+  @override
+  void dispose() {
+    node.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Focus(
+    focusNode: node,
+    canRequestFocus: false,
+    skipTraversal: true,
+    child: widget.child,
+  );
+}
+
+/// Remembers the node that had focus when an overlay opened, so it gets focus
+/// back when the overlay closes.
+class FocusReturn {
+  FocusReturn() : _node = FocusManager.instance.primaryFocus;
+
+  final FocusNode? _node;
+
+  void restore() {
+    final node = _node;
+    if (node == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (node.context == null) return;
+      if (node is! FocusScopeNode && !node.canRequestFocus) return;
+      node.requestFocus();
+    });
+  }
 }
 
 /// [above]: open the menu above [global] (for buttons on the bottom player bar).
@@ -97,7 +241,8 @@ void showMenu(
   MenuSpec spec, {
   bool above = false,
 }) {
-  closeMenu();
+  _closeMenu(restoreFocus: false);
+  _menuFocus = FocusReturn();
   final overlay = Overlay.of(context, rootOverlay: true);
   _menuLease.acquire();
   _menuEntry = OverlayEntry(
@@ -150,51 +295,70 @@ class _MenuSheet extends StatelessWidget {
           left: 0,
           right: 0,
           bottom: 0,
-          child: TweenAnimationBuilder<double>(
-            tween: Tween(begin: 0, end: 1),
-            duration: const Duration(milliseconds: 160),
-            curve: Curves.easeOutCubic,
-            builder: (_, t, child) => Transform.translate(
-              offset: Offset(0, (1 - t) * 48),
-              child: Opacity(opacity: t, child: child),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                GlassSheet(
-                  radius: 22,
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: P.dark
-                          ? const Color(0xF21C1C1F)
-                          : const Color(0xF2F7F7F7),
-                      borderRadius: const BorderRadius.vertical(
-                        top: Radius.circular(22),
+          child: Shortcuts(
+            shortcuts: const {
+              SingleActivator(LogicalKeyboardKey.escape): DismissIntent(),
+            },
+            child: Actions(
+              actions: {
+                DismissIntent: CallbackAction<DismissIntent>(
+                  onInvoke: (_) => closeMenu(),
+                ),
+              },
+              child: ModalFocusScope(
+                child: TweenAnimationBuilder<double>(
+                  tween: Tween(begin: 0, end: 1),
+                  duration: const Duration(milliseconds: 160),
+                  curve: Curves.easeOutCubic,
+                  builder: (_, t, child) => Transform.translate(
+                    offset: Offset(0, (1 - t) * 48),
+                    child: Opacity(opacity: t, child: child),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      GlassSheet(
+                        radius: 22,
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: P.dark
+                                ? const Color(0xF21C1C1F)
+                                : const Color(0xF2F7F7F7),
+                            borderRadius: const BorderRadius.vertical(
+                              top: Radius.circular(22),
+                            ),
+                            border: Border(
+                              top: BorderSide(
+                                color: P.dark ? wa(0.16) : wa(0.9),
+                              ),
+                            ),
+                          ),
+                          child: _MenuPanel(
+                            spec: spec,
+                            origin: Offset.zero,
+                            maxHeight: size.height * 0.7,
+                            sheet: true,
+                            embedded: true,
+                          ),
+                        ),
                       ),
-                      border: Border(
-                        top: BorderSide(color: P.dark ? wa(0.16) : wa(0.9)),
+                      // An opaque grey band, not the dark scrim showing through,
+                      // separates the options from Cancel
+                      ColoredBox(
+                        color: P.dark
+                            ? const Color(0xFF2A2A2E)
+                            : const Color(0xFFE3E3E6),
+                        child: const SizedBox(
+                          height: 8,
+                          width: double.infinity,
+                        ),
                       ),
-                    ),
-                    child: _MenuPanel(
-                      spec: spec,
-                      origin: Offset.zero,
-                      maxHeight: size.height * 0.7,
-                      sheet: true,
-                      embedded: true,
-                    ),
+                      const _SheetCancel(),
+                    ],
                   ),
                 ),
-                // An opaque grey band, not the dark scrim showing through,
-                // separates the options from Cancel
-                ColoredBox(
-                  color: P.dark
-                      ? const Color(0xFF2A2A2E)
-                      : const Color(0xFFE3E3E6),
-                  child: const SizedBox(height: 8, width: double.infinity),
-                ),
-                const _SheetCancel(),
-              ],
+              ),
             ),
           ),
         ),
@@ -258,8 +422,7 @@ class _MenuLayer extends StatelessWidget {
                   onInvoke: (_) => closeMenu(),
                 ),
               },
-              child: Focus(
-                autofocus: true,
+              child: ModalFocusScope(
                 child: _MenuPanel(spec: spec, origin: at),
               ),
             ),
@@ -411,6 +574,14 @@ class _MenuPanel extends StatefulWidget {
 
 class _MenuPanelState extends State<_MenuPanel> {
   int? _subOpen;
+
+  /// Anchor over the panel's rows, for moving focus to the first row after a
+  /// submenu level replaces the rows that were on screen.
+  final _focusAnchor = FocusNode(
+    canRequestFocus: false,
+    skipTraversal: true,
+    debugLabel: 'MenuPanelAnchor',
+  );
   final _links = <int, LayerLink>{};
   final _subKeys = <int, GlobalKey<_SubMenuHostState>>{};
   List<List<MenuItem>> _more = const [];
@@ -446,7 +617,19 @@ class _MenuPanelState extends State<_MenuPanel> {
   void dispose() {
     _panels.remove(this);
     _cancelPending();
+    _focusAnchor.dispose();
     super.dispose();
+  }
+
+  /// Moves focus to the first focusable row of what the panel shows now.
+  void _focusFirstRow() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final first = ModalFocusScopeState.firstFocusable(_focusAnchor);
+      if (first != null) {
+        first.requestFocus();
+      }
+    });
   }
 
   void _cancelPending() {
@@ -675,11 +858,8 @@ class _MenuPanelState extends State<_MenuPanel> {
         );
       }
     }
-    final maxH =
-        (widget.maxHeight ?? MediaQuery.sizeOf(context).height - 16).clamp(
-          0.0,
-          double.infinity,
-        );
+    final maxH = (widget.maxHeight ?? MediaQuery.sizeOf(context).height - 16)
+        .clamp(0.0, double.infinity);
     final rows = ScrollEdgeFade(
       fadeSize: 16,
       child: SingleChildScrollView(
@@ -690,69 +870,74 @@ class _MenuPanelState extends State<_MenuPanel> {
         ),
       ),
     );
-    final panel = MouseRegion(
-      opaque: false,
-      onHover: (e) {
-        if (_hasPending) _handlePendingMove(e.position);
-      },
-      child: _sheet(
-        Container(
-          width: widget.sheet ? double.infinity : 248,
-          constraints: BoxConstraints(maxHeight: maxH),
-          padding: widget.sheet
-              ? EdgeInsets.zero
-              : const EdgeInsets.symmetric(vertical: 6),
-          decoration: widget.sheet
-              ? (widget.embedded
-                    // The sheet around it already frosts and tints
-                    ? const BoxDecoration()
-                    : BoxDecoration(
-                        // Frosted by _sheet: the page shows through the blur while
-                        // the row labels keep their contrast
-                        color: P.dark
-                            ? const Color(0xF21C1C1F)
-                            : const Color(0xF2F7F7F7),
-                        borderRadius: BorderRadius.circular(22),
-                        border: Border(
-                          top: BorderSide(color: P.dark ? wa(0.16) : wa(0.9)),
-                        ),
-                      ))
-              : squircle(
-                  14,
-                  color: P.dark ? const Color(0xFF17171A) : white,
-                  side: BorderSide(color: P.dark ? wa(0.08) : ba(0.08)),
-                  shadows: [
-                    BoxShadow(
-                      color: ba(P.dark ? 0.5 : 0.18),
-                      blurRadius: 32,
-                      offset: const Offset(0, 12),
-                    ),
-                  ],
-                ),
-          child: sheetHeader == null
-              ? rows
-              : Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    sheetHeader,
-                    Container(
-                      height: 1,
-                      margin: const EdgeInsets.symmetric(horizontal: 12),
-                      color: P.line,
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 6),
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          // The header and divider sit above the scrolling part
-                          maxHeight: (maxH - 70).clamp(40.0, double.infinity),
-                        ),
-                        child: rows,
+    final panel = Focus(
+      focusNode: _focusAnchor,
+      canRequestFocus: false,
+      skipTraversal: true,
+      child: MouseRegion(
+        opaque: false,
+        onHover: (e) {
+          if (_hasPending) _handlePendingMove(e.position);
+        },
+        child: _sheet(
+          Container(
+            width: widget.sheet ? double.infinity : 248,
+            constraints: BoxConstraints(maxHeight: maxH),
+            padding: widget.sheet
+                ? EdgeInsets.zero
+                : const EdgeInsets.symmetric(vertical: 6),
+            decoration: widget.sheet
+                ? (widget.embedded
+                      // The sheet around it already frosts and tints
+                      ? const BoxDecoration()
+                      : BoxDecoration(
+                          // Frosted by _sheet: the page shows through the blur while
+                          // the row labels keep their contrast
+                          color: P.dark
+                              ? const Color(0xF21C1C1F)
+                              : const Color(0xF2F7F7F7),
+                          borderRadius: BorderRadius.circular(22),
+                          border: Border(
+                            top: BorderSide(color: P.dark ? wa(0.16) : wa(0.9)),
+                          ),
+                        ))
+                : squircle(
+                    14,
+                    color: P.dark ? const Color(0xFF17171A) : white,
+                    side: BorderSide(color: P.dark ? wa(0.08) : ba(0.08)),
+                    shadows: [
+                      BoxShadow(
+                        color: ba(P.dark ? 0.5 : 0.18),
+                        blurRadius: 32,
+                        offset: const Offset(0, 12),
                       ),
-                    ),
-                  ],
-                ),
+                    ],
+                  ),
+            child: sheetHeader == null
+                ? rows
+                : Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      sheetHeader,
+                      Container(
+                        height: 1,
+                        margin: const EdgeInsets.symmetric(horizontal: 12),
+                        color: P.line,
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            // The header and divider sit above the scrolling part
+                            maxHeight: (maxH - 70).clamp(40.0, double.infinity),
+                          ),
+                          child: rows,
+                        ),
+                      ),
+                    ],
+                  ),
+          ),
         ),
       ),
     );
@@ -789,6 +974,7 @@ class _MenuPanelState extends State<_MenuPanel> {
     onTap: () {
       if (_sheetLevels.isNotEmpty) {
         setState(() => _sheetLevels.removeLast());
+        _focusFirstRow();
       }
     },
     builder: (_, hover, _) => Container(
@@ -829,6 +1015,7 @@ class _MenuPanelState extends State<_MenuPanel> {
     final visible = groups.where((g) => g.isNotEmpty).toList();
     if (visible.isEmpty) return;
     setState(() => _sheetLevels.add((label: item.label, groups: visible)));
+    _focusFirstRow();
   }
 }
 
