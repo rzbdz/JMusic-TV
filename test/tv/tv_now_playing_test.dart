@@ -194,6 +194,7 @@ void main() {
     // The explicit translation pref lives in the per-process temp prefs file;
     // start every test from the default.
     app.setLyricTranslation(null);
+    hideTvExitHint();
   });
 
   tearDown(() {
@@ -312,7 +313,31 @@ void main() {
       expect(cover.left, closeTo(edgeX, 0.5));
       expect(cover.left, greaterThan(80)); // wider than the old 57.6 inset
       expect(cover.top, closeTo(lyricsTop, 0.5));
-      expect(cover.width, closeTo(mathMin(h * 0.52, w * 0.30), 0.5));
+      const edgeY = h * 0.075;
+      const maxCover = h - lyricsTop - edgeY - 150;
+      expect(
+        cover.width,
+        closeTo(mathMin(h * 0.52, mathMin(w * 0.30, maxCover)), 0.5),
+      );
+
+      // The cover is square (no rounded corners) with a soft drop shadow.
+      final coverWidget = t.widget<Cover>(find.byType(Cover));
+      expect(coverWidget.r, 0);
+      final coverBox = t.widget<Container>(
+        find.ancestor(of: find.byType(Cover), matching: find.byType(Container)).first,
+      );
+      final boxShadow =
+          (coverBox.decoration as BoxDecoration).boxShadow?.single;
+      expect(boxShadow, isNotNull);
+      expect(boxShadow!.blurRadius, greaterThanOrEqualTo(16));
+      expect(boxShadow.offset.dy, greaterThan(0));
+
+      // Every text carries a subtle drop shadow (title, artist, lyrics).
+      for (final label in ['测试歌曲', '测试歌手', 'Line one', 'Line two']) {
+        final w = t.widget<CjkText>(_text(label));
+        expect(w.style?.shadows, isNotEmpty, reason: label);
+        expect(w.style!.shadows!.first.blurRadius, greaterThan(0));
+      }
 
       // Title and artist sit under the cover.
       final title = t.getRect(_text('测试歌曲'));
@@ -971,6 +996,105 @@ void main() {
     await t.pump(const Duration(milliseconds: 80));
     expect(find.byKey(const ValueKey('tv-np-like-burst')), findsNothing);
     await t.pump(const Duration(seconds: 8));
+  });
+
+  testWidgets(
+    'exit hint: shows under the artist, hides when controls open, a lyric is picked, the track changes or the page closes',
+    (t) async {
+      await open(t);
+      final hint = find.byKey(const ValueKey('tv-np-exit-hint'));
+      expect(hint, findsNothing);
+      expect(tvExitHintShown, isFalse);
+
+      showTvExitHint();
+      await t.pump();
+      expect(t.takeException(), isNull);
+      expect(tvExitHintShown, isTrue);
+      expect(hint, findsOneWidget);
+      expect(_text('再按下返回退出'), findsOneWidget); // zh UI
+      // Under the artist line, aligned with the artist text (which is
+      // indented past the now-playing badge next to the cover).
+      final artist = t.getRect(_text('测试歌手'));
+      final hintRect = t.getRect(hint);
+      expect(hintRect.top, greaterThanOrEqualTo(artist.bottom));
+      expect(hintRect.left, closeTo(artist.left, 0.5));
+      expect(hintRect.left, greaterThan(t.getRect(find.byType(Cover)).left));
+
+      // Short OK raises the controls and drops the hint.
+      await t.sendKeyEvent(LogicalKeyboardKey.select);
+      await settle(t);
+      expect(tvControlsShown, isTrue);
+      expect(tvExitHintShown, isFalse);
+      expect(hint, findsNothing);
+
+      // Asking for the hint again dismisses the overlay and brings it back.
+      showTvExitHint();
+      await t.pump();
+      expect(tvControlsShown, isFalse);
+      expect(tvExitHintShown, isTrue);
+      expect(hint, findsOneWidget);
+
+      // hideTvExitHint clears it without touching the page state.
+      hideTvExitHint();
+      await t.pump();
+      expect(tvExitHintShown, isFalse);
+      expect(hint, findsNothing);
+
+      // Picking a lyric drops the hint.
+      showTvExitHint();
+      await t.pump();
+      expect(hint, findsOneWidget);
+      await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await t.pump();
+      expect(tvLyricSelection, isNotNull);
+      expect(tvExitHintShown, isFalse);
+      expect(hint, findsNothing);
+      expect(hideTvControls(), isTrue); // drops the pick
+      await t.pump();
+
+      // Skipping to the next track drops the hint.
+      showTvExitHint();
+      await t.pump();
+      expect(hint, findsOneWidget);
+      await t.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await waitLyrics(t);
+      expect(app.index, 1);
+      expect(tvExitHintShown, isFalse);
+      expect(hint, findsNothing);
+
+      // Leaving the page drops the hint.
+      showTvExitHint();
+      await t.pump();
+      expect(hint, findsOneWidget);
+      app.closeNowPlaying();
+      await settle(t);
+      expect(tvExitHintShown, isFalse);
+      expect(hint, findsNothing);
+      await t.pump(const Duration(seconds: 3));
+    },
+  );
+
+  testWidgets('exit hint text follows the UI language', (t) async {
+    await open(t, locale: const Locale('en'));
+    showTvExitHint();
+    await t.pump();
+    expect(_text('Press back again to exit'), findsOneWidget);
+    await t.pump(const Duration(seconds: 3));
+  });
+
+  testWidgets('exit hint: Back hook clears the hint but is not counted as consumed', (
+    t,
+  ) async {
+    await open(t);
+    showTvExitHint();
+    await t.pump();
+    expect(tvExitHintShown, isTrue);
+    expect(hideTvControls(), isFalse); // nothing else to consume
+    await t.pump();
+    expect(tvExitHintShown, isFalse);
+    expect(tvControlsShown, isFalse);
+    expect(tvLyricSelection, isNull);
+    await t.pump(const Duration(seconds: 3));
   });
 
   testWidgets('NowPlayingPage renders the TV layout on TV', (t) async {

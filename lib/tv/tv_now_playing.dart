@@ -41,6 +41,17 @@
 //   without input; while paused it stays up until playback resumes or Back
 //   hides it.
 //
+// Exit hint: the app can raise a small gray "press back again to exit" line
+// under the artist via [showTvExitHint] (used when Back from the home page
+// opens Now Playing). It is cleared as soon as the user does anything else:
+// showing the controls, picking a lyric, skipping, changing track, hiding the
+// overlay or leaving the page.
+//
+// Visuals: the cover is a square (no rounding) with a soft drop shadow, and
+// every piece of text carries a subtle drop shadow for legibility over the
+// ambient gradient. Both are requested on TV, so they are applied directly
+// rather than through motionShadows().
+//
 // Translation: shown under the original lyric lines (smaller, dimmer) when
 // on. Default: off for English lyrics, on for other languages, falling back
 // to the UI language when the lyrics have no letters. The Translate button
@@ -116,7 +127,12 @@ bool showTvControls() {
 /// Hides the controls overlay when it is visible, otherwise drops a lyric
 /// pick. Returns true when it consumed something (so Back can stop before the
 /// page closes), false otherwise.
+///
+/// A visible [tvExitHint] is cleared as a side effect but does not count as
+/// consumed: the 3-second second-Back-to-exit rule should check
+/// [tvExitHintShown] before calling this.
 bool hideTvControls() {
+  hideTvExitHint();
   final s = _active;
   if (s == null) return false;
   if (s._shown) {
@@ -137,6 +153,34 @@ bool toggleTvControls() {
   if (s == null) return false;
   s._setShown(!s._shown);
   return true;
+}
+
+/// Whether the global "press back again to exit" hint under the cover is on.
+///
+/// The app raises it with [showTvExitHint] when Back from the home page opens
+/// Now Playing, and uses [tvExitHintShown] for its 3-second second-Back exit
+/// rule. The page drops the hint by itself as soon as the user does anything
+/// else (controls overlay, lyric pick, skip, track change, leaving).
+final ValueNotifier<bool> tvExitHint = ValueNotifier<bool>(false);
+
+/// Whether the exit hint is currently requested.
+bool get tvExitHintShown => tvExitHint.value;
+
+/// Shows the exit hint under the artist line. Works whether or not the page
+/// is mounted yet (call it around opening Now Playing); a visible overlay or
+/// lyric pick is dismissed so the page is at rest.
+void showTvExitHint() {
+  final s = _active;
+  if (s != null) {
+    if (s._shown) s._setShown(false);
+    if (s._sel != null) s._setSel(null);
+  }
+  tvExitHint.value = true;
+}
+
+/// Clears the exit hint. Works even when the page is not mounted.
+void hideTvExitHint() {
+  if (tvExitHint.value) tvExitHint.value = false;
 }
 
 // ───────────── Page ─────────────
@@ -273,6 +317,7 @@ class _TvNowPlayingState extends State<TvNowPlaying>
     if (identical(_active, this)) {
       _active = null;
       tvControlsVisible.value = false;
+      hideTvExitHint();
     }
     super.dispose();
   }
@@ -288,6 +333,7 @@ class _TvNowPlayingState extends State<TvNowPlaying>
       }
     });
     tvControlsVisible.value = v;
+    if (v) hideTvExitHint();
     _clearArrow();
     _wasPlaying = _posApp?.playing ?? false;
     if (v) {
@@ -350,6 +396,7 @@ class _TvNowPlayingState extends State<TvNowPlaying>
 
   void _setSel(int? i) {
     if (_sel == i || !mounted) return;
+    if (i != null) hideTvExitHint();
     setState(() => _sel = i);
   }
 
@@ -456,6 +503,7 @@ class _TvNowPlayingState extends State<TvNowPlaying>
   }
 
   void _skip(AppState app, bool left) {
+    hideTvExitHint();
     if (_sel != null) _setSel(null);
     if (left) {
       app.prev(restart: false);
@@ -603,6 +651,14 @@ class _TvNowPlayingState extends State<TvNowPlaying>
       _sel = null;
       _singing = app.lyricIndex;
       _anchor = app.lyricAnchorIndex;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) hideTvExitHint();
+      });
+    }
+    if (!_open && tvExitHint.value) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_open) hideTvExitHint();
+      });
     }
     final lines = app.lyricLines;
     if (!identical(lines, _lines)) {
@@ -688,8 +744,9 @@ class _TvNowPlayingState extends State<TvNowPlaying>
     // it so cover and lyrics share one baseline.
     final lyricsTop = math.max(edgeY, (h - metrics.slot * 5) / 2);
     final gap = (w * 0.045).clamp(36.0, 96.0).toDouble();
-    // Leave room under the cover for the title/artist block.
-    final maxCover = h - lyricsTop - edgeY - 140;
+    // Leave room under the cover for the title/artist block and the exit
+    // hint line.
+    final maxCover = h - lyricsTop - edgeY - 150;
     final cover = math
         .min(h * 0.52, math.min(w * 0.30, maxCover))
         .clamp(180.0, 420.0)
@@ -715,9 +772,32 @@ class _TvNowPlayingState extends State<TvNowPlaying>
     );
   }
 
+  /// Small gray line under the artist asking for a second Back to exit.
+  /// Only laid out while [tvExitHint] is on (see [showTvExitHint]).
+  Widget _exitHint(double artistSize) {
+    return ValueListenableBuilder<bool>(
+      valueListenable: tvExitHint,
+      builder: (context, show, _) {
+        if (!show) return const SizedBox.shrink();
+        final lang = Localizations.maybeLocaleOf(context)?.languageCode ?? 'en';
+        return Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: _tx(
+            _exitHintText(lang),
+            (artistSize * 0.85).clamp(12.0, 16.0).toDouble(),
+            w: w500,
+            c: wa(0.45),
+            lines: 1,
+            h: 1.25,
+            key: const ValueKey('tv-np-exit-hint'),
+          ),
+        );
+      },
+    );
+  }
+
   /// Artwork with the now-playing indicator, title and artist beneath it.
   Widget _leftColumn(Track t, double cover, bool playing) {
-    final radius = cover * 0.045;
     final titleSize = (cover * 0.074).clamp(22.0, 34.0).toDouble();
     final artistSize = (cover * 0.048).clamp(15.0, 22.0).toDouble();
     return Column(
@@ -725,19 +805,18 @@ class _TvNowPlayingState extends State<TvNowPlaying>
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Container(
-          // squircle drops the blur shadow on TV (reduceMotion).
-          decoration: squircle(
-            radius,
-            shadows: [
+          // Square artwork with a soft drop shadow over the ambient gradient.
+          // Applied directly on TV as requested (not through motionShadows).
+          decoration: BoxDecoration(
+            boxShadow: [
               BoxShadow(
-                color: ba(0.55),
-                blurRadius: 56,
-                offset: const Offset(0, 26),
-                spreadRadius: -12,
+                color: ba(0.35),
+                blurRadius: 28,
+                offset: const Offset(0, 12),
               ),
             ],
           ),
-          child: Cover(t.cover, w: cover, h: cover, r: radius),
+          child: Cover(t.cover, w: cover, h: cover, r: 0),
         ),
         SizedBox(height: cover * 0.06),
         Row(
@@ -752,7 +831,7 @@ class _TvNowPlayingState extends State<TvNowPlaying>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  tx(
+                  _tx(
                     t.title,
                     titleSize,
                     w: w800,
@@ -763,8 +842,9 @@ class _TvNowPlayingState extends State<TvNowPlaying>
                   ),
                   if (t.artist.isNotEmpty) ...[
                     const SizedBox(height: 6),
-                    tx(t.artist, artistSize, w: w600, c: wa(0.72), lines: 1),
+                    _tx(t.artist, artistSize, w: w600, c: wa(0.72), lines: 1),
                   ],
+                  _exitHint(artistSize),
                 ],
               ),
             ),
@@ -793,7 +873,7 @@ class _TvNowPlayingState extends State<TvNowPlaying>
           Ico('music', size: 56, color: wa(0.22)),
           if (t.album.isNotEmpty) ...[
             const SizedBox(height: 18),
-            tx(
+            _tx(
               t.album,
               22,
               w: w600,
@@ -858,7 +938,7 @@ class _TvNowPlayingState extends State<TvNowPlaying>
                       main,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: ts(big, w: w900, f: F.wide, c: white, h: 1.16),
+                      style: _ts(big, w: w900, f: F.wide, c: white, h: 1.16),
                     ),
                     if (tr != null) ...[
                       SizedBox(height: big * 0.18),
@@ -866,7 +946,7 @@ class _TvNowPlayingState extends State<TvNowPlaying>
                         tr,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: ts(sub, w: w600, c: wa(0.82), h: 1.3),
+                        style: _ts(sub, w: w600, c: wa(0.82), h: 1.3),
                       ),
                     ],
                   ],
@@ -911,7 +991,7 @@ class _TvNowPlayingState extends State<TvNowPlaying>
                     main,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: ts(
+                    style: _ts(
                       size,
                       w: isPicked ? w800 : w700,
                       f: F.wide,
@@ -926,7 +1006,7 @@ class _TvNowPlayingState extends State<TvNowPlaying>
                         tr,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: ts(
+                        style: _ts(
                           sub * 0.86,
                           w: w600,
                           c: wa(isPicked ? 0.82 : opacity * 0.86),
@@ -1229,6 +1309,61 @@ Gradient _ambient(CoverPalette pal) {
   );
 }
 
+/// The exit hint text in the UI language (inline so the l10n tables stay
+/// untouched; Chinese, Japanese, English).
+String _exitHintText(String lang) => switch (lang) {
+  'zh' => '再按下返回退出',
+  'ja' => 'もう一度戻るで終了',
+  _ => 'Press back again to exit',
+};
+
+/// Subtle shadow under every piece of text on the page, so the lyrics and
+/// labels stay crisp over the coloured ambient gradient.
+const List<Shadow> _softTextShadow = [
+  Shadow(color: Color(0x59000000), blurRadius: 8, offset: Offset(0, 2)),
+];
+
+/// [ts] with the page's soft text shadow.
+TextStyle _ts(
+  double size, {
+  FontWeight w = w600,
+  Color? c,
+  F f = F.body,
+  double? h,
+  bool tnum = false,
+  double? ls,
+}) => ts(
+  size,
+  w: w,
+  c: c,
+  f: f,
+  h: h,
+  tnum: tnum,
+  ls: ls,
+).copyWith(shadows: _softTextShadow);
+
+/// [tx] with the page's soft text shadow.
+Widget _tx(
+  String s,
+  double size, {
+  FontWeight w = w600,
+  Color? c,
+  F f = F.body,
+  bool tnum = false,
+  int? lines = 1,
+  double? h,
+  TextAlign? align,
+  Key? key,
+}) => CjkText(
+  s,
+  key: key,
+  maxLines: lines,
+  overflow: lines == null ? null : TextOverflow.ellipsis,
+  softWrap: lines != 1,
+  textAlign: align,
+  style: _ts(size, w: w, c: c, f: f, tnum: tnum, h: h),
+);
+
 /// Whether translations are shown for the current lyrics: the explicit
 /// choice stored by the Translate button wins; otherwise the default.
 bool _translationOn(AppState app, List<LyricLine> lines, String uiLang) =>
@@ -1386,7 +1521,7 @@ class _TvScrubber extends StatelessWidget {
                     children: [
                       SizedBox(
                         width: 52,
-                        child: tx(
+                        child: _tx(
                           _fmtTime(elapsed),
                           15,
                           w: w700,
@@ -1439,7 +1574,7 @@ class _TvScrubber extends StatelessWidget {
                       ),
                       SizedBox(
                         width: 52,
-                        child: tx(
+                        child: _tx(
                           _fmtTime(total),
                           15,
                           w: w700,
@@ -1543,7 +1678,7 @@ class _TvControlButtonState extends State<_TvControlButton> {
             child: widget.label != null
                 ? CjkText(
                     widget.label!,
-                    style: ts(
+                    style: _ts(
                       widget.iconSize,
                       w: w800,
                       c: iconColor,
