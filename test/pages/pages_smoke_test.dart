@@ -67,18 +67,14 @@ Future<void> _frames(WidgetTester t) async {
 /// Sets up the page test environment:
 /// - loads date data like main() does (needed by the home date line);
 /// - the default test font Ahem draws every glyph as a box, much wider than real fonts for Latin text, producing fake overflows.
-///   Load the app's bundled Archivo (CJK is still Ahem, whose width is close to real glyphs).
+///   Load the app's bundled Inter (CJK is still Ahem, whose width is close to real glyphs).
 Future<void> prepareEnv() async {
   await initializeDateFormatting();
   final families = <String, List<String>>{};
   for (final f in Directory('assets/fonts').listSync().whereType<File>()) {
     final name = f.uri.pathSegments.last;
-    final family = name.startsWith('ArchivoSemiExpanded')
-        ? 'ArchivoSemi'
-        : name.startsWith('ArchivoExpanded')
-        ? 'ArchivoWide'
-        : 'Archivo';
-    (families[family] ??= []).add(f.path);
+    if (!name.endsWith('.ttf')) continue;
+    (families['Inter'] ??= []).add(f.path);
   }
   for (final e in families.entries) {
     final loader = FontLoader(e.key);

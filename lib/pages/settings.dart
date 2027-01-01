@@ -195,14 +195,14 @@ class _SettingsPageState extends State<SettingsPage> {
         Positioned(
           left: 38,
           top: 72,
-          // Line height fixed to Archivo: CJK fallback fonts like PingFang have different line heights, so titles would jump when switching languages
+          // Line height fixed to Inter: CJK fallback fonts like PingFang have different line heights, so titles would jump when switching languages
           child: CjkText(
             l.navSettings,
             maxLines: 1,
             softWrap: false,
             style: ts(44, w: w800, f: F.wide),
             strutStyle: const StrutStyle(
-              fontFamily: 'ArchivoWide',
+              fontFamily: 'Inter',
               fontSize: 44,
               forceStrutHeight: true,
             ),

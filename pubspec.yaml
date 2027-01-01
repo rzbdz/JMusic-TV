@@ -57,33 +57,17 @@ flutter:
     - assets/bundled_plugins/all-music/locales/
     - assets/app_icon.png
   fonts:
-    - family: Archivo
+    - family: Inter
       fonts:
-        - asset: assets/fonts/Archivo-400.ttf
+        - asset: assets/fonts/Inter-Regular.ttf
           weight: 400
-        - asset: assets/fonts/Archivo-500.ttf
+        - asset: assets/fonts/Inter-Medium.ttf
           weight: 500
-        - asset: assets/fonts/Archivo-600.ttf
+        - asset: assets/fonts/Inter-SemiBold.ttf
           weight: 600
-        - asset: assets/fonts/Archivo-700.ttf
+        - asset: assets/fonts/Inter-Bold.ttf
           weight: 700
-        - asset: assets/fonts/Archivo-800.ttf
+        - asset: assets/fonts/Inter-ExtraBold.ttf
           weight: 800
-        - asset: assets/fonts/Archivo-900.ttf
-          weight: 900
-    - family: ArchivoSemi
-      fonts:
-        - asset: assets/fonts/ArchivoSemiExpanded-600.ttf
-          weight: 600
-        - asset: assets/fonts/ArchivoSemiExpanded-700.ttf
-          weight: 700
-        - asset: assets/fonts/ArchivoSemiExpanded-800.ttf
-          weight: 800
-    - family: ArchivoWide
-      fonts:
-        - asset: assets/fonts/ArchivoExpanded-700.ttf
-          weight: 700
-        - asset: assets/fonts/ArchivoExpanded-800.ttf
-          weight: 800
-        - asset: assets/fonts/ArchivoExpanded-900.ttf
+        - asset: assets/fonts/Inter-Black.ttf
           weight: 900

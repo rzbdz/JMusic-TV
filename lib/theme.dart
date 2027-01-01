@@ -150,13 +150,15 @@ ShapeDecoration squircle(
   );
 }
 
-/// Fonts: Archivo's three widths split into three families.
+/// Fonts: Inter for the whole UI. The three variants used to map to Archivo's
+/// widths; they now share Inter (semi/wide keep slightly tighter tracking for
+/// headings where the expanded faces used to sit).
 enum F { body, semi, wide }
 
 const _families = {
-  F.body: 'Archivo',
-  F.semi: 'ArchivoSemi',
-  F.wide: 'ArchivoWide',
+  F.body: 'Inter',
+  F.semi: 'Inter',
+  F.wide: 'Inter',
 };
 const _fallback = [
   'PingFang SC',

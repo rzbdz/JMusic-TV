@@ -37,7 +37,7 @@ import 'package:yesplaymusic/theme.dart';
 import 'fake_engine.dart';
 
 /// One-time environment setup, mirroring what main() does for the UI:
-/// date formatting data and the bundled Archivo fonts (the default Ahem test
+/// date formatting data and the bundled Inter fonts (the default Ahem test
 /// font draws every glyph as a box, much wider than real Latin glyphs,
 /// producing fake overflows). CJK stays Ahem, close to real glyph widths.
 Future<void> prepareE2E() async {
@@ -45,12 +45,8 @@ Future<void> prepareE2E() async {
   final families = <String, List<String>>{};
   for (final f in Directory('assets/fonts').listSync().whereType<File>()) {
     final name = f.uri.pathSegments.last;
-    final family = name.startsWith('ArchivoSemiExpanded')
-        ? 'ArchivoSemi'
-        : name.startsWith('ArchivoExpanded')
-        ? 'ArchivoWide'
-        : 'Archivo';
-    (families[family] ??= []).add(f.path);
+    if (!name.endsWith('.ttf')) continue;
+    (families['Inter'] ??= []).add(f.path);
   }
   for (final e in families.entries) {
     final loader = FontLoader(e.key);
