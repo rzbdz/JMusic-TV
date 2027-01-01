@@ -1253,21 +1253,31 @@ class TvFilterButton extends StatelessWidget {
     final focus = FocusNode();
     var done = false;
     late VoidCallback close;
-    void finish() {
-      if (done) return;
-      done = true;
-      close();
-      controller.text = field.text;
-      onChanged();
+    // The dialog is transactional: the controller (and so the page behind the
+    // dialog) is only updated when the user confirms. Cancel, Esc, the remote
+    // Back key, a tap outside and the close button all discard the typed text,
+    // so they behave the same way.
+    void disposeLater() {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         field.dispose();
         focus.dispose();
       });
     }
 
-    void apply() {
+    void commit() {
+      if (done) return;
+      done = true;
+      close();
       controller.text = field.text;
       onChanged();
+      disposeLater();
+    }
+
+    void cancel() {
+      if (done) return;
+      done = true;
+      close();
+      disposeLater();
     }
 
     WidgetsBinding.instance.addPostFrameCallback((_) => focus.requestFocus());
@@ -1291,11 +1301,7 @@ class TvFilterButton extends StatelessWidget {
                 focusNode: focus,
                 placeholder: placeholder,
                 size: 17,
-                onChanged: (_) => apply(),
-                onSubmitted: (_) {
-                  apply();
-                  finish();
-                },
+                onSubmitted: (_) => commit(),
               ),
             ),
             const SizedBox(height: 16),
@@ -1306,36 +1312,25 @@ class TvFilterButton extends StatelessWidget {
                   label: l.actionCancel,
                   size: BtnSize.m,
                   kind: BtnKind.secondary,
-                  onTap: () {
-                    field.text = controller.text;
-                    finish();
-                  },
+                  onTap: cancel,
                 ),
                 const SizedBox(width: 10),
                 Btn(
                   label: l.actionConfirm,
                   size: BtnSize.m,
                   kind: BtnKind.primary,
-                  onTap: () {
-                    apply();
-                    finish();
-                  },
+                  onTap: commit,
                 ),
               ],
             ),
           ],
         );
       },
+      // Esc / remote Back / barrier / close button: same as Cancel.
       onClose: () {
-        if (!done) {
-          done = true;
-          controller.text = field.text;
-          onChanged();
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            field.dispose();
-            focus.dispose();
-          });
-        }
+        if (done) return;
+        done = true;
+        disposeLater();
       },
     );
   }
