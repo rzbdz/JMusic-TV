@@ -178,7 +178,6 @@ class Segmented extends StatelessWidget {
     final sel = n == 0 ? 0 : selected.clamp(0, n - 1);
     // Capsule ring concentric with the pill: pill radius + padding.
     const inset = EdgeInsets.all(10);
-    final ringRadius = height / 2 + inset.top;
     return TvFocusSelectBar(
       focusNode: focusNode,
       semanticLabel: n == 0 ? null : labels[sel],
@@ -191,11 +190,7 @@ class Segmented extends StatelessWidget {
       builder: (context, focused) => Stack(
         clipBehavior: Clip.none,
         children: [
-          TvFocusSelectHighlight(
-            focused: focused,
-            radius: ringRadius,
-            inset: inset,
-          ),
+          TvFocusSelectHighlight(focused: focused, inset: inset),
           SizedBox(
             width: width,
             height: height,

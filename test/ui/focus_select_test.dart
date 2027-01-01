@@ -667,9 +667,98 @@ void main() {
     },
   );
 
-  /// The pill decoration of the focus block (the layer that carries the
+  testWidgets(
+    'TV focus block is a small-radius rounded rectangle on every Navigation bar',
+    (tester) async {
+      tvLayout = true;
+      await tester.pumpWidget(
+        _app(
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _neighbour('above', autofocus: true),
+              LineTabs(
+                key: const Key('linetabs'),
+                items: const [('歌曲', '10'), ('专辑', '20'), ('歌单', '30')],
+                selected: 0,
+                showLine: false,
+                onChanged: (_) {},
+              ),
+              const SizedBox(height: 24),
+              LineTabs(
+                key: const Key('linetabs-line'),
+                items: const [('单曲', '1'), ('歌单', '2')],
+                selected: 0,
+                onChanged: (_) {},
+              ),
+              const SizedBox(height: 24),
+              TextTabs(
+                key: const Key('texttabs'),
+                labels: const ['标题 A-Z', '发行时间', '加入时间'],
+                selected: 0,
+                onChanged: (_) {},
+              ),
+              const SizedBox(height: 24),
+              Segmented(
+                key: const Key('segmented'),
+                labels: const ['自动', '开启', '关闭'],
+                selected: 0,
+                width: 216,
+                onChanged: (_) {},
+              ),
+              _neighbour('below'),
+            ],
+          ),
+        ),
+      );
+      await _frames(tester);
+
+      const bars = [
+        Key('linetabs'),
+        Key('linetabs-line'),
+        Key('texttabs'),
+        Key('segmented'),
+      ];
+      for (final barKey in bars) {
+        final boxes = find.descendant(
+          of: find.descendant(
+            of: find.byKey(barKey),
+            matching: find.byType(TvFocusSelectHighlight),
+          ),
+          matching: find.byType(DecoratedBox),
+        );
+        final decorations = [
+          for (final b in tester.widgetList<DecoratedBox>(boxes))
+            b.decoration as BoxDecoration,
+        ];
+        expect(decorations.length, 2, reason: 'halo + block for $barKey');
+        final halo = decorations[0];
+        final block = decorations[1];
+        final r = (block.borderRadius as BorderRadius).topLeft.x;
+        final haloR = (halo.borderRadius as BorderRadius).topLeft.x;
+        // Small corner radius (6–8 px), the same on every bar — not a
+        // capsule or superellipse.
+        expect(r, TvFocusSelectHighlight.cornerRadius);
+        expect(r, inInclusiveRange(6, 8));
+        expect(haloR, r + TvFocusSelectHighlight.halo);
+        expect(halo.borderRadius, isNotNull);
+        // The block is much taller than 2 * r, so it reads as a rounded
+        // rectangle rather than a pill.
+        final rect = tester.getRect(boxes.at(1));
+        expect(rect.height, greaterThan(2 * r + 8));
+        // The block still wraps the bar with padding.
+        final bar = tester.getRect(find.byKey(barKey));
+        expect(rect.left, lessThan(bar.left));
+        expect(rect.right, greaterThan(bar.right));
+        expect(rect.top, lessThan(bar.top));
+        expect(rect.bottom, greaterThan(bar.bottom));
+      }
+    },
+  );
+
+  /// The block decoration of the focus block (the layer that carries the
   /// accent border); the halo layer has no border.
-  ShapeDecoration? focusPill(WidgetTester t) {
+  BoxDecoration? focusPill(WidgetTester t) {
     for (final b in t.widgetList<DecoratedBox>(
       find.descendant(
         of: find.descendant(
@@ -680,9 +769,9 @@ void main() {
       ),
     )) {
       final d = b.decoration;
-      if (d is ShapeDecoration &&
-          d.shape is RoundedSuperellipseBorder &&
-          (d.shape as RoundedSuperellipseBorder).side.width >=
+      if (d is BoxDecoration &&
+          d.border is Border &&
+          (d.border as Border).top.width >=
               TvFocusSelectHighlight.borderWidth) {
         return d;
       }
@@ -754,7 +843,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 60));
       final mid = focusPill(tester)!;
-      final midBorder = (mid.shape as RoundedSuperellipseBorder).side;
+      final midBorder = (mid.border as Border).top;
       expect(
         midBorder.color.a,
         greaterThan(0),
@@ -767,7 +856,7 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 250));
       final done = focusPill(tester)!;
-      final doneBorder = (done.shape as RoundedSuperellipseBorder).side;
+      final doneBorder = (done.border as Border).top;
       // The finished look: accent border 2 px at 95 %, accent tint fill,
       // plus a halo layer (2 DecoratedBoxes: halo + pill).
       expect(doneBorder.width, TvFocusSelectHighlight.borderWidth);

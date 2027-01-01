@@ -7,8 +7,6 @@
 // is the single focus stop all of those bars share; it never draws the
 // generic [Tap] focus ring — each bar paints its own whole-bar highlight.
 
-import 'dart:math' as math;
-
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -19,13 +17,15 @@ import 'tap.dart' show TvTween;
 /// The console-style look of a focused Navigation bar — shared by [LineTabs],
 /// [TextTabs] and [Segmented] (see docs/tv-dpad-navigation.md).
 ///
-/// It is a tinted rounded block (superellipse) that WRAPS the whole bar with
-/// padding on every side: the bar lays it out behind its labels / underline
-/// and it extends [inset] beyond the bar's layout box, so it never cuts
-/// through the text. On top: a crisp 2 px accent border and a flat 3 px outer
-/// halo (a plain tint, no blur — cheap on TV GPUs and much stronger than the
-/// generic [Tap] action ring, so a focused Navigation bar reads as the
-/// current "mode" at a glance).
+/// It is a tinted rounded rectangle with a small corner radius ([cornerRadius],
+/// 8 px — deliberately not a capsule / pill / superellipse) that WRAPS the
+/// whole bar with padding on every side: the bar lays it out behind its
+/// labels / underline and it extends [inset] beyond the bar's layout box, so
+/// it never cuts through the text. On top: a crisp 2 px accent border and a
+/// flat 3 px outer halo (a plain tint, no blur — cheap on TV GPUs and much
+/// stronger than the generic [Tap] action ring, so a focused Navigation bar
+/// reads as the current "mode" at a glance). `LineTabs`, `TextTabs` and
+/// `Segmented` all use the same shape, so the language is cohesive.
 ///
 /// The fade in / out is a [TvTween], which keeps its ~180 ms duration on TV
 /// where the system reports animations disabled. Place it as a child of a
@@ -34,7 +34,7 @@ class TvFocusSelectHighlight extends StatelessWidget {
   const TvFocusSelectHighlight({
     super.key,
     required this.focused,
-    required this.radius,
+    this.radius = cornerRadius,
     this.inset = const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
   });
 
@@ -42,6 +42,11 @@ class TvFocusSelectHighlight extends StatelessWidget {
 
   /// Corner radius of the tinted block (the outer halo is [halo] larger).
   final double radius;
+
+  /// The shared small corner radius of the focus block for every Navigation
+  /// bar (LineTabs, TextTabs, Segmented): a small-radius rounded rectangle,
+  /// not a capsule.
+  static const double cornerRadius = 8;
 
   /// How far the highlight extends beyond the bar's layout box on each side:
   /// the visible padding between the labels and the border is `inset - halo`.
@@ -58,15 +63,6 @@ class TvFocusSelectHighlight extends StatelessWidget {
   static const double borderAlpha = 0.95;
   static const double haloAlpha = 0.14;
 
-  /// Radius that makes the block a soft capsule / rounded block around a bar
-  /// [barHeight] high: concentric with a capsule of that height, capped at
-  /// [maxRadius] so wide bars read as rounded blocks (never a full pill).
-  static double radiusFor(
-    double barHeight,
-    double verticalInset, {
-    double maxRadius = 18,
-  }) => math.min(barHeight / 2 + verticalInset, maxRadius);
-
   @override
   Widget build(BuildContext context) {
     return Positioned(
@@ -82,10 +78,11 @@ class TvFocusSelectHighlight extends StatelessWidget {
           builder: (context, t) => Stack(
             fit: StackFit.expand,
             children: [
-              // Flat outer halo: a lighter 3 px ring around the border.
+              // Flat outer halo: a lighter 3 px ring around the border,
+              // concentric with the block (radius + halo).
               DecoratedBox(
-                decoration: squircle(
-                  radius + halo,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(radius + halo),
                   color: accent.withValues(alpha: haloAlpha * t),
                 ),
               ),
@@ -95,10 +92,10 @@ class TvFocusSelectHighlight extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.all(halo),
                 child: DecoratedBox(
-                  decoration: squircle(
-                    radius,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(radius),
                     color: accent.withValues(alpha: fillAlpha * t),
-                    side: BorderSide(
+                    border: Border.all(
                       color: accent.withValues(alpha: borderAlpha * t),
                       width: borderWidth,
                     ),

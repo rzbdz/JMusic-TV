@@ -208,7 +208,6 @@ class TextTabs extends StatelessWidget {
           children: [
             TvFocusSelectHighlight(
               focused: focused,
-              radius: TvFocusSelectHighlight.radiusFor(25, 8),
               inset: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             ),
             Row(

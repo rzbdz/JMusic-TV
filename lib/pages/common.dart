@@ -493,7 +493,8 @@ class LineTabs extends StatelessWidget {
         ),
       );
       // The focus block wraps the whole bar with padding (14 / 9) around the
-      // labels and underline: a soft rounded block, radius capped at 18.
+      // labels and underline: a small-radius rounded rectangle (the shared
+      // TvFocusSelectHighlight.cornerRadius).
       const inset = EdgeInsets.symmetric(horizontal: 14, vertical: 9);
       final bar = TvFocusSelectBar(
         focusNode: focusNode,
@@ -507,14 +508,7 @@ class LineTabs extends StatelessWidget {
         builder: (context, focused) => Stack(
           clipBehavior: Clip.none,
           children: [
-            TvFocusSelectHighlight(
-              focused: focused,
-              radius: TvFocusSelectHighlight.radiusFor(
-                showLine ? 36 : 28,
-                inset.top,
-              ),
-              inset: inset,
-            ),
+            TvFocusSelectHighlight(focused: focused, inset: inset),
             Row(
               mainAxisSize: showLine || spread
                   ? MainAxisSize.max
