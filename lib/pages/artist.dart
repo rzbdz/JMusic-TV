@@ -868,7 +868,10 @@ class _DiscCard extends StatelessWidget {
         child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          AspectRatio(
+          TvCardFocus(
+            focused: h,
+            radius: 14,
+            child: AspectRatio(
             aspectRatio: 1,
             child: ClipRSuperellipse(
               borderRadius: BorderRadius.circular(14),
@@ -920,6 +923,7 @@ class _DiscCard extends StatelessWidget {
                     ),
                 ],
               ),
+            ),
             ),
           ),
           const SizedBox(height: 10),

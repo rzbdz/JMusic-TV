@@ -2856,12 +2856,16 @@ class _PlaylistCardView extends StatelessWidget {
                   TvCardScale(
                     focused: h,
                     hover: 1.04,
-                    child: ClipRSuperellipse(
-                      borderRadius: BorderRadius.circular(18),
-                      child: SizedBox(
-                        height: _phone ? 148 : 206,
-                        width: double.infinity,
-                        child: _art(p.cover, 48),
+                    child: TvCardFocus(
+                      focused: h,
+                      radius: 18,
+                      child: ClipRSuperellipse(
+                        borderRadius: BorderRadius.circular(18),
+                        child: SizedBox(
+                          height: _phone ? 148 : 206,
+                          width: double.infinity,
+                          child: _art(p.cover, 48),
+                        ),
                       ),
                     ),
                   ),

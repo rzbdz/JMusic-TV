@@ -690,9 +690,13 @@ class _SearchResultsState extends State<SearchResults> {
               TvCardScale(
                 focused: h,
                 hover: 1.06,
-                child: ClipRSuperellipse(
-                  borderRadius: BorderRadius.circular(12),
-                  child: Cover(a.imageUrl, w: 124, h: 124, r: 0),
+                child: TvCardFocus(
+                  focused: h,
+                  radius: 12,
+                  child: ClipRSuperellipse(
+                    borderRadius: BorderRadius.circular(12),
+                    child: Cover(a.imageUrl, w: 124, h: 124, r: 0),
+                  ),
                 ),
               ),
               const SizedBox(height: 8),

@@ -1117,14 +1117,19 @@ class _ShelfCard extends StatelessWidget {
           // TV: 0.94 while unfocused, grows to full size when focused.
           TvCardScale(
             focused: h,
-            child: Stack(
-              children: [
-                image.isEmpty
-                    ? Art('', size: w, round: round)
-                    : Cover(image, w: w, h: w, r: round ? w / 2 : 14),
-                if (plays > 0)
-                  Positioned(top: 8, right: 8, child: PlaysPill(plays)),
-              ],
+            // TV: focused cover gets the soft shadow + hairline.
+            child: TvCardFocus(
+              focused: h,
+              radius: round ? w / 2 : 14,
+              child: Stack(
+                children: [
+                  image.isEmpty
+                      ? Art('', size: w, round: round)
+                      : Cover(image, w: w, h: w, r: round ? w / 2 : 14),
+                  if (plays > 0)
+                    Positioned(top: 8, right: 8, child: PlaysPill(plays)),
+                ],
+              ),
             ),
           ),
           const SizedBox(height: 12),

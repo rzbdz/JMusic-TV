@@ -152,6 +152,61 @@ class CoverWash extends StatelessWidget {
   }
 }
 
+/// TV focus dressing for a cover card (borrowed from AM for TV's
+/// CardVisuals): only the focused card gets a soft drop shadow (black 35 %,
+/// blur 24, offset (0, 10)) and a 1 px white 10 % hairline ring around its
+/// cover. Decoration only — no blur filter / BackdropFilter — and desktop /
+/// phone layouts are untouched. Wrap the clipped cover (inside [TvCardScale]
+/// where the card has one) so the shadow follows the cover's corner radius.
+class TvCardFocus extends StatelessWidget {
+  const TvCardFocus({
+    super.key,
+    required this.focused,
+    required this.radius,
+    required this.child,
+  });
+
+  final bool focused;
+  final double radius;
+  final Widget child;
+
+  static const shadowColor = Color(0x59000000); // black, 35 %
+  static const hairlineColor = Color(0x1AFFFFFF); // white, 10 %
+  static const shadowBlur = 24.0;
+  static const shadowOffset = Offset(0, 10);
+
+  @override
+  Widget build(BuildContext context) {
+    if (!tvLayout || !focused) return child;
+    return DecoratedBox(
+      // Built directly (not via squircle) on purpose: squircle() drops
+      // shadows under reduceMotion, which is on by default on the TV.
+      decoration: ShapeDecoration(
+        shadows: const [
+          BoxShadow(
+            color: shadowColor,
+            blurRadius: shadowBlur,
+            offset: shadowOffset,
+          ),
+        ],
+        shape: RoundedSuperellipseBorder(
+          borderRadius: BorderRadius.circular(radius),
+        ),
+      ),
+      child: DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: ShapeDecoration(
+          shape: RoundedSuperellipseBorder(
+            borderRadius: BorderRadius.circular(radius),
+            side: const BorderSide(color: hairlineColor, width: 1),
+          ),
+        ),
+        child: child,
+      ),
+    );
+  }
+}
+
 class InputBox extends StatefulWidget {
   const InputBox({
     super.key,

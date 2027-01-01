@@ -442,7 +442,11 @@ class _Card extends StatelessWidget {
         children: [
           TvCardScale(
             focused: h,
-            child: Art(image, size: width, round: round),
+            child: TvCardFocus(
+              focused: h,
+              radius: round ? width / 2 : width * 0.06 + 4,
+              child: Art(image, size: width, round: round),
+            ),
           ),
           const SizedBox(height: 10),
           tx(title, 14, w: w700, lines: 2, h: 1.3, c: h ? accent : P.ink),
