@@ -15,6 +15,7 @@ import '../sort_order.dart';
 import '../state.dart';
 import '../theme.dart';
 import '../tv.dart';
+import '../tv/tv_shell_focus.dart';
 import '../ui.dart';
 import 'common.dart';
 import 'settings.dart' show openPluginSettings;
@@ -29,8 +30,14 @@ const _headerH = 122.0;
 /// Phone header: tabs above the sort control instead of one wide row.
 const _headerMobileH = 92.0;
 
+/// TV header: two separate rows — the sort/filter controls on top (y 72), the
+/// primary tab bar directly above the content (y 116). The tab bar is the row
+/// the D-pad lands on when pressing UP from the content.
+const _headerTvH = 172.0;
+
 /// Header height for the current layout.
-double get _headerHeight => _phone ? _headerMobileH : _headerH;
+double get _headerHeight =>
+    tvLayout ? _headerTvH : (_phone ? _headerMobileH : _headerH);
 
 class LibraryPage extends StatelessWidget {
   const LibraryPage({super.key, required this.tab});
@@ -99,38 +106,52 @@ class LibraryPage extends StatelessWidget {
           );
       }
     }
-    return Stack(
-      children: [
-        Positioned.fill(
-          top: _headerHeight,
-          child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 280),
-            switchInCurve: Curves.easeOutCubic,
-            transitionBuilder: (c, a) => FadeTransition(
-              opacity: a,
-              child: SlideTransition(
-                position: Tween(
-                  begin: const Offset(0, 0.015),
-                  end: Offset.zero,
-                ).animate(a),
-                child: c,
-              ),
-            ),
-            layoutBuilder: (cur, prev) =>
-                Stack(fit: StackFit.expand, children: [...prev, ?cur]),
-            child: KeyedSubtree(key: ValueKey(tab), child: body),
-          ),
+    final content = AnimatedSwitcher(
+      duration: const Duration(milliseconds: 280),
+      switchInCurve: Curves.easeOutCubic,
+      transitionBuilder: (c, a) => FadeTransition(
+        opacity: a,
+        child: SlideTransition(
+          position: Tween(
+            begin: const Offset(0, 0.015),
+            end: Offset.zero,
+          ).animate(a),
+          child: c,
         ),
-        _LibraryHeader(active: tab, right: right),
-      ],
+      ),
+      layoutBuilder: (cur, prev) =>
+          Stack(fit: StackFit.expand, children: [...prev, ?cur]),
+      child: KeyedSubtree(key: ValueKey(tab), child: body),
+    );
+    // On a TV the header rows and the content are separate focus scopes, so
+    // the D-pad moves explicitly from the content up to the tab row and from
+    // there to the sort/filter row.
+    return TvPageFocus(
+      rows: 2,
+      builder: (context, sections) => Stack(
+        children: [
+          Positioned.fill(
+            top: _headerHeight,
+            child: sections.contentArea(content),
+          ),
+          _LibraryHeader(
+            active: tab,
+            right: right,
+            sections: tvLayout ? sections : null,
+          ),
+        ],
+      ),
     );
   }
 }
 
 class _LibraryHeader extends StatelessWidget {
-  const _LibraryHeader({required this.active, this.right});
+  const _LibraryHeader({required this.active, this.right, this.sections});
   final String active;
   final Widget? right;
+
+  /// TV focus scopes for the two header rows (sort/filter above, tabs below).
+  final TvPageSections? sections;
 
   @override
   Widget build(BuildContext context) {
@@ -165,6 +186,33 @@ class _LibraryHeader extends StatelessWidget {
       selected: selected,
       onChanged: (i) => app.replace('/library/${tabs[i].$3}'),
     );
+    if (tvLayout) {
+      // TV: two separate rows. The primary tab bar (歌曲 | 专辑 | 歌单 | 艺人)
+      // sits directly above the content, so UP from the content lands on it;
+      // the sort / filter controls (标题 A-Z | 发行时间, 全部 | 我创建的 | 收藏的)
+      // get their own row above the tabs. UP from the tabs reaches that row,
+      // DOWN comes back to the tabs and then the content. Coverflow is a
+      // desktop pointer view and is left out of the TV header.
+      final s = sections;
+      return SizedBox(
+        height: _headerHeight,
+        child: Stack(
+          children: [
+            if (right != null)
+              Positioned(
+                left: 40,
+                top: 72,
+                child: s != null ? s.row(0, right!) : right!,
+              ),
+            Positioned(
+              left: 40,
+              top: 116,
+              child: s != null ? s.row(1, tabRow) : tabRow,
+            ),
+          ],
+        ),
+      );
+    }
     return SizedBox(
       height: _headerHeight,
       child: Stack(
@@ -646,11 +694,15 @@ class _AlbumsBodyState extends State<_AlbumsBody>
         if (e is! KeyDownEvent && e is! KeyRepeatEvent) {
           return KeyEventResult.ignored;
         }
+        // At the ends of the shelf the shell routes the key: LEFT at the first
+        // album reaches the rail, RIGHT at the last album stays put.
         if (e.logicalKey == LogicalKeyboardKey.arrowRight) {
+          if (_target >= list.length - 1) return KeyEventResult.ignored;
           _goTo(list, _target + 1);
           return KeyEventResult.handled;
         }
         if (e.logicalKey == LogicalKeyboardKey.arrowLeft) {
+          if (_target <= 0) return KeyEventResult.ignored;
           _goTo(list, _target - 1);
           return KeyEventResult.handled;
         }
@@ -660,8 +712,13 @@ class _AlbumsBodyState extends State<_AlbumsBody>
         }
         return KeyEventResult.ignored;
       },
-      // The whole block scales with window height, with width converted proportionally, so proportions stay the same at any window size
-      child: LayoutBuilder(
+      // TV: the shelf itself is the single focus target (_focus handles
+      // left/right/OK); the Play button inside the opened record is reached
+      // on the album page instead, so the D-pad never wanders between them.
+      child: ExcludeFocus(
+        excluding: tvLayout,
+        // The whole block scales with window height, with width converted proportionally, so proportions stay the same at any window size
+        child: LayoutBuilder(
         builder: (context, box) {
           final s = (box.maxHeight / _designH).clamp(0.55, 2.0);
           return FittedBox(
@@ -789,6 +846,7 @@ class _AlbumsBodyState extends State<_AlbumsBody>
             ),
           );
         },
+        ),
       ),
     );
   }

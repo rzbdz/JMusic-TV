@@ -258,6 +258,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
   void initState() {
     super.initState();
     Updater.instance.addListener(_maybePromptUpdate);
+    FocusManager.instance.addListener(_onFocusChanged);
   }
 
   @override
@@ -381,15 +382,21 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
           (f.ancestors.contains(_contentScope) ||
               f.ancestors.contains(_railScope));
       if (held) return;
-      final remembered = _contentScope.focusedChild;
+      // The page may hold its content in its own focus scope (TvPageFocus), so
+      // unwrap nested scopes down to the item that actually held the focus.
+      FocusNode? remembered = _contentScope.focusedChild;
+      while (remembered is FocusScopeNode) {
+        remembered = remembered.focusedChild;
+      }
       if (remembered != null &&
+          remembered is! FocusScopeNode &&
           remembered.context != null &&
           remembered.canRequestFocus &&
           remembered.ancestors.contains(_contentScope)) {
         remembered.requestFocus();
         return;
       }
-      if (focusFirstInScope(_contentScope)) return;
+      if (_focusFirstInContent()) return;
       if (left-- <= 0) return;
       _focusTimer = Timer(const Duration(milliseconds: 100), attempt);
     }
@@ -397,8 +404,40 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
     WidgetsBinding.instance.addPostFrameCallback((_) => attempt());
   }
 
+  /// Focuses the first real control of the page. Nested focus scopes (the
+  /// page's own rows and content) are skipped: focusing a scope node itself
+  /// would leave the remote without a visible target.
+  bool _focusFirstInContent() {
+    for (final n in _contentScope.traversalDescendants) {
+      if (n is FocusScopeNode) continue;
+      final ctx = n.context;
+      if (ctx == null || !ctx.mounted || !n.canRequestFocus) continue;
+      if (n.skipTraversal) continue;
+      final ro = ctx.findRenderObject();
+      if (ro is RenderBox && ro.hasSize && !ro.size.isEmpty) {
+        n.requestFocus();
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// If the focused control of a TV page is rebuilt away, Flutter hands the
+  /// focus to the enclosing scope node (no visible target). Put the focus back
+  /// on a real control of the page.
+  void _onFocusChanged() {
+    if (!tvLayout || !mounted) return;
+    final app = _app;
+    if (app == null || app.npOpen) return;
+    final f = FocusManager.instance.primaryFocus;
+    if (f is FocusScopeNode && f.ancestors.contains(_contentScope)) {
+      _ensureContentFocus();
+    }
+  }
+
   @override
   void dispose() {
+    FocusManager.instance.removeListener(_onFocusChanged);
     Updater.instance.removeListener(_maybePromptUpdate);
     _cancelFocusRetry();
     _app?.removeListener(_onAppChanged);

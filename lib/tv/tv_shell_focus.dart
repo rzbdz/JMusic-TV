@@ -1,20 +1,34 @@
-// TV shell: D-pad routing between the two regions of the browse layer — the
-// rail (left) and the page (centre). There is no bottom mini player on a TV;
-// Now Playing opens from the cover at the top of the rail and, while open,
-// covers the whole browse layer.
+// TV shell: D-pad routing for the browse layer — the rail (left) and the
+// page (centre). There is no bottom mini player on a TV; Now Playing opens
+// from the cover at the top of the rail and, while open, covers the whole
+// browse layer.
 //
-// Inside a region Flutter's own directional traversal runs first. When it
-// finds nothing in the pressed direction:
-//   rail    right -> page content (its remembered item, or the first one)
-//           up / down -> wrap around to the bottom / top of the rail
-//   content left -> nearest rail button
-//           other directions -> stay where you are (the page's bottom edge
-//           does nothing and never jumps into Now Playing or a hidden bar)
+// The rules are row/column based so the remote never jumps to an unrelated
+// control:
+//   rail             UP / DOWN move along the rail and wrap around at the ends
+//                    (cover -> home -> ... -> avatar -> cover)
+//                    RIGHT enters the page (its remembered item, or the first)
+//   page             LEFT / RIGHT move only between items of the same row
+//                    (same vertical band); at the left end of a row the focus
+//                    goes to the rail, at the right end it stays put — a row
+//                    never jumps to a card in another row just because it is
+//                    the nearest node in that direction (e.g. off-screen shelf
+//                    cards or a shorter row above/below)
+//                    UP / DOWN move row by row with Flutter's band-preferring
+//                    traversal; at the top/bottom edge the focus stays in the
+//                    page (it never jumps into Now Playing or a hidden bar)
+//   page sections    pages built with [TvPageFocus] get explicit routing
+//                    between their header rows (tabs, sort/filter chips) and
+//                    the content: UP from the content's top row lands on the
+//                    primary tab row directly above it, UP again on the row
+//                    above that, DOWN comes back the same way.
 // Focus outside the browse layer (the Now Playing overlay, dialogs) keeps the
 // default behavior, and the browse layer is excluded from focus while Now
 // Playing is open, so the overlay is the only D-pad-reachable layer.
 
 import 'package:flutter/widgets.dart';
+
+import '../tv.dart' show tvLayout;
 
 /// The focus regions of the TV browse layer.
 class TvShellRegions {
@@ -22,6 +36,95 @@ class TvShellRegions {
 
   final FocusScopeNode rail;
   final FocusScopeNode content;
+}
+
+/// The header rows and content area of a TV page using [TvPageFocus].
+class TvPageSections {
+  const TvPageSections(this.rows, this.content);
+
+  /// Header rows from top to bottom. The last one is the primary row directly
+  /// above the content (e.g. the library's tab bar).
+  final List<FocusScopeNode> rows;
+
+  /// The page content (lists, grids, shelves).
+  final FocusScopeNode content;
+
+  /// Wraps header row [i] in its own focus scope (TV only).
+  Widget row(int i, Widget child) =>
+      tvLayout ? FocusScope(node: rows[i], child: child) : child;
+
+  /// Wraps the page content in its own focus scope (TV only).
+  Widget contentArea(Widget child) =>
+      tvLayout ? FocusScope(node: content, child: child) : child;
+}
+
+/// Makes [TvPageSections] visible to [TvShellFocusAction] for every focus node
+/// below it.
+class TvPageSectionsScope extends InheritedWidget {
+  const TvPageSectionsScope({
+    super.key,
+    required this.sections,
+    required super.child,
+  });
+
+  final TvPageSections sections;
+
+  @override
+  bool updateShouldNotify(TvPageSectionsScope old) =>
+      old.sections.content != sections.content ||
+      !identical(old.sections.rows, sections.rows);
+}
+
+/// Gives a TV page explicit D-pad routing between its header rows and its
+/// content.
+///
+/// Each header row and the content get their own focus scope, so Flutter's
+/// geometric traversal only moves between the items of one row (or inside the
+/// content) and the shell action moves between the rows themselves:
+///   content UP at its top edge     -> last header row (primary tabs)
+///   header row UP / DOWN           -> adjacent header row, or the content
+///   header row DOWN at the last row-> content (remembered item, or the first)
+///   LEFT at the start of any row   -> rail
+///   RIGHT at the end of a row      -> stays
+///
+/// [rows] must stay the same for the lifetime of the page.
+class TvPageFocus extends StatefulWidget {
+  const TvPageFocus({super.key, required this.rows, required this.builder});
+
+  /// Number of header rows, top to bottom.
+  final int rows;
+  final Widget Function(BuildContext context, TvPageSections sections) builder;
+
+  @override
+  State<TvPageFocus> createState() => _TvPageFocusState();
+}
+
+class _TvPageFocusState extends State<TvPageFocus> {
+  late final List<FocusScopeNode> _rows = [
+    for (var i = 0; i < widget.rows; i++)
+      FocusScopeNode(debugLabel: 'tv-page-row-$i'),
+  ];
+  late final FocusScopeNode _content = FocusScopeNode(
+    debugLabel: 'tv-page-content',
+  );
+  late final TvPageSections _sections = TvPageSections(_rows, _content);
+
+  @override
+  void dispose() {
+    for (final n in _rows) {
+      n.dispose();
+    }
+    _content.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final child = widget.builder(context, _sections);
+    return tvLayout
+        ? TvPageSectionsScope(sections: _sections, child: child)
+        : child;
+  }
 }
 
 /// Replaces the app's default [DirectionalFocusAction] inside the TV shell.
@@ -43,11 +146,13 @@ class TvShellFocusAction extends Action<DirectionalFocusIntent> {
       }
       return;
     }
-    // 1. Move inside the current region as usual.
-    if (focused.focusInDirection(dir)) return;
-    // 2. Nothing in that direction: hand the focus to the neighbouring region
-    //    or wrap inside the rail.
-    _neighbour(focused, region, dir)?.requestFocus();
+    // Arrow keys inside a text field edit the text, they do not move focus.
+    if (intent.ignoreTextFields && _inTextField(focused)) return;
+    if (identical(region, regions.rail)) {
+      _railMove(focused, dir);
+    } else {
+      _contentMove(focused, dir);
+    }
   }
 
   FocusScopeNode? _regionOf(FocusNode focused) {
@@ -62,30 +167,208 @@ class TvShellFocusAction extends Action<DirectionalFocusIntent> {
     return ctx != null && ctx.widget is EditableText;
   }
 
-  FocusNode? _neighbour(
-    FocusNode focused,
-    FocusScopeNode region,
-    TraversalDirection dir,
-  ) {
-    if (identical(region, regions.rail)) {
-      return switch (dir) {
-        TraversalDirection.right => _scopeTarget(regions.content),
-        TraversalDirection.up => _edgeOf(regions.rail, bottom: true),
-        TraversalDirection.down => _edgeOf(regions.rail, bottom: false),
-        TraversalDirection.left => null,
-      };
+  void _railMove(FocusNode focused, TraversalDirection dir) {
+    if (focused.focusInDirection(dir)) return;
+    switch (dir) {
+      case TraversalDirection.right:
+        _scopeTarget(regions.content)?.requestFocus();
+      case TraversalDirection.up:
+        _edgeOf(regions.rail, bottom: true)?.requestFocus();
+      case TraversalDirection.down:
+        _edgeOf(regions.rail, bottom: false)?.requestFocus();
+      case TraversalDirection.left:
+        break;
     }
-    // Page content: only the left edge leaves for the rail. Up, down and right
-    // stay in the page; the bottom edge does nothing.
+  }
+
+  void _contentMove(FocusNode focused, TraversalDirection dir) {
+    if (focused is FocusScopeNode) {
+      _scopeMove(focused, dir);
+      return;
+    }
+    if (dir == TraversalDirection.up || dir == TraversalDirection.down) {
+      if (focused.focusInDirection(dir)) return;
+      final page = _pageOf(focused);
+      if (page != null) _pageVertical(focused, page, dir);
+      // At an edge of the page: stay where you are.
+      return;
+    }
+    // LEFT / RIGHT: only between items of the same row.
+    final scope = focused.nearestScope ?? regions.content;
+    final target = _sameRow(focused, dir, scope);
+    if (target != null) {
+      target.requestFocus();
+      return;
+    }
     if (dir == TraversalDirection.left) {
-      return _nearestIn(regions.rail, focused);
+      _nearestIn(regions.rail, focused)?.requestFocus();
+    }
+    // RIGHT at the end of a row: stay.
+  }
+
+  /// Moves when the focus rests on a scope node itself (the focused control
+  /// was rebuilt away and the scope reclaimed the focus, or nothing is focused
+  /// yet): route as if the scope were the current row / content level.
+  void _scopeMove(FocusScopeNode scope, TraversalDirection dir) {
+    final page = _pageOf(scope);
+    if (page != null) {
+      final row = page.rows.indexOf(scope);
+      if (row >= 0) {
+        if (dir == TraversalDirection.up) {
+          for (var i = row - 1; i >= 0; i--) {
+            final t = _scopeTarget(page.rows[i]);
+            if (t != null) {
+              t.requestFocus();
+              return;
+            }
+          }
+          return;
+        }
+        if (dir == TraversalDirection.down) {
+          for (var i = row + 1; i < page.rows.length; i++) {
+            final t = _scopeTarget(page.rows[i]);
+            if (t != null) {
+              t.requestFocus();
+              return;
+            }
+          }
+          _firstIn(page.content)?.requestFocus();
+          return;
+        }
+        if (dir == TraversalDirection.left) {
+          _nearestIn(regions.rail, scope)?.requestFocus();
+          return;
+        }
+        _firstIn(scope)?.requestFocus();
+        return;
+      }
+      if (identical(scope, page.content)) {
+        switch (dir) {
+          case TraversalDirection.up:
+            _upToRows(page);
+          case TraversalDirection.down:
+            _firstIn(page.content)?.requestFocus();
+          case TraversalDirection.left:
+            _nearestIn(regions.rail, scope)?.requestFocus();
+          case TraversalDirection.right:
+            break;
+        }
+        return;
+      }
+    }
+    if (dir == TraversalDirection.left) {
+      _nearestIn(regions.rail, scope)?.requestFocus();
+    } else {
+      _firstIn(scope)?.requestFocus();
+    }
+  }
+
+  /// Focuses the primary (last) header row of [page] that has a focusable
+  /// item, falling back to a row above it when the primary one is empty.
+  void _upToRows(TvPageSections page) {
+    for (var i = page.rows.length - 1; i >= 0; i--) {
+      final t = _scopeTarget(page.rows[i]);
+      if (t != null) {
+        t.requestFocus();
+        return;
+      }
+    }
+  }
+
+  FocusNode? _firstIn(FocusScopeNode scope) {
+    for (final n in scope.traversalDescendants) {
+      if (_usable(n)) return n;
     }
     return null;
   }
 
+  TvPageSections? _pageOf(FocusNode focused) {
+    final ctx = focused.context;
+    if (ctx == null) return null;
+    return ctx.findAncestorWidgetOfExactType<TvPageSectionsScope>()?.sections;
+  }
+
+  /// UP / DOWN between [page]'s header rows and its content.
+  void _pageVertical(
+    FocusNode focused,
+    TvPageSections page,
+    TraversalDirection dir,
+  ) {
+    final a = focused.ancestors;
+    final row = page.rows.indexWhere((r) => a.contains(r));
+    if (row >= 0) {
+      if (dir == TraversalDirection.up) {
+        for (var i = row - 1; i >= 0; i--) {
+          final t = _scopeTarget(page.rows[i]);
+          if (t != null) {
+            t.requestFocus();
+            return;
+          }
+        }
+        return;
+      }
+      for (var i = row + 1; i < page.rows.length; i++) {
+        final t = _scopeTarget(page.rows[i]);
+        if (t != null) {
+          t.requestFocus();
+          return;
+        }
+      }
+      _scopeTarget(page.content)?.requestFocus();
+      return;
+    }
+    if (dir == TraversalDirection.up && a.contains(page.content)) {
+      // Top edge of the content: the primary header row directly above it
+      // (the last row), falling back to a row above it when it is empty.
+      for (var i = page.rows.length - 1; i >= 0; i--) {
+        final t = _scopeTarget(page.rows[i]);
+        if (t != null) {
+          t.requestFocus();
+          return;
+        }
+      }
+    }
+  }
+
+  /// The closest focusable item in the same row (vertical band) as [focused],
+  /// in [dir] (left or right), within [scope].
+  FocusNode? _sameRow(
+    FocusNode focused,
+    TraversalDirection dir,
+    FocusScopeNode scope,
+  ) {
+    final from = _rectOf(focused);
+    if (from == null) return null;
+    final right = dir == TraversalDirection.right;
+    FocusNode? best;
+    var bestGap = double.infinity;
+    var bestDy = double.infinity;
+    for (final n in scope.traversalDescendants) {
+      if (identical(n, focused) || !_usable(n)) continue;
+      final r = _rectOf(n)!;
+      // Same row: the vertical bands overlap.
+      if (r.bottom <= from.top + 0.5 || r.top >= from.bottom - 0.5) continue;
+      // Ahead in the pressed direction (items overlapping [focused] and items
+      // nested inside it are not neighbours).
+      final gap = right ? r.left - from.right : from.left - r.right;
+      if (gap < -1) continue;
+      if (gap > bestGap + 0.5) continue;
+      final dy = (r.center.dy - from.center.dy).abs();
+      if (gap < bestGap - 0.5 || dy < bestDy) {
+        best = n;
+        bestGap = gap;
+        bestDy = dy;
+      }
+    }
+    return best;
+  }
+
   /// The remembered item of [scope], or its first focusable item.
   FocusNode? _scopeTarget(FocusScopeNode scope) {
-    final remembered = scope.focusedChild;
+    FocusNode? remembered = scope.focusedChild;
+    while (remembered is FocusScopeNode) {
+      remembered = remembered.focusedChild;
+    }
     if (_usable(remembered)) return remembered;
     for (final n in scope.traversalDescendants) {
       if (_usable(n)) return n;
@@ -127,6 +410,7 @@ class TvShellFocusAction extends Action<DirectionalFocusIntent> {
 
   bool _usable(FocusNode? n) =>
       n != null &&
+      n is! FocusScopeNode &&
       n.context != null &&
       n.canRequestFocus &&
       !n.skipTraversal &&
