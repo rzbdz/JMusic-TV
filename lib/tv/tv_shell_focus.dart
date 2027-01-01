@@ -14,8 +14,13 @@
 //                    never jumps to a card in another row just because it is
 //                    the nearest node in that direction (e.g. off-screen shelf
 //                    cards or a shorter row above/below)
-//                    UP / DOWN move row by row with Flutter's band-preferring
-//                    traversal; at the top/bottom edge the focus stays in the
+//                    UP / DOWN move row by row: the nearest band (row) in
+//                    that direction is chosen; a band with exactly ONE
+//                    focusable control is always reachable regardless of its
+//                    column (single-control row rule — e.g. the artist page's
+//                    far-right 全部 button above the first hot track), and
+//                    otherwise the control of that band closest in column is
+//                    picked. At the top/bottom edge the focus stays in the
 //                    page (it never jumps into Now Playing or a hidden bar)
 //   page sections    pages built with [TvPageFocus] get explicit routing
 //                    between their header rows (tabs, sort/filter chips) and
@@ -190,6 +195,12 @@ class TvShellFocusAction extends Action<DirectionalFocusIntent> {
       return;
     }
     if (dir == TraversalDirection.up || dir == TraversalDirection.down) {
+      final scope = focused.nearestScope ?? regions.content;
+      final target = _verticalTarget(focused, dir, scope);
+      if (target != null) {
+        target.requestFocus();
+        return;
+      }
       if (focused.focusInDirection(dir)) return;
       final page = _pageOf(focused);
       if (page != null) _pageVertical(focused, page, dir);
@@ -331,6 +342,74 @@ class TvShellFocusAction extends Action<DirectionalFocusIntent> {
         }
       }
     }
+  }
+
+  /// UP / DOWN target among the focusable controls of [scope].
+  ///
+  /// Only controls strictly in the direction count: fully above (UP) or fully
+  /// below (DOWN) the focused control. A control sitting beside the focused
+  /// one that merely reaches past its top edge — the artist page's
+  /// latest-release card next to the hot-track column — is not "above" it.
+  ///
+  /// The nearest band (row) in that direction is found first. If that band
+  /// holds exactly ONE focusable control, it is the target regardless of its
+  /// column: a single-control row must always be reachable vertically (e.g.
+  /// the 全部 button at the far right of the hot-tracks heading above the
+  /// first hot row; without this rule the geometric traversal picks whatever
+  /// sits under the focused control's column). Otherwise the control of that
+  /// band closest in column to the focused control wins (ties: closest
+  /// vertically).
+  ///
+  /// Returns null when nothing lies strictly in the direction; the caller then
+  /// falls back to the default directional traversal (controls that only
+  /// partially overlap) and the [TvPageFocus] header-row routing.
+  FocusNode? _verticalTarget(
+    FocusNode focused,
+    TraversalDirection dir,
+    FocusScopeNode scope,
+  ) {
+    final from = _rectOf(focused);
+    if (from == null) return null;
+    final up = dir == TraversalDirection.up;
+    final cands = <(FocusNode, Rect)>[];
+    for (final n in scope.traversalDescendants) {
+      if (identical(n, focused) || !_usable(n)) continue;
+      final r = _rectOf(n)!;
+      if (up ? r.bottom <= from.top + 1 : r.top >= from.bottom - 1) {
+        cands.add((n, r));
+      }
+    }
+    if (cands.isEmpty) return null;
+    // The nearest band: the candidates vertically closest to the focused
+    // control along the travel direction come first.
+    cands.sort(
+      (a, b) => up
+          ? b.$2.bottom.compareTo(a.$2.bottom)
+          : a.$2.top.compareTo(b.$2.top),
+    );
+    final (firstNode, firstRect) = cands.first;
+    final band = <(FocusNode, Rect)>[
+      (firstNode, firstRect),
+      for (final c in cands.skip(1))
+        if (c.$2.top < firstRect.bottom - 0.5 &&
+            c.$2.bottom > firstRect.top + 0.5)
+          c,
+    ];
+    // Single-control band: always reachable, whatever its column.
+    if (band.length == 1) return firstNode;
+    FocusNode? best;
+    var bestDx = double.infinity;
+    var bestGap = double.infinity;
+    for (final (n, r) in band) {
+      final dx = (r.center.dx - from.center.dx).abs();
+      final gap = up ? from.top - r.bottom : r.top - from.bottom;
+      if (dx < bestDx - 0.5 || (dx <= bestDx + 0.5 && gap < bestGap)) {
+        best = n;
+        bestDx = dx;
+        bestGap = gap;
+      }
+    }
+    return best;
   }
 
   /// The closest focusable item in the same row (vertical band) as [focused],

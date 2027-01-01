@@ -46,10 +46,13 @@ class _LibraryApp extends AppState {
 }
 
 class _DemoSource extends Source {
-  _DemoSource({this.dailyFirst = false});
+  _DemoSource({this.dailyFirst = false, this.hotCount = 5});
 
   /// NetEase order: 每日推荐 | 私人FM are the heroes and 心动模式 is a small row.
   final bool dailyFirst;
+
+  /// Number of hot tracks on the demo artist page (> 5 shows the 全部 button).
+  final int hotCount;
 
   @override
   final info = const m.SourceInfo(id: 'demo', name: 'Demo');
@@ -89,7 +92,7 @@ class _DemoSource extends Source {
   Future<m.ArtistPage> artist(String id) async => m.ArtistPage(
     artist: const m.Artist(id: 'ar1', name: 'Demo Artist'),
     tracks: [
-      for (var i = 0; i < 5; i++)
+      for (var i = 0; i < hotCount; i++)
         m.Track(
           id: 'hot$i',
           name: 'Hot $i',
@@ -1516,6 +1519,63 @@ void main() {
     expect(cover.top, greaterThanOrEqualTo(logo.bottom));
     expect(home.top, greaterThanOrEqualTo(cover.bottom));
     expect(avatar.top, greaterThanOrEqualTo(home.bottom));
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('TV artist page: UP from the first hot track lands on 全部 (single-control band)', (
+    t,
+  ) async {
+    final app = AppState()..clearQueue();
+    addTearDown(app.dispose);
+    app.sources.add(_DemoSource(hotCount: 8));
+    app.setSource('demo');
+    await boot(t, app);
+    app.go(AppState.remoteRoute('artist', 'demo', 'ar1'));
+    await _frames(t, 12);
+    await _waitFor(t, find.byType(ArtistPage));
+    await _frames(t, 12);
+    final allLabel = find.byWidgetPredicate(
+      (w) => w is RichText && w.text.toPlainText() == '全部',
+    );
+    Rect allRect() => t.getRect(allLabel);
+    bool onAll() {
+      final r = _focusedRect();
+      return r != null && r.overlaps(allRect());
+    }
+
+    // Launch focus is the actions row (Play). DOWN lands on 全部 in the
+    // hot-tracks heading, DOWN again on the first hot track row.
+    expect(onAll(), isFalse);
+    await _press(t, LogicalKeyboardKey.arrowDown);
+    expect(onAll(), isTrue, reason: 'focus: ${_focusedRect()}');
+    await _press(t, LogicalKeyboardKey.arrowDown);
+    expect(_inContent(), isTrue);
+    expect(onAll(), isFalse);
+    expect(_focusedRect()!.width, greaterThan(400), reason: 'hot track row');
+    expect(_focusedRect()!.top, greaterThan(allRect().bottom));
+
+    // UP from the first hot track: the band directly above it holds exactly
+    // one focusable control (全部, far right of the heading), so UP lands on
+    // it regardless of the column alignment.
+    await _press(t, LogicalKeyboardKey.arrowUp);
+    expect(onAll(), isTrue, reason: 'focus: ${_focusedRect()}');
+    // DOWN returns to the hot track rows.
+    await _press(t, LogicalKeyboardKey.arrowDown);
+    expect(_inContent(), isTrue);
+    expect(onAll(), isFalse);
+    expect(_focusedRect()!.top, greaterThan(allRect().bottom));
+
+    // UP from 全部 reaches the actions row above (Play / Follow / More) and
+    // DOWN comes back to 全部.
+    await _press(t, LogicalKeyboardKey.arrowUp);
+    expect(onAll(), isTrue, reason: 'focus: ${_focusedRect()}');
+    await _press(t, LogicalKeyboardKey.arrowUp);
+    expect(onAll(), isFalse);
+    expect(_inContent(), isTrue);
+    expect(_focusedRect()!.bottom, lessThan(allRect().top));
+    await _press(t, LogicalKeyboardKey.arrowDown);
+    expect(onAll(), isTrue, reason: 'focus: ${_focusedRect()}');
+    await t.pump(const Duration(seconds: 1));
     expect(t.takeException(), isNull);
   });
 

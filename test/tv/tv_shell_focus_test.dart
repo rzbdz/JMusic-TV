@@ -13,6 +13,7 @@ import 'package:yesplaymusic/music/models.dart' as m;
 import 'package:yesplaymusic/shell.dart';
 import 'package:yesplaymusic/state.dart';
 import 'package:yesplaymusic/tv.dart';
+import 'package:yesplaymusic/tv/tv_shell_focus.dart';
 import 'package:yesplaymusic/ui.dart' show Tap, TvFocusSelectBar;
 
 import '../pages/pages_smoke_test.dart' show appFor, prepareEnv;
@@ -257,6 +258,84 @@ void main() {
       findsNothing,
     );
     await t.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('TV vertical routing: a band with a single control is always reachable with UP/DOWN', (
+    t,
+  ) async {
+    final rail = FocusScopeNode(debugLabel: 'rail');
+    final content = FocusScopeNode(debugLabel: 'content');
+    final all = FocusNode(debugLabel: 'all');
+    final play = FocusNode(debugLabel: 'play');
+    final row0 = FocusNode(debugLabel: 'row0');
+    final row1 = FocusNode(debugLabel: 'row1');
+    addTearDown(() {
+      rail.dispose();
+      content.dispose();
+      all.dispose();
+      play.dispose();
+      row0.dispose();
+      row1.dispose();
+    });
+    final shell = TvShellFocusAction(
+      TvShellRegions(rail: rail, content: content),
+    );
+    Widget box(Key key, FocusNode node) => Focus(
+      focusNode: node,
+      child: ColoredBox(key: key, color: const Color(0xFF000000)),
+    );
+    await t.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: 800,
+            height: 600,
+            child: FocusScope(
+              node: content,
+              child: Stack(
+                children: [
+                  // Far band above: Play sits in the same column as row0.
+                  Positioned(left: 20, top: 20, width: 80, height: 40, child: box(const Key('play'), play)),
+                  // Nearest band above: 全部 at the far right, no horizontal
+                  // overlap with row0.
+                  Positioned(left: 500, top: 160, width: 80, height: 30, child: box(const Key('all'), all)),
+                  // The focused row: narrow, at the left; the next row below.
+                  Positioned(left: 20, top: 240, width: 160, height: 40, child: box(const Key('row0'), row0)),
+                  Positioned(left: 20, top: 300, width: 160, height: 40, child: box(const Key('row1'), row1)),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await _frames(t);
+
+    Future<void> move(FocusNode from, TraversalDirection dir, FocusNode to) async {
+      from.requestFocus();
+      await _frames(t, 2);
+      expect(FocusManager.instance.primaryFocus, from);
+      shell.invoke(DirectionalFocusIntent(dir));
+      await _frames(t, 2);
+      expect(FocusManager.instance.primaryFocus, to);
+    }
+
+    // UP from row0: the nearest band above holds only 全部. The column of
+    // row0 lines up with Play (higher up), but the single-control band wins.
+    await move(row0, TraversalDirection.up, all);
+    // DOWN from 全部 goes back down to row0 (nearest band below); DOWN from
+    // row0 goes to row1.
+    await move(all, TraversalDirection.down, row0);
+    await move(row0, TraversalDirection.down, row1);
+    // UP from row1: the nearest band above is row0 (one control).
+    await move(row1, TraversalDirection.up, row0);
+    // DOWN from Play: the nearest band below is 全部 (one control).
+    await move(play, TraversalDirection.down, all);
+    // UP from 全部: the nearest band above is Play's band.
+    await move(all, TraversalDirection.up, play);
+    expect(t.takeException(), isNull);
   });
 
   testWidgets('PageTransitionSwitcher with zero duration swaps instantly', (
