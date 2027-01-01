@@ -21,6 +21,8 @@ import 'settings.dart' show openPluginSettings;
 import 'remote.dart' show Notice, errorText;
 import 'links.dart';
 
+bool get _phone => mobileLayout && !tvLayout;
+
 /// Height of the library header (tab row); page content starts below it.
 const _headerH = 122.0;
 
@@ -28,7 +30,7 @@ const _headerH = 122.0;
 const _headerMobileH = 92.0;
 
 /// Header height for the current layout.
-double get _headerHeight => mobileLayout ? _headerMobileH : _headerH;
+double get _headerHeight => _phone ? _headerMobileH : _headerH;
 
 class LibraryPage extends StatelessWidget {
   const LibraryPage({super.key, required this.tab});
@@ -89,7 +91,7 @@ class LibraryPage extends StatelessWidget {
           body = const _ArtistsBody();
         default:
           // Phones get a plain cover grid; the spine shelf is a desktop view
-          body = mobileLayout ? const _AlbumsGrid() : const _AlbumsBody();
+          body = _phone ? const _AlbumsGrid() : const _AlbumsBody();
           right = TextTabs(
             labels: [context.l10n.sortTitleAZ, context.l10n.sortReleaseDate],
             selected: app.shelfSort,
@@ -153,7 +155,7 @@ class _LibraryHeader extends StatelessWidget {
     if (!pending && lib == null) return SizedBox(height: _headerHeight);
     // Phones have no 72-high title bar to clear, and one wide row does not fit:
     // stack the tabs and the sort control and let either scroll sideways.
-    final mobile = mobileLayout;
+    final mobile = _phone;
     final tabRow = LineTabs(
       showLine: false,
       // Phones spread the tabs over the full width instead of packing them left
@@ -1880,9 +1882,9 @@ class _SongsBodyState extends State<_SongsBody> {
       children: [
         Padding(
           padding: EdgeInsets.fromLTRB(
-            mobileLayout ? 16 : 40,
+            _phone ? 16 : 40,
             8,
-            mobileLayout ? 16 : 40,
+            _phone ? 16 : 40,
             0,
           ),
           child: SizedBox(
@@ -1903,7 +1905,7 @@ class _SongsBodyState extends State<_SongsBody> {
                   onTap: () =>
                       app.playList(playable, from: 'library', shuffled: true),
                 ),
-                if (!mobileLayout) ...[
+                if (!_phone) ...[
                   const Spacer(),
                   tx(_hours(seconds, l), 13, w: w600, c: P.faint),
                 ],
@@ -1942,10 +1944,10 @@ class _SongsBodyState extends State<_SongsBody> {
                     child: ListView.builder(
                       controller: _scroll,
                       padding: EdgeInsets.fromLTRB(
-                        mobileLayout ? 16 : 32,
+                        _phone ? 16 : 32,
                         _songsTopPad,
                         // Leave room for the year scrubber on the right
-                        mobileLayout ? 46 : 122,
+                        _phone ? 46 : 122,
                         _songsBottomPad,
                       ),
                       itemCount: rows.length,
@@ -1996,16 +1998,16 @@ class _SongsBodyState extends State<_SongsBody> {
                   // TV drops it: it is drag-only, and D-pad focus scrolling covers it.
                   if (!tvLayout)
                     Positioned(
-                      right: mobileLayout ? 0 : 24,
-                      top: mobileLayout ? 0 : 24,
-                      bottom: mobileLayout ? 0 : null,
+                      right: _phone ? 0 : 24,
+                      top: _phone ? 0 : 24,
+                      bottom: _phone ? 0 : null,
                       child: Align(
-                        alignment: mobileLayout
+                        alignment: _phone
                             ? Alignment.centerRight
                             : Alignment.topRight,
                         child: FittedBox(
                           // Short screens scale the rail down instead of clipping it
-                          fit: mobileLayout ? BoxFit.scaleDown : BoxFit.none,
+                          fit: _phone ? BoxFit.scaleDown : BoxFit.none,
                           child: ValueListenableBuilder(
                             valueListenable: _frac,
                             builder: (_, frac, _) => _YearScrubber(
@@ -2183,7 +2185,7 @@ class _SongRowView extends StatelessWidget {
               hover: h && !off,
               current: playing,
               playing: app.playing,
-              width: mobileLayout ? 34 : 48,
+              width: _phone ? 34 : 48,
               align: Alignment.center,
               onTap: off ? null : play,
             ),
@@ -2214,7 +2216,7 @@ class _SongRowView extends StatelessWidget {
               ),
             ),
             // Phones drop the album and date columns, which have no room
-            if (!mobileLayout) ...[
+            if (!_phone) ...[
               SizedBox(
                 width: 300,
                 child: LinkText(
@@ -2229,7 +2231,7 @@ class _SongRowView extends StatelessWidget {
             // Same as the album page: a heart appears on hover, liked songs always show a red heart
             AnimatedOpacity(
               duration: fast,
-              opacity: mobileLayout || h || liked ? 1 : 0,
+              opacity: _phone || h || liked ? 1 : 0,
               child: HeartSmall(
                 liked: liked,
                 onTap: () => app.toggleLike(track),
@@ -2237,7 +2239,7 @@ class _SongRowView extends StatelessWidget {
             ),
             const SizedBox(width: 8),
             SizedBox(
-              width: mobileLayout ? 32 : 36,
+              width: _phone ? 32 : 36,
               child: tx(
                 s.dur,
                 13,
@@ -2621,10 +2623,10 @@ class _PlaylistsBodyState extends State<_PlaylistsBody> {
     return LayoutBuilder(
       builder: (context, box) {
         // Phones show two cards per row with tighter margins
-        final cols = mobileLayout ? 2 : 4;
-        final pad = mobileLayout ? 16.0 : 40.0;
-        final gap = mobileLayout ? 12.0 : 16.0;
-        final cardH = mobileLayout ? 250.0 : 314.0;
+        final cols = _phone ? 2 : 4;
+        final pad = _phone ? 16.0 : 40.0;
+        final gap = _phone ? 12.0 : 16.0;
+        final cardH = _phone ? 250.0 : 314.0;
         final cw = ((box.maxWidth - pad * 2 - (cols - 1) * gap) / cols)
             .floorToDouble();
         final controller = _controllerFor(app, _playlistTab);
@@ -2643,7 +2645,7 @@ class _PlaylistsBodyState extends State<_PlaylistsBody> {
                 pad,
                 8,
                 pad,
-                mobileLayout ? 24 : 120,
+                _phone ? 24 : 120,
               ),
               gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                 crossAxisCount: cols,
@@ -2715,7 +2717,7 @@ class _PlaylistCardView extends StatelessWidget {
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 240),
               width: width,
-              height: mobileLayout ? 250 : 314,
+              height: _phone ? 250 : 314,
               padding: const EdgeInsets.all(8),
               decoration: squircle(
                 24,
@@ -2735,7 +2737,7 @@ class _PlaylistCardView extends StatelessWidget {
                   ClipRSuperellipse(
                     borderRadius: BorderRadius.circular(18),
                     child: SizedBox(
-                      height: mobileLayout ? 148 : 206,
+                      height: _phone ? 148 : 206,
                       width: double.infinity,
                       child: AnimatedScale(
                         scale: h ? 1.04 : 1,
@@ -2757,11 +2759,11 @@ class _PlaylistCardView extends StatelessWidget {
                               children: [
                                 tx(
                                   p.title,
-                                  mobileLayout ? 16 : 20,
+                                  _phone ? 16 : 20,
                                   w: w800,
                                   f: F.semi,
                                   c: fg,
-                                  lines: mobileLayout ? 2 : 1,
+                                  lines: _phone ? 2 : 1,
                                 ),
                                 const SizedBox(height: 6),
                                 tx(
@@ -2781,7 +2783,7 @@ class _PlaylistCardView extends StatelessWidget {
                                 // Same pane of glass as the playlist header's
                                 // buttons: a faint tint plus a top sheen, frosted
                                 // over the card
-                                final size = mobileLayout ? 36.0 : 44.0;
+                                final size = _phone ? 36.0 : 44.0;
                                 final light = pal.darkText;
                                 final base = light ? ba(0.06) : wa(0.12);
                                 final fill = pp
@@ -2878,9 +2880,9 @@ class _ArtistsBodyState extends State<_ArtistsBody> {
         controller: _scroll,
         // Right padding clears the floating player bar on desktop; phones have none
         padding: EdgeInsets.fromLTRB(
-          mobileLayout ? 16 : 32,
+          _phone ? 16 : 32,
           16,
-          mobileLayout ? 16 : 122,
+          _phone ? 16 : 122,
           200,
         ),
         itemCount: artists.length,

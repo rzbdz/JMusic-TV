@@ -11,6 +11,7 @@ import 'package:flutter/widgets.dart';
 import 'data.dart';
 import 'l10n/l10n.dart';
 import 'menus.dart';
+import 'motion.dart';
 import 'pages/album.dart';
 import 'pages/coverflow.dart';
 import 'pages/import_playlist.dart';
@@ -26,6 +27,7 @@ import 'pages/source_switcher.dart';
 import 'state.dart';
 import 'theme.dart';
 import 'tv.dart';
+import 'tv/tv_shell_focus.dart';
 import 'ui.dart';
 import 'updater.dart';
 
@@ -228,24 +230,28 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
 
   /// The page area on a TV: focus is moved here when the page changes and
   /// nothing else holds it (the remote has no pointer to click with).
-  final FocusScopeNode _contentScope = FocusScopeNode(
-    debugLabel: 'tv-content',
-    // Let the D-pad reach the rail beside the page area.
-    traversalEdgeBehavior: TraversalEdgeBehavior.parentScope,
-    directionalTraversalEdgeBehavior: TraversalEdgeBehavior.parentScope,
-  );
+  final FocusScopeNode _contentScope = FocusScopeNode(debugLabel: 'tv-content');
 
-  /// Wraps the rail and the page area, so the D-pad can move from the page
-  /// edge onto the rail and back.
+  /// The rail on the left of a TV.
+  final FocusScopeNode _railScope = FocusScopeNode(debugLabel: 'tv-rail');
+
+  /// The mini player bar at the bottom of a TV.
+  final FocusScopeNode _bottomScope = FocusScopeNode(debugLabel: 'tv-mini');
+
+  /// Wraps the rail, the page area and the mini player. The D-pad moves within
+  /// a region with Flutter's directional traversal; at the edges
+  /// [TvShellFocusAction] hands the focus to the neighbouring region.
   final FocusScopeNode _shellScope = FocusScopeNode(
     debugLabel: 'tv-shell',
-    canRequestFocus: false,
     traversalEdgeBehavior: TraversalEdgeBehavior.closedLoop,
   );
   AppState? _app;
   String? _lastPath;
   bool? _lastNpOpen;
   bool _wasTv = false;
+  bool _wasPlaying = false;
+  List<Track>? _lastQueue;
+  bool _launchChecked = false;
   Timer? _focusTimer;
   int _focusToken = 0;
 
@@ -265,8 +271,60 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
       _lastPath = app.path;
       _lastNpOpen = app.npOpen;
       _wasTv = tvLayout;
-      if (tvLayout) _ensureContentFocus();
+      _wasPlaying = app.playing;
+      _lastQueue = app.queue;
+      _launchChecked = false;
+      if (tvLayout) {
+        _ensureContentFocus();
+        _checkLaunch();
+      }
     }
+  }
+
+  /// On a TV the full-screen Now Playing page is the root layer: when the
+  /// last session's queue was restored, open it right away instead of the
+  /// browse page.
+  void _checkLaunch() {
+    if (_launchChecked) return;
+    _launchChecked = true;
+    final app = _app;
+    if (app == null || !tvLayout || app.npOpen || !app.hasQueue) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !tvLayout) return;
+      final a = _app;
+      if (a != null && !a.npOpen && a.hasQueue) a.openNowPlaying();
+    });
+  }
+
+  bool get _focusInContent {
+    final f = FocusManager.instance.primaryFocus;
+    return f != null && f is! FocusScopeNode && f.ancestors.contains(_contentScope);
+  }
+
+  /// Starting playback from the browse layer opens Now Playing (Apple TV
+  /// style). A new queue from the mini player (shuffle/repeat) leaves the page
+  /// where it is. The real state change is applied after the frame so it
+  /// doesn't re-enter the current notification.
+  void _maybeEnterNowPlaying(
+    AppState app, {
+    required bool wasPlaying,
+    required List<Track>? prevQueue,
+  }) {
+    if (app.npOpen || !app.playing) return;
+    // Only when playback was started from the browse page itself (a track,
+    // album or playlist chosen there). Play/pause and queue buttons on the
+    // mini player, or a new queue from there, keep the page as it is.
+    if (!_focusInContent) return;
+    final started = !wasPlaying;
+    final queueReplaced = prevQueue != null && !identical(app.queue, prevQueue);
+    if (!started && !queueReplaced) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !tvLayout) return;
+      final a = _app;
+      // A stream that fails right away may already have dropped `playing`;
+      // the page still opens for the queue that was started.
+      if (a != null && !a.npOpen && a.hasQueue) a.openNowPlaying();
+    });
   }
 
   /// Follows navigation and Now Playing so the focus never gets stranded when
@@ -276,15 +334,21 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
     if (app == null || !mounted) return;
     final wasTv = _wasTv;
     _wasTv = tvLayout;
+    final prevPlaying = _wasPlaying;
+    final prevQueue = _lastQueue;
+    _wasPlaying = app.playing;
+    _lastQueue = app.queue;
     if (!tvLayout) return;
+    if (!wasTv) {
+      _ensureContentFocus();
+      _checkLaunch();
+      return;
+    }
+    _maybeEnterNowPlaying(app, wasPlaying: prevPlaying, prevQueue: prevQueue);
     final pathChanged = app.path != _lastPath;
     final npChanged = app.npOpen != _lastNpOpen;
     _lastPath = app.path;
     _lastNpOpen = app.npOpen;
-    if (!wasTv) {
-      _ensureContentFocus();
-      return;
-    }
     if (npChanged && app.npOpen) {
       // Now Playing takes the focus itself.
       _cancelFocusRetry();
@@ -299,17 +363,34 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
     _focusTimer = null;
   }
 
-  /// Focuses the first focusable item of the page when nothing real holds the
-  /// focus (startup, page change, Now Playing closed). The new page may still
-  /// be loading, so it keeps trying briefly. Focus on the rail, a dialog or a
-  /// control is never taken away.
+  /// Focuses the page when no real control of the shell holds the focus
+  /// (startup, page change, Now Playing closed). The remembered item of the
+  /// page is restored first, then the first focusable one; the new page may
+  /// still be loading, so it keeps trying briefly. Focus on the rail, the mini
+  /// player, a dialog or a control is never taken away. A focus left on a
+  /// removed widget (e.g. the closing Now Playing page) does not count.
   void _ensureContentFocus({int attempts = 15}) {
     if (!tvLayout || !mounted) return;
     final token = ++_focusToken;
     var left = attempts;
     void attempt() {
       if (!mounted || token != _focusToken || !tvLayout) return;
-      if (!focusIsIdle) return;
+      final f = FocusManager.instance.primaryFocus;
+      final held =
+          f != null &&
+          f is! FocusScopeNode &&
+          (f.ancestors.contains(_contentScope) ||
+              f.ancestors.contains(_railScope) ||
+              f.ancestors.contains(_bottomScope));
+      if (held) return;
+      final remembered = _contentScope.focusedChild;
+      if (remembered != null &&
+          remembered.context != null &&
+          remembered.canRequestFocus &&
+          remembered.ancestors.contains(_contentScope)) {
+        remembered.requestFocus();
+        return;
+      }
       if (focusFirstInScope(_contentScope)) return;
       if (left-- <= 0) return;
       _focusTimer = Timer(const Duration(milliseconds: 100), attempt);
@@ -324,6 +405,8 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
     _cancelFocusRetry();
     _app?.removeListener(_onAppChanged);
     _contentScope.dispose();
+    _railScope.dispose();
+    _bottomScope.dispose();
     _shellScope.dispose();
     _npController.dispose();
     super.dispose();
@@ -388,13 +471,16 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
       children: [
         if (full) ...[
           const Positioned.fill(child: RepaintBoundary(child: PageHost())),
-          const Positioned(
+          Positioned(
             left: 0,
             right: 0,
             bottom: 0,
             child: TipScope(
               child: RepaintBoundary(
-                child: MiniPlayer(onDark: true, collapse: true),
+                child: _tvRegion(
+                  _bottomScope,
+                  const MiniPlayer(onDark: true, collapse: true),
+                ),
               ),
             ),
           ),
@@ -417,12 +503,12 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
               ),
             ),
           ),
-          const Positioned(
+          Positioned(
             left: 0,
             top: 0,
             bottom: 0,
             width: 72,
-            child: RepaintBoundary(child: Rail()),
+            child: RepaintBoundary(child: _tvRegion(_railScope, const Rail())),
           ),
           // The empty area of the top title bar supports dragging and double-click to zoom (avoiding the back button on the left and buttons on the right)
           const Positioned(
@@ -432,11 +518,15 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
             height: 72,
             child: DragWindow(),
           ),
-          const Positioned(
+          Positioned(
             left: 72,
             right: 0,
             bottom: 0,
-            child: TipScope(child: RepaintBoundary(child: MiniPlayer())),
+            child: TipScope(
+              child: RepaintBoundary(
+                child: _tvRegion(_bottomScope, const MiniPlayer()),
+              ),
+            ),
           ),
         ],
       ],
@@ -451,9 +541,11 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
               builder: (context, child) {
                 // Keep the underlay live until the opaque page finishes opening;
                 // npOpen turning false restores it before the closing frames.
+                // With reduced motion the page appears at once.
                 final culled =
                     app.npOpen &&
-                    _npController.status == AnimationStatus.completed;
+                    (reduceMotion ||
+                        _npController.status == AnimationStatus.completed);
                 return Visibility(
                   key: const Key('now-playing-underlay'),
                   visible: !culled,
@@ -461,7 +553,12 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
                   child: child!,
                 );
               },
-              child: underlay,
+              // The browse layer must not catch the D-pad while Now Playing
+              // covers it.
+              child: ExcludeFocus(
+                excluding: tvLayout && app.npOpen,
+                child: underlay,
+              ),
             ),
           ),
           Positioned.fill(child: NowPlayingHost(controller: _npController)),
@@ -483,8 +580,26 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
         ],
       ),
     );
-    return FocusScope(node: _shellScope, child: shell);
+    return Actions(
+      actions: tvLayout
+          ? <Type, Action<Intent>>{
+              DirectionalFocusIntent: TvShellFocusAction(
+                TvShellRegions(
+                  rail: _railScope,
+                  content: _contentScope,
+                  bottom: _bottomScope,
+                ),
+              ),
+            }
+          : const <Type, Action<Intent>>{},
+      child: FocusScope(node: _shellScope, child: shell),
+    );
   }
+
+  /// Gives a part of the browse layer its own focus scope on a TV, so the
+  /// shell can route the D-pad between the rail, the page and the mini player.
+  Widget _tvRegion(FocusScopeNode scope, Widget child) =>
+      tvLayout ? FocusScope(node: scope, child: child) : child;
 
   /// Phone shell: the page runs to the bottom edge underneath the floating
   /// glass chrome (mini player and navigation capsules), which blur it; Now
@@ -771,6 +886,18 @@ class _PageTransitionSwitcherState extends State<PageTransitionSwitcher>
     _controller.reverseDuration = widget.duration;
     assert(widget.child.key != null);
 
+    // Reduced motion (TV): swap pages with no transition at all. Driving the
+    // controller with a zero duration would complete inside this build.
+    if (widget.duration == Duration.zero) {
+      _controller.stop();
+      _outgoing = null;
+      _incoming = null;
+      _target = 1;
+      if (_controller.value != 0) _setProgress(0);
+      _current = _TransitionPage(widget.child);
+      return;
+    }
+
     final outgoing = _outgoing, incoming = _incoming;
     if (outgoing != null && incoming != null) {
       if (outgoing.isSamePage(widget.child) ||
@@ -971,6 +1098,8 @@ class PageHost extends StatelessWidget {
       behavior: const NoBars(),
       child: PageTransitionSwitcher(
         back: back,
+        // Instant page changes on a TV (reduced motion); the full slide on desktop/phones.
+        duration: motion(const Duration(milliseconds: 320)),
         // Not clipped: pages can show through to the left under the sidebar; Shell's _BleedLeft clips them all
         child: KeyedSubtree(
           key: ValueKey(key),
@@ -1279,16 +1408,20 @@ class _MiniPlayerState extends State<MiniPlayer> {
                       onDark: onDark,
                       onTap: app.toggleRepeat,
                     ),
-                    const SizedBox(width: 6),
-                    VolumeSeg(
-                      width: 52,
-                      base: 64,
-                      radius: 22,
-                      bg: pal.floating,
-                      fill: pal.dark ? wa(0.18) : ba(0.1),
-                      shadow: true,
-                      forceDark: onDark,
-                    ),
+                    // A TV has its own volume control and the app volume defaults
+                    // to 100%, so the vertical slider has no place on the bar.
+                    if (!tvLayout) ...[
+                      const SizedBox(width: 6),
+                      VolumeSeg(
+                        width: 52,
+                        base: 64,
+                        radius: 22,
+                        bg: pal.floating,
+                        fill: pal.dark ? wa(0.18) : ba(0.1),
+                        shadow: true,
+                        forceDark: onDark,
+                      ),
+                    ],
                     const SizedBox(width: 6),
                     _IconSeg(
                       icon: 'queue',
@@ -1328,6 +1461,7 @@ class _IconSeg extends StatelessWidget {
       key: const ValueKey('mini-seg'),
       tip: tip,
       onTap: onTap,
+      focusRadius: 22,
       builder: (_, h, p) => _Seg(
         width: 52,
         hover: h,
@@ -1377,6 +1511,7 @@ class _NowSeg extends StatelessWidget {
       tip: context.l10n.miniOpenNowPlaying,
       onTap: () => app.openNowPlaying(NpTab.lyrics),
       onMenu: (pos) => showMenu(context, pos, trackMenu(context, t)),
+      focusRadius: 22,
       builder: (_, h, p) => _Seg(
         width: 264,
         hover: h,
@@ -1443,6 +1578,9 @@ class _NowSeg extends StatelessWidget {
                 onTap: () => app.toggleLike(),
                 size: 20,
                 offColor: pal.muted,
+                // The whole bar is one focus stop on a TV: liking lives on
+                // the Now Playing page.
+                focusable: !tvLayout,
               ),
               const SizedBox(width: 8),
             ],
@@ -1541,17 +1679,24 @@ class HeartButton extends StatelessWidget {
     this.size = 20,
     this.offColor,
     this.box = 32,
+    this.focusable = true,
   });
   final bool liked;
   final VoidCallback onTap;
   final double size, box;
   final Color? offColor;
 
+  /// False keeps the button out of D-pad traversal (a nested part of a larger
+  /// focusable control on a TV).
+  final bool focusable;
+
   @override
   Widget build(BuildContext context) {
     return Tap(
       tip: liked ? context.l10n.actionUnlike : context.l10n.actionLike,
       onTap: onTap,
+      canRequestFocus: focusable,
+      focusRadius: 10,
       builder: (_, h, p) => SizedBox(
         width: box,
         height: box,
@@ -1833,7 +1978,8 @@ class _ControlsSeg extends StatelessWidget {
       ),
     );
     return _Seg(
-      width: 156,
+      // 3 x 52 buttons; in the light palette the 1px border insets the child.
+      width: 156 + (pal.dark ? 0 : 2),
       onDark: onDark,
       child: Row(
         children: [
@@ -2650,11 +2796,13 @@ class _NowPlayingHostState extends State<NowPlayingHost> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     final open = context.app.npOpen;
-    if (open && _c.status != AnimationStatus.forward && _c.value < 1) {
-      _c.forward();
-    }
-    if (!open && _c.status != AnimationStatus.reverse && _c.value > 0) {
-      _c.reverse();
+    if (!reduceMotion) {
+      if (open && _c.status != AnimationStatus.forward && _c.value < 1) {
+        _c.forward();
+      }
+      if (!open && _c.status != AnimationStatus.reverse && _c.value > 0) {
+        _c.reverse();
+      }
     }
     if (open != _wasOpen) {
       _wasOpen = open;
@@ -2672,9 +2820,28 @@ class _NowPlayingHostState extends State<NowPlayingHost> {
     super.dispose();
   }
 
+  Widget _page() => Shortcuts(
+    shortcuts: const {
+      SingleActivator(LogicalKeyboardKey.escape): DismissIntent(),
+    },
+    child: Actions(
+      actions: {
+        DismissIntent: CallbackAction<DismissIntent>(
+          onInvoke: (_) => context.appRead.closeNowPlaying(),
+        ),
+      },
+      child: FocusScope(node: _scope, child: const NowPlayingPage()),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
-    context.app; // subscribe
+    final open = context.app.npOpen; // subscribe
+    // Reduced motion: the page is simply there or not, with no slide and no
+    // spring. The opaque page covers the browse layer completely.
+    if (reduceMotion) {
+      return open ? _page() : const SizedBox.shrink();
+    }
     return AnimatedBuilder(
       animation: _c,
       builder: (context, child) {
@@ -2687,19 +2854,7 @@ class _NowPlayingHostState extends State<NowPlayingHost> {
           child: child,
         );
       },
-      child: Shortcuts(
-        shortcuts: const {
-          SingleActivator(LogicalKeyboardKey.escape): DismissIntent(),
-        },
-        child: Actions(
-          actions: {
-            DismissIntent: CallbackAction<DismissIntent>(
-              onInvoke: (_) => context.appRead.closeNowPlaying(),
-            ),
-          },
-          child: FocusScope(node: _scope, child: const NowPlayingPage()),
-        ),
-      ),
+      child: _page(),
     );
   }
 }

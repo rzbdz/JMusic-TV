@@ -7,11 +7,15 @@ import '../music/models.dart' as m;
 import '../music/source.dart';
 import '../state.dart';
 import '../theme.dart';
+import '../tv.dart';
 import '../ui.dart';
 import 'common.dart';
+
 import 'library.dart' show HeartSmall;
 import 'links.dart';
 import 'remote.dart' show errorText;
+
+bool get _phone => mobileLayout && !tvLayout;
 
 /// Active search tab kept across pages; null means "All".
 m.SearchKind? _selectedKind;
@@ -263,9 +267,9 @@ class _SearchResultsState extends State<SearchResults> {
       children: [
         const SizedBox(height: 22),
         Padding(
-          padding: EdgeInsets.symmetric(horizontal: mobileLayout ? 16 : 40),
+          padding: EdgeInsets.symmetric(horizontal: _phone ? 16 : 40),
           // Phones can't fit every tab and count: scroll the row sideways
-          child: mobileLayout
+          child: _phone
               ? SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: LineTabs(
@@ -362,10 +366,10 @@ class _SearchResultsState extends State<SearchResults> {
         return _lazyList(
           restorationKey: restorationKey,
           padding: EdgeInsets.fromLTRB(
-            mobileLayout ? 16 : 32,
+            _phone ? 16 : 32,
             24,
-            mobileLayout ? 16 : 32,
-            mobileLayout ? 24 : 200,
+            _phone ? 16 : 32,
+            _phone ? 24 : 200,
           ),
           itemCount: songs.length + 1,
           itemBuilder: (_, i) {
@@ -387,7 +391,7 @@ class _SearchResultsState extends State<SearchResults> {
         return LayoutBuilder(
           builder: (_, c) {
             // Phones use the tighter page margins, so two cards fit per row
-            final pad = mobileLayout ? 16.0 : 40.0;
+            final pad = _phone ? 16.0 : 40.0;
             final contentWidth = c.maxWidth > pad * 2
                 ? c.maxWidth - pad * 2
                 : 0.0;
@@ -433,10 +437,10 @@ class _SearchResultsState extends State<SearchResults> {
         return _lazyList(
           restorationKey: restorationKey,
           padding: EdgeInsets.fromLTRB(
-            mobileLayout ? 16 : 32,
+            _phone ? 16 : 32,
             24,
-            mobileLayout ? 16 : 32,
-            mobileLayout ? 24 : 200,
+            _phone ? 16 : 32,
+            _phone ? 24 : 200,
           ),
           itemCount: lists.length + 1,
           itemBuilder: (_, i) {
@@ -465,7 +469,7 @@ class _SearchResultsState extends State<SearchResults> {
     restorationKey: restorationKey,
     padding:
         padding ??
-        (mobileLayout
+        (_phone
             ? EdgeInsets.fromLTRB(16, 12, 16, 24 + phoneChromeHeight(context))
             : const EdgeInsets.fromLTRB(40, 24, 40, 200)),
     itemCount: itemCount,
@@ -475,7 +479,7 @@ class _SearchResultsState extends State<SearchResults> {
   Widget _narrowCategoryItem(Widget child, {double width = 600}) => Align(
     alignment: Alignment.topLeft,
     // Phones fill the width; the fixed column is a desktop measure
-    child: mobileLayout ? child : SizedBox(width: width, child: child),
+    child: _phone ? child : SizedBox(width: width, child: child),
   );
 
   // Align non-row headings and sections with the inner 8px padding of hoverable rows.
@@ -575,7 +579,7 @@ class _SearchResultsState extends State<SearchResults> {
     );
     final hasSide = artists.isNotEmpty || lists.isNotEmpty;
     // Phones stack the artists and playlists under the songs
-    if (mobileLayout) {
+    if (_phone) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -992,7 +996,7 @@ class _SongRow extends StatelessWidget {
               ),
               const SizedBox(width: 12),
               // Phones show only the song and its artist
-              if (!mobileLayout) ...[
+              if (!_phone) ...[
                 Expanded(
                   flex: 3,
                   child: LinkText(

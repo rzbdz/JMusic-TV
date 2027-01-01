@@ -90,28 +90,45 @@ void main() {
       expect(McpConfig.fromJson({'lan': 'true'}).lan, isFalse);
     });
 
-    test('lan 强制要求鉴权：开启时自动生成 token，已有 token 保留', () {
-      final c = const McpConfig().copyWith(lan: true);
+    test('lan 不强制鉴权：开启时保持 requireAuth/token 原样', () {
+      final c = const McpConfig(port: 20001).copyWith(lan: true);
       expect(c.lan, isTrue);
-      expect(c.requireAuth, isTrue);
-      expect(c.token, matches(RegExp(r'^[0-9a-f]{32}$')));
+      expect(c.requireAuth, isFalse);
+      expect(c.token, isEmpty);
 
+      // An explicit auth choice is preserved, off or on
       final keep = McpConfig.fromJson({
         'lan': true,
         'requireAuth': false,
         'token': 'abc',
       });
-      expect(keep.requireAuth, isTrue);
+      expect(keep.requireAuth, isFalse);
       expect(keep.token, 'abc');
 
       final fromJson = McpConfig.fromJson({'lan': true});
-      expect(fromJson.requireAuth, isTrue);
-      expect(fromJson.token, matches(RegExp(r'^[0-9a-f]{32}$')));
+      expect(fromJson.lan, isTrue);
+      expect(fromJson.requireAuth, isFalse);
+      expect(fromJson.token, isEmpty);
 
-      // Copying a LAN config can't turn auth off while lan stays on
-      final locked = fromJson.copyWith(requireAuth: false);
-      expect(locked.requireAuth, isTrue);
-      expect(locked.token, fromJson.token);
+      // Auth can be turned on or off while lan stays on
+      final off = const McpConfig(
+        lan: true,
+        requireAuth: true,
+        token: 't0k',
+      ).copyWith(requireAuth: false);
+      expect(off.lan, isTrue);
+      expect(off.requireAuth, isFalse);
+
+      // LAN snippet without auth carries no Authorization header
+      final http =
+          jsonDecode(c.httpClientConfigJson(host: '192.168.1.20')) as Map;
+      final srv = (http['mcpServers'] as Map)['yesplaymusic'] as Map;
+      expect(srv['url'], 'http://192.168.1.20:20001/mcp');
+      expect(srv.containsKey('headers'), isFalse);
+      final stdio = jsonDecode(c.stdioBridgeConfigJson()) as Map;
+      final args =
+          ((stdio['mcpServers'] as Map)['yesplaymusic'] as Map)['args'] as List;
+      expect(args, isNot(contains('--token')));
     });
 
     test('toJson / fromJson 往返保留 lan 与 token', () {

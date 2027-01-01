@@ -1179,21 +1179,17 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get mcpLanHintOn =>
-      'Escuta em todas as interfaces com token Bearer obrigatório; pedidos de navegador com cabeçalho Origin são recusados';
+      'Escuta em todas as interfaces para que clientes de IA na mesma LAN se conectem diretamente (sem token); pedidos de navegador com cabeçalho Origin são recusados';
 
   @override
   String get mcpLanHintOff =>
-      'Escuta apenas em 127.0.0.1; ative para que clientes de IA na mesma LAN se conectem diretamente (força a autenticação por token Bearer)';
+      'Escuta apenas em 127.0.0.1; ative para que clientes de IA na mesma LAN se conectem diretamente (sem token)';
 
   @override
   String get mcpLanUrl => 'Endereço LAN';
 
   @override
   String get mcpLanNoAddress => 'Nenhum endereço IPv4 de LAN encontrado';
-
-  @override
-  String get mcpLanTokenForced =>
-      'Sempre ativado enquanto o acesso por LAN estiver ativado';
 
   @override
   String get mcpHttpConfigTitle => 'Configuração do cliente (Streamable HTTP)';

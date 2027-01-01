@@ -32,6 +32,8 @@ import 'shortcuts.dart';
 import 'state.dart';
 import 'storage_permission.dart';
 import 'track_notification.dart';
+import 'tv_input.dart';
+import 'tv/tv_now_playing.dart' show hideTvControls;
 import 'updater.dart';
 import 'version.dart';
 import 'theme.dart';
@@ -131,6 +133,7 @@ class _YesPlayMusicState extends State<YesPlayMusic>
   late final _globalKeys = GlobalShortcutService(state);
   late final _media = MediaSession(state);
   late final _notifications = TrackNotificationService(state);
+  late final TvInput _tvInput;
   late final AppLifecycleListener _lifecycle;
 
   @override
@@ -142,6 +145,12 @@ class _YesPlayMusicState extends State<YesPlayMusic>
     _globalKeys.attach();
     _media.attach();
     _notifications.attach();
+    // TV remote: D-pad navigation plus long-press prev / next / play-pause.
+    _tvInput = installTvInput(
+      onPrev: () => state.prev(restart: false),
+      onNext: () => state.next(),
+      onTogglePlay: state.togglePlay,
+    );
     // The back gesture arrives from MainActivity and is answered by handleBack()
     _back.setMethodCallHandler((call) async {
       if (call.method != 'back') return null;
@@ -198,6 +207,7 @@ class _YesPlayMusicState extends State<YesPlayMusic>
     _globalKeys.detach();
     _media.detach();
     _notifications.detach();
+    _tvInput.dispose();
     _lifecycle.dispose();
     state.dispose();
     super.dispose();
@@ -212,6 +222,8 @@ class _YesPlayMusicState extends State<YesPlayMusic>
     if (closeMenu()) return true;
     if (closeDialogCard()) return true;
     if (closeQueueSheet()) return true;
+    // TV Now Playing: Back hides the controls overlay (or drops a lyric pick) before closing the page.
+    if (hideTvControls()) return true;
     if (state.npOpen) {
       state.closeNowPlaying();
       return true;

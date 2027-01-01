@@ -3186,16 +3186,10 @@ class _McpTabState extends State<_McpTab> {
                       l.mcpRequireToken,
                       Toggle(
                         value: cfg.requireAuth,
-                        // LAN access always needs a token; lock the switch while it is on.
-                        onChanged: cfg.lan
-                            ? null
-                            : (v) => app.updateMcpConfig(
-                                cfg.copyWith(requireAuth: v),
-                              ),
+                        onChanged: (v) =>
+                            app.updateMcpConfig(cfg.copyWith(requireAuth: v)),
                       ),
-                      hint: cfg.lan
-                          ? l.mcpLanTokenForced
-                          : l.mcpRequireTokenHint,
+                      hint: l.mcpRequireTokenHint,
                     ),
                     if (cfg.requireAuth && cfg.token.isNotEmpty) ...[
                       _rule(),

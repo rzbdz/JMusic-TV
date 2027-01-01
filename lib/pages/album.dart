@@ -12,6 +12,7 @@ import '../music/source.dart';
 import '../shell.dart' show MiniPlayer;
 import '../state.dart';
 import '../theme.dart';
+import '../tv.dart';
 import '../ui.dart';
 import 'common.dart';
 import 'library.dart' show HeartSmall;
@@ -285,7 +286,7 @@ class _AlbumPageState extends State<AlbumPage> {
     ];
     final minutes = (rows.fold(0, (a, r) => a + r.$1.seconds) / 60).round();
     // Phones are too narrow for cover and track list side by side: stack them.
-    if (mobileLayout) {
+    if (mobileLayout && !tvLayout) {
       // The wash runs up under the status bar, so the top edge isn't a strip of page background
       final topInset = MediaQuery.paddingOf(context).top;
       // Once the header geometry is known the page draws the cover, title and
@@ -511,7 +512,7 @@ class _AlbumPageState extends State<AlbumPage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 SizedBox(
-                  width: 400,
+                  width: tvLayout ? 300 : 400,
                   child: Padding(
                     padding: EdgeInsets.only(
                       bottom: app.hasQueue ? MiniPlayer.bottomInset : 0,
@@ -521,8 +522,16 @@ class _AlbumPageState extends State<AlbumPage> {
                       children: [
                         const SizedBox(height: 20),
                         BackBtn(onTap: app.back),
-                        const SizedBox(height: 36),
-                        Flexible(child: _AlbumCover(id: al.cover)),
+                        if (tvLayout) ...[
+                          const SizedBox(height: 24),
+                          SizedBox(
+                            width: 240,
+                            child: _AlbumCover(id: al.cover),
+                          ),
+                        ] else ...[
+                          const SizedBox(height: 36),
+                          Flexible(child: _AlbumCover(id: al.cover)),
+                        ],
                         const SizedBox(height: 16),
                         tx(
                           al.year > 0 ? '$kind · ${al.year}' : kind,
@@ -535,10 +544,10 @@ class _AlbumPageState extends State<AlbumPage> {
                         Transform.translate(
                           offset: const Offset(-3, 0),
                           child: SizedBox(
-                            width: 440,
+                            width: tvLayout ? 320 : 440,
                             child: tx(
                               al.title,
-                              al.title.length > 9 ? 44 : 72,
+                              tvLayout ? 32 : (al.title.length > 9 ? 44 : 72),
                               w: w900,
                               f: F.wide,
                               lines: 2,
@@ -579,7 +588,8 @@ class _AlbumPageState extends State<AlbumPage> {
                           ),
                         ),
                         const SizedBox(height: 24),
-                        Row(
+                        TvFocusFirst(
+                          child: Row(
                           children: [
                             PlayPill(
                               onTap: () =>
@@ -607,6 +617,7 @@ class _AlbumPageState extends State<AlbumPage> {
                                   menuBelow(ctx, albumMenu(ctx, al)),
                             ),
                           ],
+                          ),
                         ),
                       ],
                     ),
@@ -807,12 +818,12 @@ class _AlbumTrackRow extends StatelessWidget {
         current ? app.togglePlay() : app.playAlbum(album.id, start: i);
     return Tap(
       // Phones have no double tap: one tap plays
-      onTap: mobileLayout ? play : null,
-      onDoubleTap: mobileLayout ? null : play,
+      onTap: (mobileLayout || tvLayout) ? play : null,
+      onDoubleTap: (mobileLayout || tvLayout) ? null : play,
       onMenu: (p) => showMenu(context, p, trackMenu(context, track)),
       builder: (_, h, _) => AnimatedContainer(
         duration: fast,
-        height: 46,
+        height: tvLayout ? 60 : 46,
         padding: const EdgeInsets.symmetric(horizontal: 10),
         decoration: squircle(
           12,
@@ -841,7 +852,7 @@ class _AlbumTrackRow extends StatelessWidget {
                   Flexible(
                     child: tx(
                       track.title,
-                      15,
+                      tvLayout ? 18 : 15,
                       w: w700,
                       c: current ? accent : P.ink,
                     ),

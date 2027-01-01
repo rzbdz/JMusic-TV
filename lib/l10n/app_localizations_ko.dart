@@ -1149,20 +1149,17 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get mcpLanHintOn =>
-      '모든 인터페이스에서 수신 대기하며 Bearer 토큰이 필요합니다. Origin 헤더가 있는 브라우저 요청은 거부됩니다';
+      '모든 인터페이스에서 수신 대기하여 같은 LAN의 AI 클라이언트가 직접 연결할 수 있습니다(토큰 불필요). Origin 헤더가 있는 브라우저 요청은 거부됩니다';
 
   @override
   String get mcpLanHintOff =>
-      '127.0.0.1에서만 수신 대기합니다. 켜면 같은 LAN의 AI 클라이언트가 직접 연결할 수 있습니다(Bearer 토큰 필요)';
+      '127.0.0.1에서만 수신 대기합니다. 켜면 같은 LAN의 AI 클라이언트가 직접 연결할 수 있습니다(토큰 불필요)';
 
   @override
   String get mcpLanUrl => 'LAN 주소';
 
   @override
   String get mcpLanNoAddress => 'LAN IPv4 주소를 찾을 수 없습니다';
-
-  @override
-  String get mcpLanTokenForced => 'LAN 액세스 중에는 항상 켜짐';
 
   @override
   String get mcpHttpConfigTitle => '클라이언트 설정 (Streamable HTTP)';

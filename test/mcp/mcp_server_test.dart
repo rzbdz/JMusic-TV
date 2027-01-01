@@ -773,48 +773,39 @@ void main() {
     expect((list['result'] as Map)['tools'], isNotEmpty);
   }, timeout: const Timeout(Duration(minutes: 2)));
 
-  test('LAN: 绑定所有网卡、强制 Token、拒绝任何 Origin，关闭后恢复本机策略', () async {
+  test('LAN: 绑定所有网卡、默认无需 Token、拒绝任何 Origin，开启鉴权后才校验', () async {
     await server.applyConfig(McpConfig(enabled: true, port: port, lan: true));
     final cfg = server.config;
     expect(cfg.lan, isTrue);
-    expect(cfg.requireAuth, isTrue);
-    expect(cfg.token, matches(RegExp(r'^[0-9a-f]{32}$')));
+    // LAN access is for trusted private networks: no token is forced or generated
+    expect(cfg.requireAuth, isFalse);
+    expect(cfg.token, isEmpty);
     expect(server.running, isTrue);
 
-    // LAN mode requires the generated token
-    final noToken = await _rpc(client, port, {
-      'jsonrpc': '2.0',
-      'id': 1,
-      'method': 'ping',
-    });
-    expect(noToken.status, HttpStatus.unauthorized);
-
-    // Without Origin and with the token, requests pass
+    // Requests without a token pass
     final ok = await _rpc(client, port, {
       'jsonrpc': '2.0',
       'id': 2,
       'method': 'ping',
-    }, token: cfg.token);
+    });
     expect(ok.status, HttpStatus.ok);
     expect(ok.body!['result'], const <String, Object?>{});
 
-    // Any browser Origin is refused in LAN mode, even a localhost one with a valid token
+    // Any browser Origin is still refused in LAN mode
     for (final o in [
       'http://localhost:3000',
       'https://evil.example.com',
       'null',
     ]) {
-      final r = await _rpc(
-        client,
-        port,
-        {'jsonrpc': '2.0', 'id': 3, 'method': 'ping'},
-        token: cfg.token,
-        origin: o,
-      );
+      final r = await _rpc(client, port, {
+        'jsonrpc': '2.0',
+        'id': 3,
+        'method': 'ping',
+      }, origin: o);
       expect(r.status, HttpStatus.forbidden, reason: o);
     }
 
-    // /health stays reachable without a token
+    // /health stays reachable
     final hreq = await client.getUrl(
       Uri.parse('http://127.0.0.1:$port/health'),
     );
@@ -822,7 +813,7 @@ void main() {
     expect(hres.statusCode, HttpStatus.ok);
     await hres.drain<void>();
 
-    // Reachable on this machine's LAN IPv4 address, not just loopback
+    // Reachable on this machine's LAN IPv4 address without a token
     final ips = await lanIpv4Addresses();
     if (ips.isNotEmpty) {
       final url = 'http://${ips.first}:$port/mcp';
@@ -830,16 +821,41 @@ void main() {
         'jsonrpc': '2.0',
         'id': 4,
         'method': 'ping',
-      }, token: cfg.token);
-      expect(lanOk.status, HttpStatus.ok, reason: ips.first);
-
-      final lanNoToken = await _rpcAt(client, url, {
-        'jsonrpc': '2.0',
-        'id': 5,
-        'method': 'ping',
       });
-      expect(lanNoToken.status, HttpStatus.unauthorized);
+      expect(lanOk.status, HttpStatus.ok, reason: ips.first);
     }
+
+    // Bearer auth remains optional: explicitly enabling it enforces the token
+    const tok = 't0k-lan';
+    await server.applyConfig(
+      McpConfig(
+        enabled: true,
+        port: port,
+        requireAuth: true,
+        token: tok,
+        lan: true,
+      ),
+    );
+    final noToken = await _rpc(client, port, {
+      'jsonrpc': '2.0',
+      'id': 5,
+      'method': 'ping',
+    });
+    expect(noToken.status, HttpStatus.unauthorized);
+    final withToken = await _rpc(client, port, {
+      'jsonrpc': '2.0',
+      'id': 6,
+      'method': 'ping',
+    }, token: tok);
+    expect(withToken.status, HttpStatus.ok);
+    final originWithToken = await _rpc(
+      client,
+      port,
+      {'jsonrpc': '2.0', 'id': 7, 'method': 'ping'},
+      token: tok,
+      origin: 'http://localhost:3000',
+    );
+    expect(originWithToken.status, HttpStatus.forbidden);
 
     // Turning LAN off rebinds to loopback: localhost Origin is accepted again
     // and the LAN address is no longer served.
@@ -848,7 +864,7 @@ void main() {
         enabled: true,
         port: port,
         requireAuth: true,
-        token: cfg.token,
+        token: tok,
         lan: false,
       ),
     );
@@ -858,8 +874,8 @@ void main() {
     final localOrigin = await _rpc(
       client2,
       port,
-      {'jsonrpc': '2.0', 'id': 6, 'method': 'ping'},
-      token: cfg.token,
+      {'jsonrpc': '2.0', 'id': 8, 'method': 'ping'},
+      token: tok,
       origin: 'http://localhost:3000',
     );
     expect(localOrigin.status, HttpStatus.ok);
@@ -867,9 +883,9 @@ void main() {
       await expectLater(
         _rpcAt(client2, 'http://${ips.first}:$port/mcp', {
           'jsonrpc': '2.0',
-          'id': 7,
+          'id': 9,
           'method': 'ping',
-        }, token: cfg.token),
+        }, token: tok),
         throwsA(isA<SocketException>()),
       );
     }

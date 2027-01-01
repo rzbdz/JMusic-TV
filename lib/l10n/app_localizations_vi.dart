@@ -1173,20 +1173,17 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get mcpLanHintOn =>
-      'Lắng nghe trên mọi giao diện với mã thông báo Bearer bắt buộc; yêu cầu từ trình duyệt có tiêu đề Origin bị từ chối';
+      'Lắng nghe trên mọi giao diện để các ứng dụng AI trong cùng LAN kết nối trực tiếp (không cần mã thông báo); yêu cầu từ trình duyệt có tiêu đề Origin bị từ chối';
 
   @override
   String get mcpLanHintOff =>
-      'Chỉ lắng nghe trên 127.0.0.1; bật để các ứng dụng AI trong cùng LAN kết nối trực tiếp (buộc xác thực bằng mã thông báo Bearer)';
+      'Chỉ lắng nghe trên 127.0.0.1; bật để các ứng dụng AI trong cùng LAN kết nối trực tiếp (không cần mã thông báo)';
 
   @override
   String get mcpLanUrl => 'Địa chỉ LAN';
 
   @override
   String get mcpLanNoAddress => 'Không tìm thấy địa chỉ IPv4 trong LAN';
-
-  @override
-  String get mcpLanTokenForced => 'Luôn bật khi truy cập LAN được bật';
 
   @override
   String get mcpHttpConfigTitle => 'Cấu hình máy khách (Streamable HTTP)';

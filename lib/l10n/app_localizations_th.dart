@@ -1166,20 +1166,17 @@ class AppLocalizationsTh extends AppLocalizations {
 
   @override
   String get mcpLanHintOn =>
-      'รับฟังบนทุกอินเทอร์เฟซและบังคับใช้ Bearer token คำขอจากเบราว์เซอร์ที่มีส่วนหัว Origin จะถูกปฏิเสธ';
+      'รับฟังบนทุกอินเทอร์เฟซเพื่อให้ไคลเอนต์ AI ใน LAN เดียวกันเชื่อมต่อได้โดยตรง (ไม่ต้องใช้โทเคน) คำขอจากเบราว์เซอร์ที่มีส่วนหัว Origin จะถูกปฏิเสธ';
 
   @override
   String get mcpLanHintOff =>
-      'รับฟังเฉพาะ 127.0.0.1 เท่านั้น เปิดเพื่อให้ไคลเอนต์ AI ใน LAN เดียวกันเชื่อมต่อได้โดยตรง (บังคับใช้การยืนยันตัวตนด้วย Bearer token)';
+      'รับฟังเฉพาะ 127.0.0.1 เท่านั้น เปิดเพื่อให้ไคลเอนต์ AI ใน LAN เดียวกันเชื่อมต่อได้โดยตรง (ไม่ต้องใช้โทเคน)';
 
   @override
   String get mcpLanUrl => 'ที่อยู่ LAN';
 
   @override
   String get mcpLanNoAddress => 'ไม่พบที่อยู่ IPv4 ของ LAN';
-
-  @override
-  String get mcpLanTokenForced => 'เปิดเสมอขณะเปิดการเข้าถึง LAN';
 
   @override
   String get mcpHttpConfigTitle => 'การตั้งค่าไคลเอนต์ (Streamable HTTP)';

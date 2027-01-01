@@ -21,6 +21,7 @@ import '../ui.dart';
 import 'album.dart';
 import 'artist.dart';
 import 'common.dart';
+
 import 'home_sections.dart';
 import 'home_skeleton.dart';
 import 'library.dart' show addedText;
@@ -30,6 +31,8 @@ import 'page_skeletons.dart';
 import 'search_results.dart';
 import 'search_suggestions.dart';
 import 'links.dart';
+
+bool get _phone => mobileLayout && !tvLayout;
 
 // ───── Loading ─────
 
@@ -225,7 +228,7 @@ class _Scroll extends StatelessWidget {
       children: children,
     );
     // Phones use tighter margins and end their scroll above the floating chrome
-    final padding = mobileLayout
+    final padding = _phone
         ? EdgeInsets.fromLTRB(20, 4, 20, 24 + phoneChromeHeight(context))
         : const EdgeInsets.fromLTRB(40, 20, 40, 140);
     return ScrollEdgeFade(
@@ -340,7 +343,7 @@ class _TrackRow extends StatelessWidget {
       onMenu: (p) => showMenu(context, p, trackMenu(context, t)),
       builder: (_, h, _) => AnimatedContainer(
         duration: fast,
-        height: 58,
+        height: tvLayout ? 64 : 58,
         margin: const EdgeInsets.only(bottom: 2),
         padding: const EdgeInsets.symmetric(horizontal: 10),
         decoration: squircle(
@@ -410,7 +413,7 @@ class _Card extends StatelessWidget {
   final bool round;
 
   /// Card width; phones are narrower so two cards still fit per row.
-  static double get width => mobileLayout ? 150 : 168;
+  static double get width => _phone ? 150 : (tvLayout ? 180 : 168);
 
   @override
   Widget build(BuildContext context) => Tap(
@@ -617,20 +620,20 @@ class RemoteHomePage extends StatelessWidget {
         ? '，'
         : ', ';
     final head = [
-      SizedBox(height: mobileLayout ? 4 : 20),
+      SizedBox(height: _phone ? 4 : 20),
       if (greeting) ...[
         tx(dateLine(now, locale), 15, w: w700, c: P.faint),
         const SizedBox(height: 4),
         tx(
           name.isEmpty ? g : '$g$sep$name',
-          mobileLayout ? 30 : 44,
+          _phone ? 30 : 44,
           w: w900,
           f: F.wide,
         ),
       ] else
         tx(
           title ?? s?.info.name ?? source,
-          mobileLayout ? 30 : 44,
+          _phone ? 30 : 44,
           w: w900,
           f: F.wide,
         ),
@@ -1437,14 +1440,26 @@ class _RemoteSearchPageState extends State<RemoteSearchPage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 // Search is a top-level sidebar page, so no back button; keep the original height so the search field doesn't jump
-                SizedBox(height: mobileLayout ? 12 : 64),
+                SizedBox(height: _phone ? 12 : 64),
                 Padding(
                   padding: EdgeInsets.symmetric(
-                    horizontal: mobileLayout ? 16 : 40,
+                    horizontal: _phone ? 16 : 40,
                   ),
                   child: SizedBox(
                     key: _fieldKey,
-                    child: SearchFieldBar(
+                    child: tvLayout
+                        ? TvFilterButton(
+                            controller: _ctl,
+                            placeholder: context.l10n.searchPlaceholder,
+                            width: double.infinity,
+                            onChanged: () {
+                              _suggestSuppressed = _ctl.text.trim();
+                              _hideSuggestions();
+                              app.rememberQuery(_ctl.text);
+                              _search();
+                            },
+                          )
+                        : SearchFieldBar(
                       controller: _ctl,
                       focusNode: _focus,
                       autofocus: !mobileLayout,
@@ -1470,14 +1485,14 @@ class _RemoteSearchPageState extends State<RemoteSearchPage> {
                   child: s == null
                       ? Padding(
                           padding: EdgeInsets.symmetric(
-                            horizontal: mobileLayout ? 16 : 40,
+                            horizontal: _phone ? 16 : 40,
                           ),
                           child: _missing(widget.source),
                         )
                       : !s.can(Op.search)
                       ? Padding(
                           padding: EdgeInsets.symmetric(
-                            horizontal: mobileLayout ? 16 : 40,
+                            horizontal: _phone ? 16 : 40,
                           ),
                           child: Notice(context.l10n.searchUnsupported),
                         )
@@ -1497,9 +1512,9 @@ class _RemoteSearchPageState extends State<RemoteSearchPage> {
             ),
             if (showSuggestions)
               Positioned(
-                top: (mobileLayout ? 12 : 64) + kSearchFieldBarHeight + 8,
-                left: mobileLayout ? 16 : 40,
-                right: mobileLayout ? 16 : 40,
+                top: (_phone ? 12 : 64) + kSearchFieldBarHeight + 8,
+                left: _phone ? 16 : 40,
+                right: _phone ? 16 : 40,
                 child: SizedBox(
                   key: _suggestionsKey,
                   child: SearchSuggestionsPanel(

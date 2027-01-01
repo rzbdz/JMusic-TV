@@ -1193,21 +1193,17 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get mcpLanHintOn =>
-      'Écoute sur toutes les interfaces avec un jeton Bearer obligatoire ; les requêtes de navigateur avec en-tête Origin sont refusées';
+      'Écoute sur toutes les interfaces pour que les clients IA du même LAN se connectent directement (sans jeton) ; les requêtes de navigateur avec en-tête Origin sont refusées';
 
   @override
   String get mcpLanHintOff =>
-      'N\'écoute que sur 127.0.0.1 ; activez-le pour que les clients IA du même LAN se connectent directement (impose l\'authentification par jeton Bearer)';
+      'N\'écoute que sur 127.0.0.1 ; activez-le pour que les clients IA du même LAN se connectent directement (sans jeton)';
 
   @override
   String get mcpLanUrl => 'Adresse LAN';
 
   @override
   String get mcpLanNoAddress => 'Aucune adresse IPv4 LAN trouvée';
-
-  @override
-  String get mcpLanTokenForced =>
-      'Toujours activé tant que l\'accès LAN est activé';
 
   @override
   String get mcpHttpConfigTitle => 'Configuration client (Streamable HTTP)';

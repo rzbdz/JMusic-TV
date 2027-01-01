@@ -1,0 +1,608 @@
+// Apple TV Now Playing: artwork, title/artist and lyrics show at rest, the
+// controls stay hidden until OK, and the remote drives it directly:
+//   at rest       OK = play/pause + overlay (on a lyric pick: seek there),
+//                 LEFT/RIGHT = prev/next, UP/DOWN = pick a lyric,
+//                 long OK = play/pause without the overlay
+//   overlay up    LEFT/RIGHT = prev/next (±5 s on the scrubber, long press
+//                 steps tracks), UP/DOWN = switch between the button row and
+//                 the scrubber, OK = Play/Pause (nothing on the scrubber),
+//                 idle 5 s hides it while playing, paused keeps it up.
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:yesplaymusic/data.dart';
+import 'package:yesplaymusic/music/models.dart' as m;
+import 'package:yesplaymusic/music/source.dart';
+import 'package:yesplaymusic/pages/now_playing.dart';
+import 'package:yesplaymusic/state.dart';
+import 'package:yesplaymusic/theme.dart';
+import 'package:yesplaymusic/tv.dart';
+import 'package:yesplaymusic/tv/tv_now_playing.dart';
+import 'package:yesplaymusic/tv_input.dart';
+import 'package:yesplaymusic/ui.dart' show Cover;
+
+import '../pages/pages_smoke_test.dart' show appFor, prepareEnv;
+
+class _LyricsSource extends Source {
+  _LyricsSource(this._lrc);
+  final String _lrc;
+
+  @override
+  m.SourceInfo get info => const m.SourceInfo(id: 'test', name: 'Test');
+
+  @override
+  Set<String> get ops => const {Op.lyrics};
+
+  @override
+  Future<m.Lyrics> lyrics(String id) async => m.Lyrics(lrc: _lrc);
+}
+
+const _lrc =
+    '[00:00.00]Line one\n'
+    '[00:10.00]Line two\n'
+    '[00:20.00]Line three\n'
+    '[00:30.00]Line four';
+
+const _tracks = [
+  Track(
+    title: '测试歌曲',
+    artist: '测试歌手',
+    album: '测试专辑',
+    cover: '',
+    seconds: 200,
+    ref: m.Track(
+      id: 'tv-np-1',
+      name: '测试歌曲',
+      source: 'test',
+      duration: 200000,
+    ),
+  ),
+  Track(
+    title: '第二首歌',
+    artist: '测试歌手',
+    album: '测试专辑',
+    cover: '',
+    seconds: 200,
+    ref: m.Track(id: 'tv-np-2', name: '第二首歌', source: 'test', duration: 200000),
+  ),
+  Track(
+    title: '第三首歌',
+    artist: '测试歌手',
+    album: '测试专辑',
+    cover: '',
+    seconds: 200,
+    ref: m.Track(id: 'tv-np-3', name: '第三首歌', source: 'test', duration: 200000),
+  ),
+];
+
+Finder _text(String s) =>
+    find.byWidgetPredicate((w) => w is CjkText && w.data == s);
+
+bool _focused(String debugLabel) =>
+    FocusManager.instance.primaryFocus?.debugLabel == debugLabel;
+
+void main() {
+  late AppState app;
+
+  setUpAll(prepareEnv);
+
+  setUp(() {
+    app = AppState();
+    app.clearQueue();
+    app.sources.add(_LyricsSource(_lrc));
+  });
+
+  tearDown(() {
+    tvLayout = false;
+    app.dispose();
+  });
+
+  Future<void> settle(WidgetTester t) async {
+    for (var i = 0; i < 10; i++) {
+      await t.pump(const Duration(milliseconds: 100));
+    }
+  }
+
+  /// Gives the async lyrics fetch for the current track a chance to settle.
+  Future<void> waitLyrics(WidgetTester t) async {
+    await t.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    await t.pump(const Duration(milliseconds: 350));
+    await t.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    await t.pump(const Duration(milliseconds: 100));
+  }
+
+  Future<void> open(
+    WidgetTester t, {
+    Widget? child,
+    List<Track> tracks = _tracks,
+    bool waitForLyrics = true,
+  }) async {
+    t.view.physicalSize = const Size(1280, 720);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+
+    app.playList(tracks);
+    tvLayout = true;
+    await t.pumpWidget(appFor(app, child: child ?? const TvNowPlaying()));
+    if (waitForLyrics) {
+      await waitLyrics(t);
+      expect(app.lyricLines, hasLength(4));
+    }
+    app.position = 12; // singing line 2 (index 1)
+    app.openNowPlaying(NpTab.lyrics);
+    await settle(t);
+  }
+
+  testWidgets(
+    'at rest: cover, title/artist and lyrics show; controls and focus ring stay hidden',
+    (t) async {
+      await open(t);
+      expect(t.takeException(), isNull);
+
+      expect(find.byType(Cover), findsOneWidget);
+      expect(_text('测试歌曲'), findsOneWidget);
+      expect(_text('测试歌手'), findsOneWidget);
+      // The sung line and its neighbours are drawn.
+      expect(_text('Line one'), findsOneWidget);
+      expect(_text('Line two'), findsOneWidget);
+      expect(_text('Line three'), findsOneWidget);
+
+      expect(find.byKey(const ValueKey('tv-np-controls')), findsNothing);
+      expect(find.byKey(const ValueKey('tv-np-scrubber')), findsNothing);
+      expect(tvControlsShown, isFalse);
+      expect(tvScrubberFocused, isFalse);
+      expect(tvLyricSelection, isNull);
+      expect(tvNowPlayingActive, isTrue);
+      expect(_focused('tv-np-page'), isTrue);
+      expect(find.byKey(const ValueKey('tv-np-progress')), findsOneWidget);
+      await t.pump(const Duration(seconds: 3));
+    },
+  );
+
+  testWidgets(
+    'layout: cover has a generous left inset and its top aligns with the lyric window top',
+    (t) async {
+      await open(t);
+      const w = 1280.0, h = 720.0;
+      const edgeX = w * 0.072; // 92.16
+      const slot = h * 0.118; // 84.96
+      const lyricsTop = (h - slot * 5) / 2; // 147.6
+
+      final cover = t.getRect(find.byType(Cover));
+      expect(cover.left, closeTo(edgeX, 0.5));
+      expect(cover.left, greaterThan(80)); // wider than the old 57.6 inset
+      expect(cover.top, closeTo(lyricsTop, 0.5));
+      expect(cover.width, closeTo(mathMin(h * 0.52, w * 0.30), 0.5));
+
+      // Title and artist sit under the cover.
+      final title = t.getRect(_text('测试歌曲'));
+      final artist = t.getRect(_text('测试歌手'));
+      expect(title.top, greaterThan(cover.bottom));
+      expect(artist.top, greaterThanOrEqualTo(title.bottom));
+
+      // The lyric window hangs from the same top baseline: with the sung line
+      // at index 1 the window shows the placeholder row then line one, so
+      // line one starts one slot below the shared top.
+      final lineOne = t.getRect(_text('Line one'));
+      expect(lineOne.top, greaterThanOrEqualTo(lyricsTop + slot - 0.5));
+      expect(lineOne.bottom, lessThanOrEqualTo(lyricsTop + slot * 2 + 0.5));
+      await t.pump(const Duration(seconds: 3));
+    },
+  );
+
+  testWidgets(
+    'at rest: short OK toggles play/pause and raises the overlay; paused keeps it, playing hides it after 5 s',
+    (t) async {
+      await open(t);
+      expect(app.playing, isTrue);
+
+      // Playing → pause: the overlay comes up and stays while paused.
+      await t.sendKeyEvent(LogicalKeyboardKey.select);
+      await settle(t);
+      expect(t.takeException(), isNull);
+      expect(app.playing, isFalse);
+      expect(tvControlsShown, isTrue);
+      expect(tvScrubberFocused, isFalse);
+      expect(find.byKey(const ValueKey('tv-np-controls')), findsOneWidget);
+      expect(find.byKey(const ValueKey('tv-np-scrubber')), findsOneWidget);
+      expect(_focused('tv-np-page'), isTrue);
+      await t.pump(const Duration(seconds: 10));
+      expect(tvControlsShown, isTrue);
+
+      // OK again → playing: the overlay stays for now, then hides after 5 s
+      // without input.
+      await t.sendKeyEvent(LogicalKeyboardKey.select);
+      await settle(t);
+      expect(app.playing, isTrue);
+      expect(tvControlsShown, isTrue);
+      await t.pump(const Duration(seconds: 3));
+      expect(tvControlsShown, isTrue);
+      await t.pump(const Duration(seconds: 3));
+      expect(tvControlsShown, isFalse);
+      expect(find.byKey(const ValueKey('tv-np-controls')), findsNothing);
+
+      // Paused at rest → OK plays and shows the overlay, which then hides
+      // itself after 5 s.
+      await t.sendKeyEvent(LogicalKeyboardKey.select); // pause + overlay
+      await settle(t);
+      expect(app.playing, isFalse);
+      expect(tvControlsShown, isTrue);
+      await t.sendKeyEvent(LogicalKeyboardKey.select); // play, overlay stays
+      await settle(t);
+      expect(app.playing, isTrue);
+      expect(tvControlsShown, isTrue);
+      await t.pump(const Duration(seconds: 4));
+      expect(tvControlsShown, isTrue);
+      await t.pump(const Duration(seconds: 2));
+      expect(tvControlsShown, isFalse);
+      await t.pump(const Duration(seconds: 3));
+    },
+  );
+
+  testWidgets('at rest: LEFT/RIGHT skip tracks directly', (t) async {
+    await open(t);
+    expect(app.index, 0);
+
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await waitLyrics(t);
+    expect(app.index, 1);
+    expect(app.track.title, '第二首歌');
+
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await waitLyrics(t);
+    expect(app.index, 0);
+    expect(app.track.title, '测试歌曲');
+
+    // Skipping never raises the overlay.
+    expect(tvControlsShown, isFalse);
+    await t.pump(const Duration(seconds: 3));
+  });
+
+  testWidgets(
+    'at rest: UP/DOWN pick a lyric without touching playback; OK seeks to it',
+    (t) async {
+      await open(t);
+      expect(app.position, 12);
+      expect(app.playing, isTrue);
+
+      await t.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await t.pump();
+      expect(tvLyricSelection, 0);
+      expect(find.byKey(const ValueKey('tv-np-lyric-sel')), findsOneWidget);
+
+      await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await t.pump();
+      expect(tvLyricSelection, 1);
+      await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await t.pump();
+      expect(tvLyricSelection, 2);
+      await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await t.pump();
+      expect(tvLyricSelection, 3);
+      // Clamped at the last line.
+      await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await t.pump();
+      expect(tvLyricSelection, 3);
+
+      // Picking only moves the cursor, not the song or the position.
+      expect(app.position, 12);
+      expect(app.playing, isTrue);
+      expect(app.index, 0);
+      expect(tvControlsShown, isFalse);
+
+      // OK seeks to the picked line (line four starts at 30 s), clears the
+      // pick and leaves playback running without showing the overlay.
+      await t.sendKeyEvent(LogicalKeyboardKey.select);
+      await t.pump();
+      expect(app.position, 30);
+      expect(tvLyricSelection, isNull);
+      expect(find.byKey(const ValueKey('tv-np-lyric-sel')), findsNothing);
+      expect(app.playing, isTrue);
+      expect(tvControlsShown, isFalse);
+
+      // A pick is also dropped by another action (skipping tracks).
+      await t.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await t.pump();
+      expect(tvLyricSelection, 2);
+      await t.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await waitLyrics(t);
+      expect(tvLyricSelection, isNull);
+      expect(tvControlsShown, isFalse);
+      await t.pump(const Duration(seconds: 3));
+    },
+  );
+
+  testWidgets(
+    'at rest: long OK toggles play/pause, drops a pick and does not raise the overlay',
+    (t) async {
+      await open(t);
+      expect(app.playing, isTrue);
+
+      await t.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await t.pump();
+      expect(tvLyricSelection, 0);
+
+      await t.sendKeyDownEvent(LogicalKeyboardKey.select);
+      await t.pump(const Duration(milliseconds: 650));
+      await t.sendKeyUpEvent(LogicalKeyboardKey.select);
+      await settle(t);
+      expect(t.takeException(), isNull);
+      expect(app.playing, isFalse);
+      expect(tvLyricSelection, isNull);
+      expect(tvControlsShown, isFalse);
+      expect(find.byKey(const ValueKey('tv-np-controls')), findsNothing);
+      expect(app.position, 12);
+      await t.pump(const Duration(seconds: 3));
+    },
+  );
+
+  testWidgets(
+    'overlay: row skips tracks, UP/DOWN switch row <-> scrubber, scrubber seeks ±5 s, long press skips',
+    (t) async {
+      await open(t);
+      await t.sendKeyEvent(LogicalKeyboardKey.select); // short OK: pause + overlay
+      await settle(t);
+      expect(tvControlsShown, isTrue);
+      expect(app.playing, isFalse);
+      expect(tvScrubberFocused, isFalse);
+      expect(find.byKey(const ValueKey('tv-np-scrub-thumb')), findsNothing);
+
+      // On the button row LEFT/RIGHT still skip tracks (not focus movement).
+      await t.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await waitLyrics(t);
+      expect(app.index, 1);
+      await t.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await waitLyrics(t);
+      expect(app.index, 0);
+      expect(app.position, 0);
+      expect(tvControlsShown, isTrue);
+      // Skipping started playback again; pause so the overlay stays up.
+      app.pause();
+      await t.pump();
+
+      // UP moves the focus zone to the scrubber.
+      await t.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await t.pump();
+      expect(tvScrubberFocused, isTrue);
+      expect(find.byKey(const ValueKey('tv-np-scrub-thumb')), findsOneWidget);
+
+      // Short LEFT/RIGHT on the scrubber seek ±5 s instead of skipping.
+      app.position = 20;
+      await t.pump();
+      await t.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await t.pump();
+      expect(app.position, 15);
+      expect(app.index, 0);
+      await t.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await t.pump();
+      expect(app.position, 20);
+      expect(app.index, 0);
+
+      // OK on the scrubber does nothing.
+      await t.sendKeyEvent(LogicalKeyboardKey.select);
+      await settle(t);
+      expect(app.playing, isFalse);
+      expect(tvScrubberFocused, isTrue);
+
+      // Holding RIGHT on the scrubber steps to the next track instead of
+      // seeking, and leaves playback to the normal next-track behaviour.
+      await t.sendKeyDownEvent(LogicalKeyboardKey.arrowRight);
+      await t.pump(const Duration(milliseconds: 650));
+      await t.sendKeyUpEvent(LogicalKeyboardKey.arrowRight);
+      await waitLyrics(t);
+      expect(app.index, 1);
+      expect(app.position, 0);
+      expect(tvScrubberFocused, isTrue);
+      app.pause();
+      await t.pump();
+
+      // DOWN returns to the button row; OK there toggles Play/Pause.
+      await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await t.pump();
+      expect(tvScrubberFocused, isFalse);
+      expect(find.byKey(const ValueKey('tv-np-scrub-thumb')), findsNothing);
+      await t.sendKeyEvent(LogicalKeyboardKey.select);
+      await settle(t);
+      expect(app.playing, isTrue);
+      expect(tvControlsShown, isTrue);
+
+      // Long OK toggles play/pause once and never activates anything extra.
+      await t.sendKeyDownEvent(LogicalKeyboardKey.select);
+      await t.pump(const Duration(milliseconds: 650));
+      await t.sendKeyUpEvent(LogicalKeyboardKey.select);
+      await settle(t);
+      expect(app.playing, isFalse);
+      expect(tvControlsShown, isTrue); // paused: stays up
+      await t.pump(const Duration(seconds: 8));
+      expect(tvControlsShown, isTrue);
+
+      // Long OK again → playing, timer restarts, hides 5 s after the key.
+      await t.sendKeyDownEvent(LogicalKeyboardKey.select);
+      await t.pump(const Duration(milliseconds: 650));
+      await t.sendKeyUpEvent(LogicalKeyboardKey.select);
+      expect(app.playing, isTrue);
+      await t.pump(const Duration(seconds: 3));
+      expect(tvControlsShown, isTrue);
+      await t.pump(const Duration(seconds: 3));
+      expect(tvControlsShown, isFalse);
+      await t.pump(const Duration(seconds: 3));
+    },
+  );
+
+  testWidgets('Back hook: hides the overlay, else drops a lyric pick', (
+    t,
+  ) async {
+    await open(t);
+    expect(hideTvControls(), isFalse);
+
+    // A lyric pick is consumed first so Back does not leave the page.
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await t.pump();
+    expect(tvLyricSelection, 2);
+    expect(hideTvControls(), isTrue);
+    await t.pump();
+    expect(tvLyricSelection, isNull);
+    expect(hideTvControls(), isFalse);
+
+    // Visible overlay is hidden by Back and by Escape.
+    expect(showTvControls(), isTrue);
+    await t.pump();
+    expect(tvControlsShown, isTrue);
+    expect(hideTvControls(), isTrue);
+    await t.pump();
+    expect(tvControlsShown, isFalse);
+    expect(tvScrubberFocused, isFalse);
+
+    expect(showTvControls(), isTrue);
+    await t.pump();
+    expect(toggleTvControls(), isTrue);
+    await t.pump();
+    expect(tvControlsShown, isFalse);
+
+    expect(showTvControls(), isTrue);
+    await t.pump();
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await t.pump();
+    expect(tvControlsShown, isFalse);
+    // hideTvControls is idempotent while nothing is up.
+    expect(hideTvControls(), isFalse);
+    await t.pump(const Duration(seconds: 3));
+  });
+
+  testWidgets('overlay buttons respond to pointer taps', (t) async {
+    var queue = 0;
+    await open(t, child: TvNowPlaying(onShowQueue: () => queue++));
+    await t.sendKeyEvent(LogicalKeyboardKey.select); // overlay up (paused)
+    await settle(t);
+    expect(tvControlsShown, isTrue);
+    expect(app.playing, isFalse);
+
+    await t.tap(find.byKey(const ValueKey('tv-np-queue')));
+    await t.pump();
+    expect(queue, 1);
+    expect(tvControlsShown, isTrue);
+
+    expect(app.isLiked, isFalse);
+    await t.tap(find.byKey(const ValueKey('tv-np-like')));
+    await t.pump();
+    expect(app.isLiked, isTrue);
+
+    await t.tap(find.byKey(const ValueKey('tv-np-play')));
+    await settle(t);
+    expect(app.playing, isTrue);
+    await t.pump(const Duration(seconds: 8));
+    expect(tvControlsShown, isFalse);
+    await t.pump(const Duration(seconds: 3));
+  });
+
+  testWidgets('no lyrics: UP/DOWN are swallowed and a quiet mark is shown', (
+    t,
+  ) async {
+    await open(
+      t,
+      waitForLyrics: false,
+      tracks: [
+        Track.of(
+          const m.Track(
+            id: 'tv-np-instr',
+            name: '器乐曲',
+            source: 'nosrc',
+            duration: 200000,
+          ),
+        ),
+      ],
+    );
+    expect(app.lyricLines, isEmpty);
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await t.pump();
+    expect(t.takeException(), isNull);
+    expect(tvLyricSelection, isNull);
+    expect(tvControlsShown, isFalse);
+    await t.pump(const Duration(seconds: 3));
+  });
+
+  testWidgets(
+    'the global long-press handler steps aside while TV Now Playing is open',
+    (t) async {
+      var prev = 0, next = 0, toggles = 0;
+      installTvInput(
+        onPrev: () => prev++,
+        onNext: () => next++,
+        onTogglePlay: () => toggles++,
+      );
+      addTearDown(uninstallTvInput);
+      await open(t);
+      expect(tvNowPlayingActive, isTrue);
+
+      // Short right: next track once, the global handler did not fire.
+      await t.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await waitLyrics(t);
+      expect(app.index, 1);
+      expect(prev + next + toggles, 0);
+
+      // Long OK: play/pause once (by the page), the global handler is bypassed.
+      final before = app.playing;
+      await t.sendKeyDownEvent(LogicalKeyboardKey.select);
+      await t.pump(const Duration(milliseconds: 650));
+      await t.sendKeyUpEvent(LogicalKeyboardKey.select);
+      await settle(t);
+      expect(app.playing, !before);
+      expect(toggles, 0);
+      expect(tvControlsShown, isFalse);
+
+      // Long right: still one next, no global long-press next.
+      await t.sendKeyDownEvent(LogicalKeyboardKey.arrowRight);
+      await t.pump(const Duration(milliseconds: 700));
+      await t.sendKeyUpEvent(LogicalKeyboardKey.arrowRight);
+      await waitLyrics(t);
+      expect(app.index, 2);
+      expect(next, 0);
+
+      // Once the page closes the global handler is back in charge.
+      app.closeNowPlaying();
+      await settle(t);
+      expect(tvNowPlayingActive, isFalse);
+      await t.sendKeyDownEvent(LogicalKeyboardKey.select);
+      await t.pump(const Duration(milliseconds: 650));
+      await t.sendKeyUpEvent(LogicalKeyboardKey.select);
+      await t.pump();
+      expect(toggles, 1);
+      await t.pump(const Duration(seconds: 3));
+    },
+  );
+
+  testWidgets('NowPlayingPage renders the TV layout on TV', (t) async {
+    t.view.physicalSize = const Size(1280, 720);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+
+    tvLayout = true;
+    app.playList([
+      Track.of(
+        const m.Track(
+          id: 'tv-np-page',
+          name: 'TV Page',
+          source: 'nosrc',
+          duration: 200000,
+        ),
+      ),
+    ]);
+    await t.pumpWidget(appFor(app, child: const NowPlayingPage()));
+    app.openNowPlaying(NpTab.lyrics);
+    await settle(t);
+    expect(t.takeException(), isNull);
+
+    expect(find.byType(NowPlayingPage), findsOneWidget);
+    expect(find.byType(TvNowPlaying), findsOneWidget);
+    expect(find.byType(Cover), findsOneWidget);
+    expect(tvControlsShown, isFalse);
+    await t.pump(const Duration(seconds: 3));
+  });
+}
+
+double mathMin(double a, double b) => a < b ? a : b;

@@ -12,6 +12,7 @@ import '../music/source.dart';
 import '../sort_order.dart';
 import '../state.dart';
 import '../theme.dart';
+import '../tv.dart';
 import '../ui.dart';
 import 'common.dart';
 import 'library.dart' show HeartSmall;
@@ -321,7 +322,8 @@ class _PlaylistPageState extends State<PlaylistPage> {
 
   bool get _canReorder {
     final s = context.appRead.sources[_data.source];
-    return _data.editable.isNotEmpty &&
+    return !tvLayout &&
+        _data.editable.isNotEmpty &&
         _removed.isEmpty &&
         _sort == 0 &&
         _filter.text.trim().isEmpty &&
@@ -509,7 +511,8 @@ class _PlaylistPageState extends State<PlaylistPage> {
     final canRename = own && (source?.can(Op.renamePlaylist) ?? false);
     final canDelete = own && (source?.can(Op.deletePlaylist) ?? false);
     // Phones are too narrow for the card and the track list side by side: stack them.
-    if (mobileLayout) return _phone(context, rows);
+    if (mobileLayout && !tvLayout) return _phone(context, rows);
+    if (tvLayout) return _tv(context, rows);
     return Stack(
       children: [
         Positioned(left: 40, top: 20, child: BackBtn(onTap: app.back)),
@@ -646,6 +649,194 @@ class _PlaylistPageState extends State<PlaylistPage> {
               ),
             ],
           ),
+        ),
+      ],
+    );
+  }
+
+
+  /// TV layout: a compact header (cover beside the title and the primary
+  /// buttons), the filter behind a button (the remote never lands in a text
+  /// field), and large comfortable rows.
+  Widget _tv(BuildContext context, List<_PlEntry> rows) {
+    final app = context.app;
+    final l = context.l10n;
+    final d = _data;
+    final own = d.editable.isNotEmpty;
+    final meta = d.owner.isNotEmpty ? d.owner : l.countTracks(d.total);
+    final minutes = (rows.fold(0, (a, r) => a + r.track.seconds) / 60).round();
+    return Stack(
+      children: [
+        Positioned(
+          left: 0,
+          right: 0,
+          top: 0,
+          height: 420,
+          child: CoverWash(coverId: d.cover, height: 420),
+        ),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(40, 24, 40, 0),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  BackBtn(onTap: app.back),
+                  const SizedBox(width: 24),
+                  Container(
+                    width: 200,
+                    height: 200,
+                    decoration: squircle(18),
+                    child: Cover(d.cover, w: 200, h: 200, r: 18),
+                  ),
+                  const SizedBox(width: 32),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const SizedBox(height: 4),
+                        tx(
+                          own ? l.tabPlaylists : l.tabPlaylists,
+                          14,
+                          w: w700,
+                          f: F.semi,
+                          c: P.muted,
+                        ),
+                        const SizedBox(height: 8),
+                        tx(
+                          d.name,
+                          32,
+                          w: w900,
+                          f: F.wide,
+                          lines: 2,
+                          h: 1.15,
+                        ),
+                        const SizedBox(height: 10),
+                        tx(meta, 16, w: w600, c: P.muted),
+                        if (d.description.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          _Description(
+                            text: d.description,
+                            title: d.name,
+                            lines: 2,
+                            width: 760,
+                            color: P.muted,
+                          ),
+                        ],
+                        const SizedBox(height: 20),
+                        TvFocusFirst(
+                          child: Row(
+                            children: [
+                              PlayPill(
+                                height: 52,
+                                onTap: () => _play(null, shuffled: false),
+                              ),
+                              const SizedBox(width: 12),
+                              RoundBtn(
+                                icon: 'shuffle',
+                                tip: l.actionShuffle,
+                                size: 52,
+                                onTap: (_) => _play(null, shuffled: true),
+                              ),
+                              if (d.onToggleSave != null) ...[
+                                const SizedBox(width: 12),
+                                RoundBtn(
+                                  icon: d.saved ? 'heart-filled' : 'heart',
+                                  tip: d.saved
+                                      ? l.actionUnsave
+                                      : l.actionSavePlaylist,
+                                  on: d.saved,
+                                  size: 52,
+                                  onTap: (_) => d.onToggleSave!(),
+                                ),
+                              ],
+                              const SizedBox(width: 12),
+                              RoundBtn(
+                                icon: 'more',
+                                tip: l.actionMore,
+                                size: 52,
+                                onTap: (ctx) => menuBelow(
+                                  ctx,
+                                  playlistMenu(
+                                    ctx,
+                                    title: d.name,
+                                    meta: meta,
+                                    cover: d.cover,
+                                    onPlay: () async =>
+                                        _play(null, shuffled: false),
+                                    saved: d.saved,
+                                    onToggleSave: d.onToggleSave,
+                                    onRename: own ? _rename : null,
+                                    onDelete: own
+                                        ? () => deletePlaylistFlow(
+                                            context,
+                                            source: d.source,
+                                            id: d.editable,
+                                            name: d.name,
+                                          )
+                                        : null,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 20),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 40),
+              child: Row(
+                children: [
+                  TvFilterButton(
+                    controller: _filter,
+                    placeholder: l.playlistSearchPlaceholder,
+                    width: 320,
+                    onChanged: () => setState(() {}),
+                  ),
+                  const SizedBox(width: 24),
+                  TextTabs(
+                    labels: _sortLabels(l),
+                    variants: _sortVariants(l),
+                    selected: _sort,
+                    onChanged: _chooseSort,
+                  ),
+                  const Spacer(),
+                  Text(
+                    '${l.countTracks(d.total)} · ${l.durationMinutes(minutes)}',
+                    style: ts(14, w: w600, c: P.faint),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
+            Expanded(
+              child: rows.isEmpty
+                  ? Padding(
+                      padding: const EdgeInsets.fromLTRB(52, 40, 0, 0),
+                      child: tx(
+                        _filter.text.isEmpty
+                            ? l.playlistEmpty
+                            : l.playlistNoMatch(_filter.text),
+                        18,
+                        w: w600,
+                        c: P.faint,
+                      ),
+                    )
+                  : ListView.builder(
+                      controller: _tracksScroll,
+                      padding: const EdgeInsets.fromLTRB(28, 4, 28, 150),
+                      itemExtent: 68,
+                      itemCount: rows.length,
+                      itemBuilder: (_, i) => _row(rows, i, reorderable: false),
+                    ),
+            ),
+          ],
         ),
       ],
     );
@@ -1701,6 +1892,70 @@ class _PlRowView extends StatelessWidget {
     final current = app.track.key == track.key;
     final liked = app.liked.contains(track.key);
     void play() => current ? app.togglePlay() : onPlay();
+    // TV: large rows, one focus target each.
+    if (tvLayout) {
+      return Tap(
+        onTap: off ? null : play,
+        onMenu: (p) => showMenu(
+          context,
+          p,
+          trackMenu(context, track, playlist: playlist, onRemoved: onRemoved),
+        ),
+        focusRadius: 16,
+        builder: (_, h, _) => Opacity(
+          opacity: off ? 0.4 : 1,
+          child: Container(
+            height: 64,
+            margin: const EdgeInsets.only(bottom: 4),
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            decoration: squircle(
+              16,
+              color: current || h ? P.surface : P.surface.withValues(alpha: 0),
+            ),
+            child: Row(
+              children: [
+                RowIndex(
+                  n: i + 1,
+                  hover: h && !off,
+                  current: current,
+                  playing: app.playing,
+                  onTap: off ? null : play,
+                  width: 44,
+                ),
+                Cover(r.cover, w: 52, h: 52, r: 8),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      tx(
+                        r.title,
+                        19,
+                        w: w700,
+                        c: current ? accent : (off ? P.faint : P.ink),
+                      ),
+                      const SizedBox(height: 3),
+                      LinkText(
+                        joinLinks([artistLinks(app, track)]),
+                        style: ts(14, w: w500, c: P.muted),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 12),
+                if (liked) ...[
+                  HeartSmall(liked: true, onTap: () => app.toggleLike(track)),
+                  const SizedBox(width: 10),
+                ],
+                tx(r.dur, 15, w: w600, c: P.faint, tnum: true),
+                const SizedBox(width: 8),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     // Phones have no album or "date added" columns: index, cover, title, time
     if (mobileLayout) {
       return Tap(

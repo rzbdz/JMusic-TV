@@ -1,8 +1,9 @@
 // YesPlayMusic's in-app MCP server (Streamable HTTP + SSE notifications + lazy loading).
 //
 // Binds to 127.0.0.1 by default; with `lan` it binds all IPv4 interfaces and
-// requires a Bearer token, rejecting any request that carries an Origin header.
-// On loopback, Origin is checked against CSRF/DNS rebinding; token is optional.
+// rejects any request that carries an Origin header. On loopback, Origin is
+// checked against CSRF/DNS rebinding. Bearer token auth is optional in both
+// modes: it is enforced only when `requireAuth` is on and a token is set.
 // Endpoints:
 //   POST   /mcp     JSON-RPC 2.0 requests (initialize / tools/* / resources/* / ping)
 //   GET    /mcp     SSE notification channel (pushes notifications/tools/list_changed)
@@ -59,8 +60,8 @@ class McpServer {
 
   /// Applies a new config: starts, restarts (on port change) or stops the server as needed.
   Future<void> applyConfig(McpConfig next) async {
-    // LAN access forces a Bearer token; normalize before storing so the
-    // request checks and the bound address always agree.
+    // Normalize before storing so the request checks and the bound address
+    // always agree.
     next = next.normalized();
     final prev = _config;
     _config = next;

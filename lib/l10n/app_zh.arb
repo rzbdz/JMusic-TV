@@ -694,11 +694,11 @@
   "@mcpLanAccess": {
     "description": "Label of the switch that lets other devices on the LAN connect to the MCP server"
   },
-  "mcpLanHintOn": "监听所有网卡，强制要求 Bearer Token；携带 Origin 头的浏览器请求会被拒绝",
+  "mcpLanHintOn": "监听所有网卡，同一局域网内的 AI 客户端可直接连接（无需 Token）；携带 Origin 头的浏览器请求会被拒绝",
   "@mcpLanHintOn": {
     "description": "Hint shown when LAN access is on; describes the security restrictions"
   },
-  "mcpLanHintOff": "仅监听 127.0.0.1；开启后同一局域网内的 AI 客户端可直接连接（会强制启用 Bearer Token）",
+  "mcpLanHintOff": "仅监听 127.0.0.1；开启后同一局域网内的 AI 客户端可直接连接（无需 Token）",
   "@mcpLanHintOff": {
     "description": "Hint shown when LAN access is off; explains what turning it on does"
   },
@@ -709,10 +709,6 @@
   "mcpLanNoAddress": "未检测到局域网 IPv4 地址",
   "@mcpLanNoAddress": {
     "description": "Shown when no LAN IPv4 address could be detected"
-  },
-  "mcpLanTokenForced": "局域网访问时强制开启",
-  "@mcpLanTokenForced": {
-    "description": "Hint for the Bearer token switch while LAN access locks it on"
   },
   "mcpHttpConfigTitle": "客户端配置（Streamable HTTP）",
   "mcpHttpConfigDesc": "适用于 Antigravity、Cursor、Claude 等支持 HTTP MCP 的客户端：",

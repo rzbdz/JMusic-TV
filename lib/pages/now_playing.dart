@@ -16,6 +16,7 @@ import '../shell.dart';
 import '../state.dart';
 import '../theme.dart';
 import '../tv.dart';
+import '../tv/tv_now_playing.dart';
 import '../ui.dart';
 import '../ui/modal_depth.dart';
 import 'comments.dart';
@@ -27,6 +28,9 @@ class NowPlayingPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (tvLayout) {
+      return TvNowPlaying(onShowQueue: () => showQueueSheet(context));
+    }
     if (mobileLayout) return const _PhoneNowPlaying();
     final app = context.app;
     final t = app.track;

@@ -1189,21 +1189,17 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get mcpLanHintOn =>
-      'Lauscht auf allen Schnittstellen und verlangt ein Bearer-Token; Browser-Anfragen mit Origin-Header werden abgelehnt';
+      'Lauscht auf allen Schnittstellen, damit KI-Clients im selben LAN sich direkt verbinden können (kein Token nötig); Browser-Anfragen mit Origin-Header werden abgelehnt';
 
   @override
   String get mcpLanHintOff =>
-      'Lauscht nur auf 127.0.0.1; aktivieren, damit KI-Clients im selben LAN sich direkt verbinden können (erzwingt Bearer-Token-Authentifizierung)';
+      'Lauscht nur auf 127.0.0.1; aktivieren, damit KI-Clients im selben LAN sich direkt verbinden können (kein Token nötig)';
 
   @override
   String get mcpLanUrl => 'LAN-Adresse';
 
   @override
   String get mcpLanNoAddress => 'Keine LAN-IPv4-Adresse gefunden';
-
-  @override
-  String get mcpLanTokenForced =>
-      'Immer aktiv, solange der LAN-Zugriff eingeschaltet ist';
 
   @override
   String get mcpHttpConfigTitle => 'Client-Konfiguration (Streamable HTTP)';

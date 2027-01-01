@@ -16,8 +16,11 @@ import '../theme.dart';
 import '../tv.dart';
 import '../ui.dart';
 import 'common.dart';
+
 import 'remote.dart' show Art;
 import 'links.dart';
+
+bool get _phone => mobileLayout && !tvLayout;
 
 /// Components the home page recognises; unknown styles return null and the caller uses the old style.
 Widget? homeSection(String src, m.Section s, {String restorationKey = ''}) =>
@@ -116,9 +119,9 @@ class ModesSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // Phones drop the large hero cards and list every mode as a row
-    final heroes = mobileLayout ? const <m.Mode>[] : modes.take(2).toList();
-    final rows = mobileLayout ? modes.toList() : modes.skip(2).toList();
-    final perRow = mobileLayout ? 1 : 3;
+    final heroes = _phone ? const <m.Mode>[] : modes.take(2).toList();
+    final rows = _phone ? modes.toList() : modes.skip(2).toList();
+    final perRow = _phone ? 1 : 3;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -139,7 +142,7 @@ class ModesSection extends StatelessWidget {
           ),
         for (var r = 0; r < rows.length; r += perRow) ...[
           if (r > 0 || heroes.isNotEmpty)
-            SizedBox(height: mobileLayout ? 12 : 24),
+            SizedBox(height: _phone ? 12 : 24),
           SizedBox(
             height: 80,
             child: Row(
@@ -749,7 +752,7 @@ class _ShelfState extends State<Shelf> {
       // Card width follows the window: as many whole cards as fit (about 180 each),
       // plus half a card to hint at scrolling. Phones fit at least two.
       final n = ((c.maxWidth + gap) / (180 + gap)).floor().clamp(
-        mobileLayout ? 2 : 3,
+        _phone ? 2 : 3,
         10,
       );
       final w = ((c.maxWidth - gap * n) / (n + 0.5)).floorToDouble();
@@ -1250,7 +1253,7 @@ class CardGrid extends StatelessWidget {
         LayoutBuilder(
           builder: (context, c) {
             final n = ((c.maxWidth + gap) / (180 + gap)).floor().clamp(
-              mobileLayout ? 2 : 3,
+              _phone ? 2 : 3,
               10,
             );
             final w = ((c.maxWidth - gap * (n - 1)) / n).floorToDouble();
@@ -1338,8 +1341,8 @@ class _SongGridState extends State<SongGrid> {
   static const rowH = 56.0;
 
   /// Phones show one column of five songs per page; desktop three columns of four.
-  static int get _cols => mobileLayout ? 1 : 3;
-  static int get _per => mobileLayout ? 5 : 12;
+  static int get _cols => _phone ? 1 : 3;
+  static int get _per => _phone ? 5 : 12;
 
   @override
   void dispose() {
@@ -1564,7 +1567,7 @@ class ChartCards extends StatelessWidget {
         SizedBox(
           height: 268,
           // Phones swipe the charts sideways instead of squeezing four into the width
-          child: mobileLayout
+          child: _phone
               ? SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: Row(

@@ -1183,20 +1183,17 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get mcpLanHintOn =>
-      'Прослушивает все интерфейсы с обязательным Bearer-токеном; запросы браузера с заголовком Origin отклоняются';
+      'Прослушивает все интерфейсы, чтобы AI-клиенты в той же LAN могли подключаться напрямую (токен не нужен); запросы браузера с заголовком Origin отклоняются';
 
   @override
   String get mcpLanHintOff =>
-      'Прослушивает только 127.0.0.1; включите, чтобы AI-клиенты в той же LAN подключались напрямую (принудительно включает аутентификацию по Bearer-токену)';
+      'Прослушивает только 127.0.0.1; включите, чтобы AI-клиенты в той же LAN подключались напрямую (токен не нужен)';
 
   @override
   String get mcpLanUrl => 'Адрес в LAN';
 
   @override
   String get mcpLanNoAddress => 'Не найден IPv4-адрес в LAN';
-
-  @override
-  String get mcpLanTokenForced => 'Всегда включено, пока включён доступ по LAN';
 
   @override
   String get mcpHttpConfigTitle => 'Настройка клиента (Streamable HTTP)';

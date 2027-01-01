@@ -1149,20 +1149,17 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get mcpLanHintOn =>
-      'すべてのインターフェースで待ち受け、Bearer トークンを必須にします。Origin ヘッダー付きのブラウザーからのリクエストは拒否されます';
+      'すべてのインターフェースで待ち受け、同じ LAN 内の AI クライアントが直接接続できます（トークン不要）。Origin ヘッダー付きのブラウザーからのリクエストは拒否されます';
 
   @override
   String get mcpLanHintOff =>
-      '127.0.0.1 のみで待ち受けます。オンにすると同じ LAN 内の AI クライアントが直接接続できます（Bearer トークンが必須になります）';
+      '127.0.0.1 のみで待ち受けます。オンにすると同じ LAN 内の AI クライアントが直接接続できます（トークン不要）';
 
   @override
   String get mcpLanUrl => 'LAN アドレス';
 
   @override
   String get mcpLanNoAddress => 'LAN の IPv4 アドレスが見つかりません';
-
-  @override
-  String get mcpLanTokenForced => 'LAN アクセス中は常にオン';
 
   @override
   String get mcpHttpConfigTitle => 'クライアント設定（Streamable HTTP）';

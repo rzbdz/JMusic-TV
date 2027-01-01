@@ -1144,20 +1144,17 @@ class AppLocalizationsZh extends AppLocalizations {
   String get mcpLanAccess => '局域网访问';
 
   @override
-  String get mcpLanHintOn => '监听所有网卡，强制要求 Bearer Token；携带 Origin 头的浏览器请求会被拒绝';
+  String get mcpLanHintOn =>
+      '监听所有网卡，同一局域网内的 AI 客户端可直接连接（无需 Token）；携带 Origin 头的浏览器请求会被拒绝';
 
   @override
-  String get mcpLanHintOff =>
-      '仅监听 127.0.0.1；开启后同一局域网内的 AI 客户端可直接连接（会强制启用 Bearer Token）';
+  String get mcpLanHintOff => '仅监听 127.0.0.1；开启后同一局域网内的 AI 客户端可直接连接（无需 Token）';
 
   @override
   String get mcpLanUrl => '局域网地址';
 
   @override
   String get mcpLanNoAddress => '未检测到局域网 IPv4 地址';
-
-  @override
-  String get mcpLanTokenForced => '局域网访问时强制开启';
 
   @override
   String get mcpHttpConfigTitle => '客户端配置（Streamable HTTP）';
@@ -3465,20 +3462,16 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get mcpLanHintOn =>
-      '監聽所有網路介面，強制要求 Bearer Token；帶有 Origin 標頭的瀏覽器請求會被拒絕';
+      '監聽所有網路介面，讓同一區域網路內的 AI 用戶端可直接連線（無需 Token）；帶有 Origin 標頭的瀏覽器請求會被拒絕';
 
   @override
-  String get mcpLanHintOff =>
-      '僅監聽 127.0.0.1；開啟後同一區域網路內的 AI 用戶端可直接連線（會強制啟用 Bearer Token）';
+  String get mcpLanHintOff => '僅監聽 127.0.0.1；開啟後同一區域網路內的 AI 用戶端可直接連線（無需 Token）';
 
   @override
   String get mcpLanUrl => '區域網路位址';
 
   @override
   String get mcpLanNoAddress => '未偵測到區域網路 IPv4 位址';
-
-  @override
-  String get mcpLanTokenForced => '區域網路存取時強制開啟';
 
   @override
   String get mcpHttpConfigTitle => '用戶端設定（Streamable HTTP）';

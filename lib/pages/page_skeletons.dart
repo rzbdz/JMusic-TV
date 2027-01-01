@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 
 import '../state.dart';
 import '../theme.dart';
+import '../tv.dart';
 import '../ui.dart';
 
 /// Loading skeleton for album, playlist and artist pages: same approach as the home skeleton ([HomeSkeleton]),
@@ -209,7 +210,7 @@ class PlaylistSkeleton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final app = context.appRead;
-    if (mobileLayout) return _phone(context, app);
+    if (mobileLayout && !tvLayout) return _phone(context, app);
     return Stack(
       children: [
         Positioned(left: 40, top: 20, child: BackBtn(onTap: app.back)),

@@ -1173,20 +1173,17 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get mcpLanHintOn =>
-      'Zorunlu Bearer belirteciyle tüm arayüzlerde dinler; Origin başlığı taşıyan tarayıcı istekleri reddedilir';
+      'Aynı LAN\'daki AI istemcilerinin doğrudan bağlanabilmesi için tüm arayüzlerde dinler (belirteç gerekmez); Origin başlığı taşıyan tarayıcı istekleri reddedilir';
 
   @override
   String get mcpLanHintOff =>
-      'Yalnızca 127.0.0.1 üzerinde dinler; aynı LAN\'daki AI istemcilerinin doğrudan bağlanması için açın (Bearer belirteç kimlik doğrulamasını zorunlu kılar)';
+      'Yalnızca 127.0.0.1 üzerinde dinler; aynı LAN\'daki AI istemcilerinin doğrudan bağlanması için açın (belirteç gerekmez)';
 
   @override
   String get mcpLanUrl => 'LAN adresi';
 
   @override
   String get mcpLanNoAddress => 'LAN IPv4 adresi bulunamadı';
-
-  @override
-  String get mcpLanTokenForced => 'LAN erişimi açıkken her zaman açık';
 
   @override
   String get mcpHttpConfigTitle => 'İstemci Yapılandırması (Streamable HTTP)';

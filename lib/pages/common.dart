@@ -1066,3 +1066,212 @@ Future<bool> confirmSignOut(BuildContext context, Source s) async {
   if (ok && context.mounted) await context.appRead.signOut(s);
   return ok;
 }
+
+// ───── TV helpers ─────
+
+/// On TV puts the D-pad focus on the first focusable control inside [child]
+/// once it is laid out (e.g. the primary "Play" button of a detail page), so
+/// the remote user doesn't start on the back button or a text field.
+class TvFocusFirst extends StatefulWidget {
+  const TvFocusFirst({super.key, required this.child, this.enabled = true});
+  final Widget child;
+  final bool enabled;
+
+  @override
+  State<TvFocusFirst> createState() => _TvFocusFirstState();
+}
+
+class _TvFocusFirstState extends State<TvFocusFirst> {
+  final _anchor = FocusNode(
+    canRequestFocus: false,
+    skipTraversal: true,
+    debugLabel: 'TvFocusFirst',
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    if (tvLayout && widget.enabled) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _focus(8));
+    }
+  }
+
+  void _focus(int attempts) {
+    if (!mounted || !tvLayout) return;
+    for (final n in _anchor.descendants) {
+      final ctx = n.context;
+      if (ctx == null || !ctx.mounted || !n.canRequestFocus) continue;
+      if (n is FocusScopeNode) continue;
+      final ro = ctx.findRenderObject();
+      if (ro is RenderBox && ro.hasSize && !ro.size.isEmpty) {
+        n.requestFocus();
+        return;
+      }
+    }
+    if (attempts <= 0) return;
+    Future<void>.delayed(
+      const Duration(milliseconds: 80),
+      () => _focus(attempts - 1),
+    );
+  }
+
+  @override
+  void dispose() {
+    _anchor.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Focus(
+    focusNode: _anchor,
+    canRequestFocus: false,
+    skipTraversal: true,
+    child: widget.child,
+  );
+}
+
+/// On TV a text filter must not sit in the D-pad path: offering it as a
+/// button keeps the remote away from the keyboard until it is pressed.
+/// Tapping opens a small dialog whose field takes focus (and the keyboard);
+/// the value is written back to [controller].
+class TvFilterButton extends StatelessWidget {
+  const TvFilterButton({
+    super.key,
+    required this.controller,
+    required this.placeholder,
+    required this.onChanged,
+    this.width = 280,
+  });
+  final TextEditingController controller;
+  final String placeholder;
+  final VoidCallback onChanged;
+  final double width;
+
+  Future<void> _open(BuildContext context) async {
+    final l = context.l10n;
+    final field = TextEditingController(text: controller.text);
+    final focus = FocusNode();
+    var done = false;
+    late VoidCallback close;
+    void finish() {
+      if (done) return;
+      done = true;
+      close();
+      controller.text = field.text;
+      onChanged();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        field.dispose();
+        focus.dispose();
+      });
+    }
+
+    void apply() {
+      controller.text = field.text;
+      onChanged();
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback((_) => focus.requestFocus());
+    showDialogCard(
+      context,
+      title: placeholder,
+      width: 560,
+      body: (c) {
+        close = c;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              height: 52,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              decoration: squircle(26, color: P.dark ? wa(0.08) : ba(0.06)),
+              alignment: Alignment.centerLeft,
+              child: InputBox(
+                controller: field,
+                focusNode: focus,
+                placeholder: placeholder,
+                size: 17,
+                onChanged: (_) => apply(),
+                onSubmitted: (_) {
+                  apply();
+                  finish();
+                },
+              ),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                Btn(
+                  label: l.actionCancel,
+                  size: BtnSize.m,
+                  kind: BtnKind.secondary,
+                  onTap: () {
+                    field.text = controller.text;
+                    finish();
+                  },
+                ),
+                const SizedBox(width: 10),
+                Btn(
+                  label: l.actionConfirm,
+                  size: BtnSize.m,
+                  kind: BtnKind.primary,
+                  onTap: () {
+                    apply();
+                    finish();
+                  },
+                ),
+              ],
+            ),
+          ],
+        );
+      },
+      onClose: () {
+        if (!done) {
+          done = true;
+          controller.text = field.text;
+          onChanged();
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            field.dispose();
+            focus.dispose();
+          });
+        }
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => Builder(
+    builder: (ctx) => Tap(
+      tip: placeholder,
+      focusRadius: 22,
+      onTap: () => _open(ctx),
+      builder: (_, h, _) => ListenableBuilder(
+        listenable: controller,
+        builder: (_, _) {
+          final text = controller.text;
+          return Container(
+            width: width,
+            height: 44,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            decoration: squircle(22, color: P.dark ? wa(0.08) : ba(0.06)),
+            child: Row(
+              children: [
+                Ico('search', size: 18, color: P.faint),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: tx(
+                    text.isEmpty ? placeholder : text,
+                    15,
+                    w: w600,
+                    c: text.isEmpty ? P.faint : P.ink,
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    ),
+  );
+}

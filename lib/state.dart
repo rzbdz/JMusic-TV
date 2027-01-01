@@ -146,7 +146,10 @@ class AppState extends ChangeNotifier {
   Future<void> _initTvMode() async {
     final before = tvLayout;
     await initTvLayout(tvMode);
-    if (tvLayout != before && !_disposed) notifyListeners();
+    if (tvLayout != before && !_disposed) {
+      _applyTvVolumeDefault();
+      notifyListeners();
+    }
   }
 
   /// Forces the TV layout on or off, or returns to automatic detection.
@@ -154,7 +157,21 @@ class AppState extends ChangeNotifier {
     final next = switch (mode) { 'on' || 'off' => mode, _ => 'auto' };
     _savePrefs({'tv_mode': next});
     await initTvLayout(next);
-    if (!_disposed) notifyListeners();
+    if (!_disposed) {
+      _applyTvVolumeDefault();
+      notifyListeners();
+    }
+  }
+
+  /// A TV is detected asynchronously after construction, so the initial field
+  /// value above saw `tvLayout == false`. Once the layout is known, raise an
+  /// untouched volume to full scale on TV; an explicitly stored volume is kept.
+  void _applyTvVolumeDefault() {
+    if (!tvLayout || _disposed) return;
+    if (_prefs().containsKey('volume')) return;
+    if (volume == 1.0) return;
+    volume = 1.0;
+    _engine?.setVolume(effectiveVolume);
   }
 
   Timer? _trimTimer;
@@ -2734,11 +2751,12 @@ class AppState extends ChangeNotifier {
 
   /// Slider position; actual loudness is converted with AudioEngine.mpvVolume's exponential curve.
   /// 0.72 is about −11 dB, as loud as the default 0.65 before the curve changed.
-  // Volume and mute are stored in prefs, so they survive restarts
-  double volume = ((_prefs()['volume'] as num?) ?? 0.72).toDouble().clamp(
-    0.0,
-    1.0,
-  );
+  // Volume and mute are stored in prefs, so they survive restarts.
+  // A TV has its own system volume, so on a TV the app defaults to full scale
+  // (0 dB); phones and desktops keep the attenuated 0.72 default.
+  double volume = ((_prefs()['volume'] as num?) ?? (tvLayout ? 1.0 : 0.72))
+      .toDouble()
+      .clamp(0.0, 1.0);
   bool muted = _prefs()['muted'] == true;
   Timer? _volumeSave;
 
@@ -3897,13 +3915,15 @@ class AppState extends ChangeNotifier {
     _sync();
   }
 
-  void prev({bool play = true}) {
+  void prev({bool play = true, bool restart = true}) {
     if (queue.isEmpty) return;
     _skipUnavailableOnLoad = true;
     _unavailableLoadFailures = 0;
     // Pressing prev while paused in the app also starts playing right away;
     // MPRIS passes play=false because its Previous method preserves paused state.
-    if (position > 3 || index == 0) {
+    // [restart] false always steps to the previous track (TV long-press prev)
+    // instead of restarting the current one once it is a few seconds in.
+    if ((restart && position > 3) || index == 0) {
       seek(0);
     } else {
       index--;

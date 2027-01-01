@@ -7,9 +7,12 @@ import '../menus.dart';
 import '../shell.dart';
 import '../state.dart';
 import '../theme.dart';
+import '../tv.dart';
 import '../ui.dart';
 import 'common.dart';
 import 'links.dart';
+
+bool get _m => mobileLayout && !tvLayout;
 
 /// An album / single on the artist page.
 class ArtistDisc {
@@ -126,7 +129,9 @@ class _ArtistPageState extends State<ArtistPage> {
     super.dispose();
   }
 
-  /// Round avatar and name of a similar artist.
+  /// Phones only: the Android build on a TV uses the wide layout.
+
+/// Round avatar and name of a similar artist.
   Widget _similarAvatar(ArtistLink s, double size) {
     final app = context.app;
     return Tap(
@@ -157,31 +162,36 @@ class _ArtistPageState extends State<ArtistPage> {
     children: [
       Cover(
         d.avatar,
-        w: mobileLayout ? 88 : 148,
-        h: mobileLayout ? 88 : 148,
-        r: mobileLayout ? 44 : 74,
+        w: tvLayout ? 104 : (_m ? 88 : 148),
+        h: tvLayout ? 104 : (_m ? 88 : 148),
+        r: tvLayout ? 52 : (_m ? 44 : 74),
       ),
-      SizedBox(width: mobileLayout ? 16 : 32),
+      SizedBox(width: _m ? 16 : 32),
       Expanded(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             tx(
               context.l10n.tabArtists,
-              mobileLayout ? 12 : 13,
+              _m ? 12 : 13,
               w: w700,
               f: F.semi,
               c: P.muted,
             ),
             const SizedBox(height: 4),
             Transform.translate(
-              offset: Offset(mobileLayout ? 0 : -2, 0),
-              child: tx(d.name, mobileLayout ? 28 : 60, w: w900, f: F.wide),
+              offset: Offset(_m ? 0 : -2, 0),
+              child: tx(
+                d.name,
+                tvLayout ? 36 : (_m ? 28 : 60),
+                w: w900,
+                f: F.wide,
+              ),
             ),
           ],
         ),
       ),
-      if (!mobileLayout) actions(48),
+      if (!_m) TvFocusFirst(child: actions(tvLayout ? 48 : 48)),
     ],
   );
 
@@ -213,7 +223,7 @@ class _ArtistPageState extends State<ArtistPage> {
             child: SingleChildScrollView(
               controller: _scroll,
               // Phones use tighter margins and end their scroll above the floating chrome
-              padding: mobileLayout
+              padding: _m
                   ? EdgeInsets.fromLTRB(
                       20,
                       4,
@@ -227,7 +237,7 @@ class _ArtistPageState extends State<ArtistPage> {
                   BackBtn(onTap: app.back),
                   const SizedBox(height: 32),
                   FadeIn(
-                    child: mobileLayout
+                    child: _m
                         // Phones: smaller avatar, name beside it, actions underneath
                         ? Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -252,7 +262,7 @@ class _ArtistPageState extends State<ArtistPage> {
                           for (final (i, t) in [
                             for (final t in tabs) (t.$1, '${t.$2.length}'),
                           ].indexed) ...[
-                            if (i > 0) SizedBox(width: mobileLayout ? 18 : 28),
+                            if (i > 0) SizedBox(width: _m ? 18 : 28),
                             Tap(
                               onTap: () {
                                 if (widget.restorationKey.isNotEmpty) {
@@ -270,7 +280,7 @@ class _ArtistPageState extends State<ArtistPage> {
                                   AnimatedDefaultTextStyle(
                                     duration: fast,
                                     style: ts(
-                                      mobileLayout ? 17 : 20,
+                                      _m ? 17 : 20,
                                       w: w700,
                                       f: F.semi,
                                       c: i == tab
@@ -292,7 +302,7 @@ class _ArtistPageState extends State<ArtistPage> {
                           ],
                           const Spacer(),
                           // Over one screen (6 cards) it pages horizontally, with no "All" (phones swipe)
-                          if (tabs[tab].$2.length > 6 && !mobileLayout)
+                          if (tabs[tab].$2.length > 6 && !_m)
                             _DiscPager(
                               key: ValueKey(tab),
                               controller: _disc(tab),
@@ -308,8 +318,8 @@ class _ArtistPageState extends State<ArtistPage> {
                         key: ValueKey(tab),
                         builder: (context, c) {
                           // Phones fit two cards and a hint of the third
-                          final gap = mobileLayout ? 12.0 : 20.0;
-                          final w = mobileLayout
+                          final gap = _m ? 12.0 : 20.0;
+                          final w = _m
                               ? (c.maxWidth - gap * 1.5) / 2.5
                               : (c.maxWidth - gap * 5) / 6;
                           final discs = tabs[tab].$2;
@@ -325,7 +335,7 @@ class _ArtistPageState extends State<ArtistPage> {
                                 controller: _disc(tab),
                                 scrollDirection: Axis.horizontal,
                                 padding: EdgeInsets.zero,
-                                physics: discs.length > (mobileLayout ? 2 : 6)
+                                physics: discs.length > (_m ? 2 : 6)
                                     ? null
                                     : const NeverScrollableScrollPhysics(),
                                 itemCount: discs.length,
@@ -349,7 +359,7 @@ class _ArtistPageState extends State<ArtistPage> {
                     const SizedBox(height: 40),
                     SectionTitle(context.l10n.artistSimilar),
                     const SizedBox(height: 12),
-                    if (mobileLayout)
+                    if (_m)
                       Row(
                         children: [
                           for (final (i, s)
@@ -398,7 +408,7 @@ class _ArtistPageState extends State<ArtistPage> {
                       Positioned.fill(
                         child: Padding(
                           padding: EdgeInsets.symmetric(
-                            horizontal: mobileLayout ? 16 : 40,
+                            horizontal: _m ? 16 : 40,
                           ),
                           child: Row(
                             children: [
@@ -410,7 +420,7 @@ class _ArtistPageState extends State<ArtistPage> {
                                 child: tx(d.name, 20, w: w800, f: F.wide),
                               ),
                               // Phones keep the bar to back, avatar and name
-                              if (!mobileLayout) ...[
+                              if (!_m) ...[
                                 const Spacer(),
                                 actions(40),
                               ],
@@ -548,12 +558,12 @@ class _TopState extends State<_Top> {
     final hot = _all ? d.hot : d.hot.take(5).toList();
     // Phones put the latest release above the hot songs instead of beside them
     return Flex(
-      direction: mobileLayout ? Axis.vertical : Axis.horizontal,
+      direction: _m ? Axis.vertical : Axis.horizontal,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (l != null) ...[
           SizedBox(
-            width: mobileLayout ? double.infinity : 400,
+            width: _m ? double.infinity : 400,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -571,9 +581,9 @@ class _TopState extends State<_Top> {
                       curve: Curves.easeOutCubic,
                       offset: Offset(0, h ? -4 / 276 : 0),
                       child: Container(
-                        width: mobileLayout ? double.infinity : 400,
-                        height: mobileLayout ? 236 : 276,
-                        padding: EdgeInsets.all(mobileLayout ? 16 : 22),
+                        width: _m ? double.infinity : 400,
+                        height: _m ? 236 : 276,
+                        padding: EdgeInsets.all(_m ? 16 : 22),
                         decoration: squircle(
                           28,
                           // Card background is taken from the latest album cover
@@ -595,8 +605,8 @@ class _TopState extends State<_Top> {
                               children: [
                                 Cover(
                                   l.cover,
-                                  w: mobileLayout ? 96 : 140,
-                                  h: mobileLayout ? 96 : 140,
+                                  w: _m ? 96 : 140,
+                                  h: _m ? 96 : 140,
                                   r: 14,
                                 ),
                                 const SizedBox(width: 22),
@@ -676,10 +686,10 @@ class _TopState extends State<_Top> {
               ],
             ),
           ),
-          SizedBox(width: 56, height: mobileLayout ? 36 : 0),
+          SizedBox(width: 56, height: _m ? 36 : 0),
         ],
         if (d.hot.isNotEmpty)
-          if (mobileLayout)
+          if (_m)
             _hotColumn(d, hot)
           else
             Expanded(child: _hotColumn(d, hot)),
@@ -710,8 +720,8 @@ class _HotRow extends StatelessWidget {
           minWidth: box.maxWidth + 24,
           child: Tap(
             // Phones have no double tap: one tap plays
-            onTap: mobileLayout ? play : null,
-            onDoubleTap: mobileLayout ? null : play,
+            onTap: (_m || tvLayout) ? play : null,
+            onDoubleTap: (_m || tvLayout) ? null : play,
             onMenu: (p) => showMenu(context, p, trackMenu(context, track)),
             builder: (_, h, _) => AnimatedContainer(
               duration: fast,

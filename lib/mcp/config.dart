@@ -74,26 +74,14 @@ class McpConfig {
   final String token;
 
   /// Whether to listen on all IPv4 interfaces so other devices on the LAN can
-  /// connect. Always requires a Bearer token; see [normalized].
+  /// connect. Bearer token auth stays optional: LAN mode is meant for trusted
+  /// private networks, so turning it on does not require (or generate) a token.
   final bool lan;
 
-  /// Returns a copy that satisfies the LAN invariants: LAN access always
-  /// requires a Bearer token, generating one when missing. The plain
-  /// constructor and `const` instances are left as written; every entry point
-  /// that persists or applies a config goes through this.
-  McpConfig normalized() {
-    if (!lan) return this;
-    if (requireAuth && token.isNotEmpty) return this;
-    return McpConfig(
-      enabled: enabled,
-      port: port,
-      lazyLoading: lazyLoading,
-      readOnly: readOnly,
-      requireAuth: true,
-      token: token.isEmpty ? generateToken() : token,
-      lan: true,
-    );
-  }
+  /// Returns a copy that satisfies the config invariants. Auth is optional in
+  /// every mode, so nothing is forced here; kept as the single normalization
+  /// point every entry point that persists or applies a config goes through.
+  McpConfig normalized() => this;
 
   /// Loopback endpoint for clients on this device.
   String get endpointUrl => 'http://127.0.0.1:$port/mcp';

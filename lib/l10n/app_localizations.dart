@@ -2215,13 +2215,13 @@ abstract class AppLocalizations {
   /// Hint shown when LAN access is on; describes the security restrictions
   ///
   /// In zh, this message translates to:
-  /// **'监听所有网卡，强制要求 Bearer Token；携带 Origin 头的浏览器请求会被拒绝'**
+  /// **'监听所有网卡，同一局域网内的 AI 客户端可直接连接（无需 Token）；携带 Origin 头的浏览器请求会被拒绝'**
   String get mcpLanHintOn;
 
   /// Hint shown when LAN access is off; explains what turning it on does
   ///
   /// In zh, this message translates to:
-  /// **'仅监听 127.0.0.1；开启后同一局域网内的 AI 客户端可直接连接（会强制启用 Bearer Token）'**
+  /// **'仅监听 127.0.0.1；开启后同一局域网内的 AI 客户端可直接连接（无需 Token）'**
   String get mcpLanHintOff;
 
   /// Label and copy-dialog name for the LAN endpoint URL
@@ -2235,12 +2235,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'未检测到局域网 IPv4 地址'**
   String get mcpLanNoAddress;
-
-  /// Hint for the Bearer token switch while LAN access locks it on
-  ///
-  /// In zh, this message translates to:
-  /// **'局域网访问时强制开启'**
-  String get mcpLanTokenForced;
 
   /// No description provided for @mcpHttpConfigTitle.
   ///

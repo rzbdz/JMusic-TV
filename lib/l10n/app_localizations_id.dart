@@ -1172,20 +1172,17 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get mcpLanHintOn =>
-      'Mendengarkan di semua antarmuka dengan token Bearer wajib; permintaan browser dengan header Origin ditolak';
+      'Mendengarkan di semua antarmuka agar klien AI di LAN yang sama bisa terhubung langsung (tanpa token); permintaan browser dengan header Origin ditolak';
 
   @override
   String get mcpLanHintOff =>
-      'Hanya mendengarkan di 127.0.0.1; aktifkan agar klien AI di LAN yang sama bisa terhubung langsung (memaksa autentikasi token Bearer)';
+      'Hanya mendengarkan di 127.0.0.1; aktifkan agar klien AI di LAN yang sama bisa terhubung langsung (tanpa token)';
 
   @override
   String get mcpLanUrl => 'Alamat LAN';
 
   @override
   String get mcpLanNoAddress => 'Alamat IPv4 LAN tidak ditemukan';
-
-  @override
-  String get mcpLanTokenForced => 'Selalu aktif selama akses LAN diaktifkan';
 
   @override
   String get mcpHttpConfigTitle => 'Konfigurasi klien (Streamable HTTP)';
