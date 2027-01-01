@@ -11,7 +11,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yesplaymusic/data.dart';
+import 'package:yesplaymusic/music/eq.dart';
 import 'package:yesplaymusic/music/models.dart' as m;
+import 'package:yesplaymusic/music/player.dart';
 import 'package:yesplaymusic/music/source.dart';
 import 'package:yesplaymusic/pages/now_playing.dart';
 import 'package:yesplaymusic/state.dart';
@@ -31,10 +33,75 @@ class _LyricsSource extends Source {
   m.SourceInfo get info => const m.SourceInfo(id: 'test', name: 'Test');
 
   @override
-  Set<String> get ops => const {Op.lyrics};
+  Set<String> get ops => const {Op.lyrics, Op.stream};
 
   @override
   Future<m.Lyrics> lyrics(String id) async => m.Lyrics(lrc: _lrc);
+
+  @override
+  Future<m.AudioStream> stream(String id, {String quality = 'high'}) async =>
+      m.AudioStream(url: 'file:///music/$id.mp3', type: 'mp3');
+}
+
+/// No-op playback engine: keeps [AppState.playing] under the test's control
+/// and never advances the position on its own.
+class _FakeEngine implements PlaybackEngine {
+  @override
+  void Function(Duration)? onPosition, onDuration;
+  @override
+  void Function(bool)? onPlaying;
+  @override
+  void Function()? onCompleted;
+  @override
+  void Function(String)? onError;
+  @override
+  void Function(String key)? onAdvanced;
+  @override
+  String? queuedKey;
+  @override
+  Duration duration = Duration.zero;
+
+  @override
+  Future<Duration> readDuration() async => duration;
+
+  @override
+  Future<void> open(
+    m.AudioStream s, {
+    required String key,
+    bool play = true,
+    Duration? start,
+    String rg = 'no',
+    double gainDb = 0,
+  }) async {}
+
+  @override
+  Future<void> queueNext(
+    m.AudioStream s, {
+    required String key,
+    String rg = 'no',
+    double gainDb = 0,
+  }) async => queuedKey = key;
+
+  @override
+  Future<void> dropQueued() async => queuedKey = null;
+  @override
+  Future<void> setReplayGain(String rg, double gainDb) async {}
+  @override
+  Future<void> setEq(EqSettings s) async {}
+  @override
+  Future<void> play() async {}
+  @override
+  Future<void> pause() async {}
+  @override
+  Future<void> seek(Duration d) async {}
+  @override
+  Future<void> setVolume(double v) async {}
+  @override
+  Future<void> setFade(double f) async {}
+  @override
+  Future<void> stop() async {}
+  @override
+  Future<void> dispose() async {}
 }
 
 const _lrc =
@@ -87,6 +154,7 @@ void main() {
   setUpAll(prepareEnv);
 
   setUp(() {
+    AppState.engineFactory = _FakeEngine.new;
     app = AppState();
     app.clearQueue();
     app.sources.add(_LyricsSource(_lrc));
@@ -95,6 +163,7 @@ void main() {
   tearDown(() {
     tvLayout = false;
     app.dispose();
+    AppState.engineFactory = AudioEngine.new;
   });
 
   Future<void> settle(WidgetTester t) async {
