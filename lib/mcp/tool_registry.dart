@@ -223,6 +223,43 @@ class McpSession {
   }
 }
 
+String _verboseLevel(Object? verbose) {
+  if (verbose == null || verbose == false) return 'brief';
+  if (verbose == true) return 'full';
+  final s = verbose.toString().trim().toLowerCase();
+  switch (s) {
+    case '':
+    case 'false':
+    case 'brief':
+    case 'default':
+    case 'compact':
+    case 'minimal':
+      return 'brief';
+    case 'true':
+    case 'full':
+    case 'verbose':
+    case 'normal':
+    case 'all':
+      return 'full';
+    case 'dev':
+    case 'developer':
+      return 'dev';
+    case 'debug':
+    case 'trace':
+      return 'debug';
+  }
+  throw ArgumentError(
+    'Unknown verbose level "$s". Use brief, full, dev or debug.',
+  );
+}
+
+String _resolveCategory(String raw) {
+  final c = raw.trim().toLowerCase();
+  if (c.isEmpty || c == 'all' || c == '*') return '';
+  if (c == 'debug' || c == 'ui' || c == 'settings') return c;
+  return McpToolRegistry.categoryAliases[c] ?? c;
+}
+
 class McpToolRegistry {
   McpToolRegistry(List<McpTool> tools) {
     for (final t in tools) {
@@ -291,47 +328,89 @@ class McpToolRegistry {
     return out;
   }
 
-  /// Lazy discovery entry: lists extended tools and their schemas by category or keyword, optionally unlocking them for this session.
+  /// Category aliases accepted by [discoverTools] (besides real categories: core, ui,
+  /// settings, debug, navigation, lyrics, playlist, library, discovery, radio,
+  /// comments, sources; "all" / "*" means every category).
+  static const Map<String, String> categoryAliases = {
+    'playing': 'core',
+    'playback': 'core',
+    'common': 'core',
+    'nav': 'navigation',
+    'setting': 'settings',
+    'prefs': 'settings',
+    'preferences': 'settings',
+    'dev': 'debug',
+    'developer': 'debug',
+  };
+
+  /// Lazy discovery entry: returns a collapsed tool catalog by default, or lists
+  /// (and optionally unlocks) tools matching a category/query/verbose level.
+  ///
+  /// [verbose]: `false`/`brief` (default) returns only category counts, core tool
+  /// names and session unlock state unless a filter is given; `true`/`full` lists
+  /// every available tool summary; `dev` lists schemas + annotations; `debug`
+  /// additionally lists unavailable tools with their Op requirements and registry
+  /// internals.
   Map<String, Object?> discoverTools(
     AppState app,
     McpConfig config,
     McpSession session, {
     String? category,
     String? query,
-    bool includeSchema = true,
-    bool enable = true,
+    bool? includeSchema,
+    bool? enable,
+    Object? verbose,
   }) {
-    final catFilter = category?.trim().toLowerCase() ?? '';
+    final level = _verboseLevel(verbose);
+    final rawCat = category?.trim().toLowerCase() ?? '';
+    final showAll = rawCat == 'all' || rawCat == '*';
+    final catFilter = _resolveCategory(rawCat);
     final q = query?.trim().toLowerCase() ?? '';
+    final filtered = catFilter.isNotEmpty || showAll || q.isNotEmpty;
+    final verboseAll = level != 'brief';
 
-    final availableLazy = [
+    final available = [
       for (final t in _tools.values)
-        if (!t.core && !t.meta && isAvailable(t, app, config)) t,
+        if (!t.meta && isAvailable(t, app, config)) t,
     ];
 
     final categoryCounts = <String, int>{};
-    for (final t in availableLazy) {
+    for (final t in available) {
       categoryCounts[t.category] = (categoryCounts[t.category] ?? 0) + 1;
     }
 
-    final matched = <McpTool>[];
-    for (final t in availableLazy) {
+    bool matches(McpTool t) {
       if (catFilter.isNotEmpty && t.category.toLowerCase() != catFilter) {
-        continue;
+        return false;
       }
+      if (!filtered) return verboseAll;
       if (q.isNotEmpty) {
         final hay = '${t.name} ${t.category} ${t.description}'.toLowerCase();
-        if (!hay.contains(q)) continue;
+        if (!hay.contains(q)) return false;
       }
-      matched.add(t);
+      return true;
     }
 
+    final pool = level == 'debug'
+        ? [for (final t in _tools.values) if (!t.meta) t]
+        : available;
+    final matched = [
+      for (final t in pool)
+        if (matches(t)) t,
+    ];
+
+    final doEnable = config.lazyLoading && (enable ?? filtered);
     var changed = false;
-    if (enable && config.lazyLoading && matched.isNotEmpty) {
-      if (catFilter.isNotEmpty && q.isEmpty) {
+    if (doEnable && matched.isNotEmpty) {
+      if (catFilter.isNotEmpty &&
+          q.isEmpty &&
+          !showAll &&
+          categoryCounts.containsKey(catFilter)) {
         changed = session.enabledCategories.add(catFilter) || changed;
       }
       for (final t in matched) {
+        if (t.core || t.meta) continue;
+        if (!isAvailable(t, app, config)) continue;
         changed = session.enabledTools.add(t.name) || changed;
       }
       if (changed) {
@@ -339,20 +418,67 @@ class McpToolRegistry {
       }
     }
 
+    final schemaDefault = level == 'brief' ? filtered : level == 'full' ? false : true;
+    final withSchema = includeSchema ?? schemaDefault;
+
+    Map<String, Object?> entry(McpTool t) {
+      if (level == 'brief' || level == 'full') {
+        return withSchema
+            ? {...t.toMcpSchema(), 'category': t.category, 'core': t.core}
+            : t.toSummary();
+      }
+      return {
+        ...t.toMcpSchema(),
+        'category': t.category,
+        'core': t.core,
+        'mutatesData': t.mutatesData,
+        'destructive': t.destructive,
+        'readOnly': t.readOnly,
+        'idempotent': t.idempotent,
+        if (level == 'debug') 'available': isAvailable(t, app, config),
+        if (level == 'debug' && t.requiredOp != null) 'requiredOp': t.requiredOp,
+        if (level == 'debug' && t.anyOps.isNotEmpty) 'anyOps': t.anyOps,
+      };
+    }
+
+    final collapsed = level == 'brief' && !filtered;
+    final unlockedCategories = session.enabledCategories.toList()..sort();
+    final unlockedTools = session.enabledTools.toList()..sort();
+    final coreTools = [
+      for (final t in available)
+        if (t.core) t.name,
+    ];
     return {
       'lazyLoading': config.lazyLoading,
+      'verbose': level,
+      'collapsed': collapsed,
       'categories': categoryCounts,
+      'aliases': categoryAliases,
+      'coreTools': coreTools,
       'matchedCount': matched.length,
       if (changed) 'unlockedInSession': true,
-      'tools': [
-        for (final t in matched)
-          includeSchema
-              ? {...t.toMcpSchema(), 'category': t.category}
-              : t.toSummary(),
-      ],
-      'usage':
-          'Call any discovered tool directly (if your client refreshed tools/list) '
-          'or via ypm_call_tool(name, arguments).',
+      'unlocked': {
+        'categories': unlockedCategories,
+        'tools': unlockedTools,
+      },
+      if (!collapsed) 'tools': [for (final t in matched) entry(t)],
+      if (level == 'debug')
+        'registry': {
+          'total': _tools.length,
+          'available': available.length,
+          'core': available.where((t) => t.core).length,
+          'lazy': available.where((t) => !t.core).length,
+          'meta': _tools.values.where((t) => t.meta).length,
+          'readOnlyMode': config.readOnly,
+        },
+      'usage': collapsed
+          ? 'Catalog collapsed. Call ypm_discover_tools(category: "playing"|"ui"|"settings"|"lyrics"|"playlist"|'
+              '"library"|"discovery"|"radio"|"comments"|"sources"|"navigation"|"debug") or query: "..." '
+              'to list and unlock matching tools; verbose: "full" lists every tool summary, verbose: "dev" adds '
+              'schemas and annotations, verbose: "debug" adds registry internals. Call unlocked tools directly '
+              '(if your client refreshed tools/list) or via ypm_call_tool(name, arguments).'
+          : 'Call any discovered tool directly (if your client refreshed tools/list) '
+              'or via ypm_call_tool(name, arguments).',
     };
   }
 

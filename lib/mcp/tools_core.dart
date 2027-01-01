@@ -613,15 +613,25 @@ List<McpTool> buildCoreTools() => [
     readOnly: true,
     idempotent: true,
     description:
-        'Discover additional YesPlayMusic MCP tools on demand (lazy loading). '
-        'Filter by category (lyrics, playlist, library, discovery, radio, comments, sources, navigation) '
-        'or keyword query. Discovered tools are unlocked for this session and can be called directly or via ypm_call_tool.',
+        'Discover YesPlayMusic MCP tools on demand (lazy loading). '
+        'With no arguments returns a compact catalog: tool counts per category and the default (core) tool names. '
+        'Filter by category (core/playing, ui, settings, debug, navigation, lyrics, playlist, library, discovery, radio, comments, sources, all) '
+        'or keyword query to list matching tools with schemas; matched tools are unlocked for this session and can be called directly or via ypm_call_tool. '
+        'Use verbose: "full" to list every available tool summary, "dev" for schemas with annotations, "debug" for registry internals and unavailable tools.',
     inputSchema: const {
       'type': 'object',
       'properties': {
         'category': {
           'type': 'string',
           'enum': [
+            'core',
+            'playing',
+            'ui',
+            'settings',
+            'setting',
+            'debug',
+            'dev',
+            'navigation',
             'lyrics',
             'playlist',
             'library',
@@ -629,9 +639,10 @@ List<McpTool> buildCoreTools() => [
             'radio',
             'comments',
             'sources',
-            'navigation',
+            'all',
           ],
-          'description': 'Optional toolset category to inspect and unlock.',
+          'description':
+              'Optional toolset category (or alias: playing→core, setting→settings, dev→debug) to inspect and unlock. Use "all" for every category.',
         },
         'query': {
           'type': 'string',
@@ -640,13 +651,24 @@ List<McpTool> buildCoreTools() => [
         },
         'includeSchema': {
           'type': 'boolean',
-          'default': true,
-          'description': 'Include full JSON inputSchema for matched tools.',
+          'description':
+              'Include full JSON inputSchema for matched tools. Default: true with category/query, false for verbose:"full", always true for dev/debug.',
         },
         'enable': {
           'type': 'boolean',
-          'default': true,
-          'description': 'Unlock matched tools in this session and emit notifications/tools/list_changed.',
+          'description':
+              'Unlock matched tools in this session and emit notifications/tools/list_changed. Default: true with category/query, false for unfiltered listings.',
+        },
+        'verbose': {
+          'description':
+              'Detail level: false/"brief" (default: collapsed catalog + counts, or matches when filtered), true/"full" (all tool summaries), "dev" (schemas + annotations), "debug" (registry internals, unavailable tools and required Ops).',
+          'anyOf': [
+            {'type': 'boolean'},
+            {
+              'type': 'string',
+              'enum': ['brief', 'full', 'verbose', 'dev', 'debug'],
+            },
+          ],
         },
       },
       'additionalProperties': false,
@@ -657,8 +679,9 @@ List<McpTool> buildCoreTools() => [
       ctx.session,
       category: _str(args, 'category'),
       query: _str(args, 'query'),
-      includeSchema: _bool(args, 'includeSchema') ?? true,
-      enable: _bool(args, 'enable') ?? true,
+      includeSchema: _bool(args, 'includeSchema'),
+      enable: _bool(args, 'enable'),
+      verbose: args['verbose'],
     ),
   ),
   McpTool(

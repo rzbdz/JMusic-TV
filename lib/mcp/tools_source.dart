@@ -6,6 +6,9 @@ import '../music/source.dart';
 import '../state.dart';
 import 'tool_registry.dart';
 import 'tools_core.dart';
+import 'tools_debug.dart';
+import 'tools_settings.dart';
+import 'tools_ui.dart';
 
 String _str(Map<String, Object?> args, String key, [String fallback = '']) {
   final v = args[key];
@@ -1019,6 +1022,7 @@ List<McpTool> buildLazyTools() => [
   McpTool(
     name: 'navigate_to',
     category: 'navigation',
+    core: true,
     readOnly: false,
     idempotent: true,
     description: 'Navigate the YesPlayMusic UI to a tab/route or open/close the Now Playing overlay.',
@@ -1092,4 +1096,7 @@ List<McpTool> buildLazyTools() => [
       };
     },
   ),
+  ...buildUiTools(),
+  ...buildSettingsTools(),
+  ...buildDebugTools(),
 ];
