@@ -360,7 +360,8 @@ void main() {
   }
 
   /// Opacity of the controls row. NpChromeFade keeps the row mounted: 0 while
-  /// hidden, 1 while shown (both instant under reduceMotion).
+  /// hidden, 1 while shown; it fades in over 280 ms and out over 360 ms even
+  /// on TV, so pump past the fade before asserting the end state.
   double controlsOpacity(WidgetTester t) {
     final row = find.byKey(const ValueKey('tv-np-controls'));
     if (row.evaluate().isEmpty) return -1;
@@ -592,6 +593,9 @@ void main() {
       // Short OK pauses and shows the controls → (2) controls shown + paused:
       // the smallest cover (0.91), only a little under the playing state.
       await showControls(t);
+      // NpCoverArt animates the scale over 300 ms (decelerate) on TV; let
+      // the tween finish before measuring the settled 0.91 geometry.
+      await pumpFor(t, 400);
       final paused = t.getRect(find.byType(Cover));
       expect(paused.width, closeTo(restW * sPaused, 0.5));
       expect(paused.height, closeTo(restW * sPaused, 0.5));
@@ -682,6 +686,7 @@ void main() {
       await press(t, LogicalKeyboardKey.select);
       expect(app.playing, isTrue);
       expect(tvControlsShown, isTrue);
+      await pumpFor(t, 400); // cover scale 0.91 → 0.95 (300 ms)
       final playingShown = t.getRect(find.byType(Cover));
       expect(playingShown.width, closeTo(restW * sShown, 0.5));
       expect(playingShown.height, closeTo(restW * sShown, 0.5));
@@ -736,6 +741,9 @@ void main() {
       await press(t, LogicalKeyboardKey.escape);
       expect(tvControlsShown, isFalse);
       expect(find.byKey(const ValueKey('np-progress-elapsed')), findsNothing);
+      // Cover scale animates back to 1.0 over 300 ms; the chrome fades out
+      // over 360 ms.
+      await pumpFor(t, 400);
       expect(controlsOpacity(t), 0);
       final back = t.getRect(find.byType(Cover));
       expect(back.left, closeTo(edgeX, 0.5));
@@ -783,6 +791,7 @@ void main() {
       await press(t, LogicalKeyboardKey.select);
       expect(app.playing, isFalse);
       expect(tvControlsShown, isTrue);
+      await pumpFor(t, 400); // cover scale 1.0 → 0.91 (300 ms decelerate)
       final shownPaused = t.getRect(find.byType(Cover));
       expect(
         shownPaused.width,
@@ -820,9 +829,11 @@ void main() {
       );
       expect(nextGlyph.color, white);
 
-      // Moving the focus moves the solid fill.
+      // Moving the focus moves the solid fill (the button's focus ink
+      // tweens over 140 ms on TV).
       await press(t, LogicalKeyboardKey.arrowRight);
       expect(tvFocusedControl, 'tv-np-next');
+      await pumpFor(t, 200);
       expect(buttonFill(t, 'tv-np-next').color, white);
       expect(buttonFill(t, 'tv-np-play').color, isNot(white));
       await t.pump(const Duration(seconds: 8));
@@ -930,6 +941,7 @@ void main() {
         expect(app.playing, isTrue);
         expect(tvControlsShown, isTrue);
         expect(t.takeException(), isNull);
+        await pumpFor(t, 400); // settle the cover scale at 0.95 (300 ms)
 
         final cover = t.getRect(find.byType(Cover));
         const s = tvControlsShownScale;
@@ -1101,6 +1113,8 @@ void main() {
       expect(tvControlsShown, isTrue);
       await t.pump(const Duration(seconds: 3)); // 6 s since OK → hidden at 5 s
       expect(tvControlsShown, isFalse);
+      // NpChromeFade fades the chrome out over 360 ms.
+      await pumpFor(t, 400);
       expect(controlsOpacity(t), 0);
       expect(tvFocusedControl, isNull);
 
