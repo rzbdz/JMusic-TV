@@ -7,7 +7,6 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
-import '../../motion.dart';
 import '../../theme.dart' show ba, wa;
 import '../../ui/icons.dart' show Cover;
 
@@ -75,11 +74,11 @@ class _NpCoverArtState extends State<NpCoverArt> with TickerProviderStateMixin {
   static const Curve _scaleCurve = _DecelerateCurve();
 
   // AnimationBehavior.preserve so the scale still runs its full 300 ms on TV
-  // where the system reports animations disabled; reduceMotion collapses it
-  // to zero instead.
+  // where reduceMotion is on by default and the system may report animations
+  // disabled. It is a cheap transform tween, so it always animates.
   late final AnimationController _scaleCtrl = AnimationController(
     vsync: this,
-    duration: motionMs(_kScaleMs),
+    duration: const Duration(milliseconds: _kScaleMs),
     animationBehavior: AnimationBehavior.preserve,
     value: 1,
   );
@@ -136,32 +135,14 @@ class _NpCoverArtState extends State<NpCoverArt> with TickerProviderStateMixin {
     if (widget.scale != old.scale) {
       _scaleFrom = _shownScale;
       _scaleTo = widget.scale;
-      if (reduceMotion) {
-        _scaleCtrl.stop();
-        _scaleCtrl.value = 1;
-      } else {
-        _scaleCtrl.duration = motionMs(_kScaleMs);
-        _scaleCtrl.forward(from: 0);
-      }
+      _scaleCtrl.duration = const Duration(milliseconds: _kScaleMs);
+      _scaleCtrl.forward(from: 0);
     }
     if (widget.coverId != old.coverId) {
-      if (reduceMotion) {
-        // reduceMotion: instant swap, no crossfade.
-        _fadeCtrl.stop();
-        _fadeCtrl.value = 1;
-        _previous = null;
-        _current = widget.coverId;
-      } else {
-        _previous = _current;
-        _current = widget.coverId;
-        _fadeCtrl.duration = const Duration(milliseconds: _kFadeMs);
-        _fadeCtrl.forward(from: 0);
-      }
-    } else if (reduceMotion && _previous != null) {
-      // Preference switched on while a crossfade was in flight.
-      _fadeCtrl.stop();
-      _fadeCtrl.value = 1;
-      _previous = null;
+      _previous = _current;
+      _current = widget.coverId;
+      _fadeCtrl.duration = const Duration(milliseconds: _kFadeMs);
+      _fadeCtrl.forward(from: 0);
     }
   }
 

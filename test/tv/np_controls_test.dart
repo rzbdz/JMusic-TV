@@ -251,8 +251,10 @@ void main() {
       expect(thumb.right, closeTo(800, 0.01));
     });
 
-    testWidgets('under reduceMotion the focus growth is instant', (t) async {
+    testWidgets('under reduceMotion the focus growth still animates over '
+        '150 ms (TV default)', (t) async {
       debugSetReduceMotionPref(kReduceMotionOn);
+      _disablePlatformAnimations(t);
       const base = NpProgressLine(
         progress: 0.5,
         elapsedLabel: '1:23',
@@ -261,6 +263,7 @@ void main() {
         focused: false,
       );
       await t.pumpWidget(_bottomStage(base));
+      expect(t.getRect(find.byKey(_kLine)).height, closeTo(3, 0.01));
       await t.pumpWidget(
         _bottomStage(
           const NpProgressLine(
@@ -272,6 +275,11 @@ void main() {
           ),
         ),
       );
+      await t.pump(const Duration(milliseconds: 60));
+      final mid = t.getRect(find.byKey(_kLine)).height;
+      expect(mid, greaterThan(3.2));
+      expect(mid, lessThan(6.95));
+      await t.pump(const Duration(milliseconds: 100));
       await t.pump();
       expect(t.getRect(find.byKey(_kLine)).height, closeTo(7, 0.01));
       expect(find.byKey(_kThumb), findsOneWidget);
@@ -415,31 +423,40 @@ void main() {
       expect(find.text('chrome'), findsOneWidget);
     });
 
-    testWidgets('instant under reduceMotion', (t) async {
+    testWidgets('still animates under reduceMotion with platform animations '
+        'disabled (TV default)', (t) async {
       debugSetReduceMotionPref(kReduceMotionOn);
+      _disablePlatformAnimations(t);
       Widget stage(bool visible) => Directionality(
         textDirection: TextDirection.ltr,
         child: NpChromeFade(visible: visible, child: const Text('chrome')),
       );
-      await t.pumpWidget(stage(false));
-      await t.pumpWidget(stage(true));
-      await t.pump();
-      final op = t.widget<Opacity>(
+      Opacity opacity() => t.widget<Opacity>(
         find.descendant(of: find.byType(NpChromeFade), matching: find.byType(Opacity)),
       );
-      expect(op.opacity, 1);
+      await t.pumpWidget(stage(false));
+      expect(opacity().opacity, 0);
+
+      await t.pumpWidget(stage(true));
+      await t.pump();
+      expect(opacity().opacity, closeTo(0, 0.001));
+      expect(t.binding.transientCallbackCount, 1);
+      await t.pump(const Duration(milliseconds: 140));
+      expect(opacity().opacity, greaterThan(0.0));
+      expect(opacity().opacity, lessThan(1.0));
+      await t.pump(const Duration(milliseconds: 141));
+      await t.pump();
+      expect(opacity().opacity, closeTo(1, 0.001));
       expect(t.binding.transientCallbackCount, 0);
 
+      // Exit: 360 ms.
       await t.pumpWidget(stage(false));
-      await t.pump();
-      expect(
-        t
-            .widget<Opacity>(
-              find.descendant(of: find.byType(NpChromeFade), matching: find.byType(Opacity)),
-            )
-            .opacity,
-        0,
-      );
+      await t.pump(const Duration(milliseconds: 140));
+      final midOut = opacity().opacity;
+      expect(midOut, greaterThan(0.0));
+      expect(midOut, lessThan(1.0));
+      await t.pump(const Duration(milliseconds: 221));
+      expect(opacity().opacity, closeTo(0, 0.001));
     });
   });
 
@@ -482,6 +499,7 @@ void main() {
 
     testWidgets('focused: solid white fill, dark glyph, 1.07 scale over 140 ms '
         '(preserve on TV)', (t) async {
+      debugSetReduceMotionPref(kReduceMotionOn);
       _disablePlatformAnimations(t);
       Widget btn(bool focused) => _centered(
         NpControlButton(
@@ -509,6 +527,8 @@ void main() {
     });
 
     testWidgets('press scales to 0.972 over 80 ms and fires onTap', (t) async {
+      debugSetReduceMotionPref(kReduceMotionOn);
+      _disablePlatformAnimations(t);
       var taps = 0;
       await t.pumpWidget(
         _centered(
@@ -523,7 +543,11 @@ void main() {
       );
       final g = await t.startGesture(t.getCenter(find.byKey(kBtn)));
       await t.pump();
-      await t.pump(const Duration(milliseconds: 80));
+      await t.pump(const Duration(milliseconds: 40));
+      final midPress = _scaleOf(t, find.byKey(kBtn));
+      expect(midPress, lessThan(1.0));
+      expect(midPress, greaterThan(0.972));
+      await t.pump(const Duration(milliseconds: 40));
       await t.pump();
       expect(_scaleOf(t, find.byKey(kBtn)), closeTo(0.972, 1e-3));
       expect(taps, 0);

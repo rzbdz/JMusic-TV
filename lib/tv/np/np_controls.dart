@@ -17,8 +17,9 @@
 //
 //   NpChromeFade     opacity fade helper for the controls chrome: 280 ms in,
 //                    360 ms out, Cubic(0.39, 0.575, 0.565, 1), preserve
-//                    behaviour; instant under `reduceMotion`. Keeps the child
-//                    in the tree so layout never changes. Optional slide-in.
+//                    behaviour, so it still runs on TV (where reduceMotion is
+//                    on by default). Keeps the child in the tree so layout
+//                    never changes. Optional slide-in.
 //
 //   NpControlButton  Apple Music rounded-square transport button. Unfocused:
 //                    white α .14 fill, white glyph (active → white α .22).
@@ -143,9 +144,7 @@ class _NpProgressBodyState extends State<_NpProgressBody>
 
   void _syncFocus() {
     final target = widget.focused ? 1.0 : 0.0;
-    if (reduceMotion) {
-      if (_focusC.value != target) _focusC.value = target;
-    } else if (_focusC.value != target && !_focusC.isAnimating) {
+    if (_focusC.value != target && !_focusC.isAnimating) {
       _focusC.animateTo(target, duration: _grow, curve: Curves.easeOutCubic);
     } else if (_focusC.isAnimating) {
       // Focus toggled mid-tween: retarget from the current value.
@@ -342,9 +341,8 @@ const List<Shadow> _npTextShadow = [
 /// The child always stays in the tree (so layout never jumps); only opacity
 /// (and an optional vertical slide) animates. Fade-in 280 ms, fade-out 360 ms,
 /// `Cubic(0.39, 0.575, 0.565, 1)`, with [AnimationBehavior.preserve] so the
-/// fade still runs when the TV reports animations disabled. Under
-/// [reduceMotion] the change is instant. While hidden the child ignores
-/// pointers.
+/// fade still runs on TV where [reduceMotion] is on by default and the system
+/// may report animations disabled. While hidden the child ignores pointers.
 class NpChromeFade extends StatelessWidget {
   const NpChromeFade({
     super.key,
@@ -399,10 +397,6 @@ class _NpChromeFadeBodyState extends State<_NpChromeFadeBody>
   void didUpdateWidget(_NpChromeFadeBody old) {
     super.didUpdateWidget(old);
     final target = widget.visible ? 1.0 : 0.0;
-    if (reduceMotion) {
-      if (_c.value != target) _c.value = target;
-      return;
-    }
     if (widget.visible != old.visible) {
       _c.animateTo(
         target,
@@ -456,9 +450,10 @@ const Color _npButtonAccent = Color(0xFFFA2D55);
 /// * [label]: glyph text shown instead of [icon] (e.g. the 译 button).
 /// * [badge]: optional overlay widget pinned to the top-right corner.
 ///
-/// Focus / press tweens use [AnimationBehavior.preserve] (they still run
-/// when the TV reports animations disabled); under [reduceMotion] they are
-/// instant. The button scales up past its box, so the row must not clip.
+/// Focus / press tweens use [AnimationBehavior.preserve], so they still run
+/// on TV (where [reduceMotion] is on by default and the system may report
+/// animations disabled). The button scales up past its box, so the row must
+/// not clip.
 class NpControlButton extends StatelessWidget {
   const NpControlButton({
     super.key,
@@ -556,9 +551,7 @@ class _NpControlButtonBodyState extends State<_NpControlButtonBody>
   void didUpdateWidget(_NpControlButtonBody old) {
     super.didUpdateWidget(old);
     final target = widget.focused ? 1.0 : 0.0;
-    if (reduceMotion) {
-      if (_focusC.value != target) _focusC.value = target;
-    } else if (widget.focused != old.focused) {
+    if (widget.focused != old.focused) {
       _focusC.animateTo(target, duration: _focusDur, curve: Curves.easeOutCubic);
     }
   }
@@ -573,7 +566,7 @@ class _NpControlButtonBodyState extends State<_NpControlButtonBody>
   void _press(bool down) {
     _pressC.animateTo(
       down ? 1.0 : 0.0,
-      duration: reduceMotion ? Duration.zero : _pressDur,
+      duration: _pressDur,
     );
   }
 

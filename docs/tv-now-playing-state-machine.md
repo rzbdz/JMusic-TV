@@ -177,9 +177,10 @@ ours.
   The cover is drawn centred in a fixed slot (`edgeX`, `lyricsTop`, side =
   the rest column width) and scales from its centre over 300 ms decelerate
   `1 − (1 − t)^2.4` (am_atv; the title row's tween uses the same curve;
-  `NpCoverArt` keeps `AnimationBehavior.preserve`, so it still animates when
-  the system reports animations disabled; instant under `reduceMotion`).
-  Cover tracks crossfade 360 ms. The title, artist and heart scale and shift
+  `NpCoverArt` keeps `AnimationBehavior.preserve`, so it still animates on
+  TV even under `reduceMotion` and when the system reports animations
+  disabled). Cover tracks crossfade 360 ms (also preserve). The title, artist
+  and heart scale and shift
   with it; the boxes are calibrated on level (3), and (2) shares the exact
   same box geometry (`sBox = 0.95`) — boxes never move between (2) and (3).
   Long (two-line) titles shrink the whole left column slot in small steps so
@@ -209,7 +210,8 @@ ours.
 - **Buttons** (`NpControlButton` inside `NpChromeFade`): the row stays
   mounted in a permanent slot under the title/artist at the controls-shown
   geometry and fades in 280 ms / out 360 ms `Cubic(0.39, 0.575, 0.565, 1)`
-  (preserve; instant under `reduceMotion`; hidden → `IgnorePointer`).
+  (preserve, so it still runs on TV under `reduceMotion`; hidden →
+  `IgnorePointer`).
   Rounded squares (play 1.15× larger), corner radius `0.22 × size` (always
   tighter than the artwork's); the row spans exactly the (scaled) column
   width (`spaceBetween`, first/last button edges == column edges): five
@@ -217,7 +219,8 @@ ours.
   six-button case (`column / 6.95`). Unfocused = white α .14 (α .22 when
   `active` — shuffle / translation on; hover α .20) with a white glyph;
   focused = solid white with a dark glyph (`#141416`), 1.07 scale-up over
-  140 ms, press 0.972 over 80 ms; the glyph is 0.46 × size (0.54 × for
+  140 ms, press 0.972 over 80 ms (both preserve, so they animate on TV even
+  under `reduceMotion`); the glyph is 0.46 × size (0.54 × for
   play); no tray, no mask.
 - **Progress line** (`NpProgressLine`): one persistent edge-to-edge line at
   the bottom (track white α .15, played white α .90). When the controls are
@@ -256,10 +259,14 @@ ours.
   - **Pick**: the picked line is the anchor (crisp, bright) with a rounded
     backdrop (white α .17, radius 16, ±8 px vertical) and the 5 px accent
     marker at the left.
-- `reduceMotion` (TV default): `NpCoverArt`'s scale, `NpChromeFade`,
-  `NpControlButton` focus/press and `NpBackdrop`'s crossfade are instant, the
-  band indicator is static, the title-row tween collapses; the lyric FLIP
-  scroll / emphasis / fade controllers and the like trace and burst use
+- `reduceMotion` (TV default): `NpCoverArt`'s 300 ms scale and 360 ms
+  crossfade, `NpChromeFade`, `NpControlButton` focus/press and
+  `NpProgressLine`'s 150 ms focus grow use `AnimationBehavior.preserve` and
+  ignore `reduceMotion`, so these cheap transform/opacity tweens still play
+  on TV (and when the system reports animations disabled). `NpBackdrop`'s
+  700 ms crossfade stays instant, the band indicator is static (no ticker),
+  and the title-row tween collapses; the lyric FLIP scroll / emphasis / fade
+  controllers and the like trace and burst also use
   `AnimationBehavior.preserve` so they still play in full even when the
   system reports animations disabled. The like-gesture timers are
   timer-based, independent of animation status.

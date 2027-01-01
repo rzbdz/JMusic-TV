@@ -1,5 +1,6 @@
 // NpCoverArt: radius clamp, play/pause scale (preserved with animations
-// disabled), 360 ms track crossfade, reduceMotion instant swap.
+// disabled), 360 ms track crossfade — both still animate on TV under
+// reduceMotion with platform animations disabled.
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -240,9 +241,15 @@ void main() {
   });
 
   group('reduceMotion', () {
-    testWidgets('cover swap is instant and scale jumps', (t) async {
+    testWidgets('scale and crossfade still animate under reduceMotion with '
+        'platform animations disabled (TV default)', (t) async {
       setReduceMotionPref(kReduceMotionOn);
       addTearDown(() => setReduceMotionPref(kReduceMotionAuto));
+      t.binding.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+        t.binding.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
 
       await t.pumpWidget(_host(_art('a', scale: 1.0)));
       expect(find.byType(Cover), findsOneWidget);
@@ -250,16 +257,36 @@ void main() {
 
       await t.pumpWidget(_host(_art('b', scale: 0.91)));
       await t.pump();
+      expect(find.byType(Cover), findsNWidgets(2));
+      expect(_renderedScale(t), closeTo(1.0, 1e-3));
+
+      await t.pump(const Duration(milliseconds: 150));
+      final mid = _renderedScale(t);
+      expect(mid, greaterThan(0.91));
+      expect(mid, lessThan(1.0));
+      final fade = t.widget<FadeTransition>(find.byType(FadeTransition).first);
+      expect(fade.opacity.value, greaterThan(0.0));
+      expect(fade.opacity.value, lessThan(1.0));
+
+      await t.pump(const Duration(milliseconds: 150));
+      expect(_renderedScale(t), closeTo(0.91, 1e-6));
+      // 360 ms crossfade: still two layers at 300 ms.
+      expect(find.byType(Cover), findsNWidgets(2));
+
+      await t.pump(const Duration(milliseconds: 60));
+      await t.pump(const Duration(milliseconds: 1));
+      await t.pump();
       expect(find.byType(Cover), findsOneWidget);
       expect(t.widget<Cover>(find.byType(Cover)).id, 'b');
-      expect(find.byKey(const ValueKey('np-cover-layer-1')), findsNothing);
-      expect(_renderedScale(t), closeTo(0.91, 1e-6));
     });
 
-    testWidgets('restores normal motion afterwards', (t) async {
+    testWidgets('motion pref on → off keeps animating', (t) async {
       setReduceMotionPref(kReduceMotionOn);
       await t.pumpWidget(_host(_art('a', scale: 1.0)));
       await t.pumpWidget(_host(_art('b', scale: 0.91)));
+      await t.pump();
+      expect(find.byType(Cover), findsNWidgets(2));
+      await t.pump(const Duration(milliseconds: 400));
       await t.pump();
       expect(find.byType(Cover), findsOneWidget);
 
