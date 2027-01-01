@@ -43,7 +43,8 @@ class TvPageSections {
   const TvPageSections(this.rows, this.content);
 
   /// Header rows from top to bottom. The last one is the primary row directly
-  /// above the content (e.g. the library's tab bar).
+  /// above the content (e.g. the library's sort/filter row; its tab row is
+  /// the row above that).
   final List<FocusScopeNode> rows;
 
   /// The page content (lists, grids, shelves).
@@ -81,7 +82,8 @@ class TvPageSectionsScope extends InheritedWidget {
 /// Each header row and the content get their own focus scope, so Flutter's
 /// geometric traversal only moves between the items of one row (or inside the
 /// content) and the shell action moves between the rows themselves:
-///   content UP at its top edge     -> last header row (primary tabs)
+///   content UP at its top edge     -> last header row (the row directly
+///                                     above the content, e.g. sort/filter)
 ///   header row UP / DOWN           -> adjacent header row, or the content
 ///   header row DOWN at the last row-> content (remembered item, or the first)
 ///   LEFT at the start of any row   -> rail

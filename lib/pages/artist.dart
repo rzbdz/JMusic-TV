@@ -195,6 +195,13 @@ class _ArtistPageState extends State<ArtistPage> {
     ],
   );
 
+  void _selectTab(int i) {
+    if (widget.restorationKey.isNotEmpty) {
+      _memory.writeValue('${widget.restorationKey}|tab', i);
+    }
+    setState(() => _tab = i);
+  }
+
   @override
   Widget build(BuildContext context) {
     final app = context.app;
@@ -259,46 +266,54 @@ class _ArtistPageState extends State<ArtistPage> {
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
-                          for (final (i, t) in [
-                            for (final t in tabs) (t.$1, '${t.$2.length}'),
-                          ].indexed) ...[
-                            if (i > 0) SizedBox(width: _m ? 18 : 28),
-                            Tap(
-                              onTap: () {
-                                if (widget.restorationKey.isNotEmpty) {
-                                  _memory.writeValue(
-                                    '${widget.restorationKey}|tab',
-                                    i,
-                                  );
-                                }
-                                setState(() => _tab = i);
-                              },
-                              builder: (_, h, _) => Row(
-                                crossAxisAlignment: CrossAxisAlignment.baseline,
-                                textBaseline: TextBaseline.alphabetic,
-                                children: [
-                                  AnimatedDefaultTextStyle(
-                                    duration: fast,
-                                    style: ts(
-                                      _m ? 17 : 20,
-                                      w: w700,
-                                      f: F.semi,
-                                      c: i == tab
-                                          ? P.ink
-                                          : (h ? P.muted : P.faint),
+                          // TV: the album / singles tabs are a Navigation bar
+                          // (focus = select): the whole bar highlights and
+                          // LEFT/RIGHT switch tabs at once, without OK.
+                          if (tvLayout)
+                            LineTabs(
+                              items: [
+                                for (final t in tabs) (t.$1, '${t.$2.length}'),
+                              ],
+                              selected: tab,
+                              gap: 28,
+                              showLine: false,
+                              onChanged: _selectTab,
+                            )
+                          else ...[
+                            for (final (i, t) in [
+                              for (final t in tabs) (t.$1, '${t.$2.length}'),
+                            ].indexed) ...[
+                              if (i > 0) SizedBox(width: _m ? 18 : 28),
+                              Tap(
+                                onTap: () => _selectTab(i),
+                                builder: (_, h, _) => Row(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.baseline,
+                                  textBaseline: TextBaseline.alphabetic,
+                                  children: [
+                                    AnimatedDefaultTextStyle(
+                                      duration: fast,
+                                      style: ts(
+                                        _m ? 17 : 20,
+                                        w: w700,
+                                        f: F.semi,
+                                        c: i == tab
+                                            ? P.ink
+                                            : (h ? P.muted : P.faint),
+                                      ),
+                                      child: CjkText(t.$1),
                                     ),
-                                    child: CjkText(t.$1),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  tx(
-                                    t.$2,
-                                    13,
-                                    w: w700,
-                                    c: i == tab ? P.muted : P.faint,
-                                  ),
-                                ],
+                                    const SizedBox(width: 6),
+                                    tx(
+                                      t.$2,
+                                      13,
+                                      w: w700,
+                                      c: i == tab ? P.muted : P.faint,
+                                    ),
+                                  ],
+                                ),
                               ),
-                            ),
+                            ],
                           ],
                           const Spacer(),
                           // Over one screen (6 cards) it pages horizontally, with no "All" (phones swipe)

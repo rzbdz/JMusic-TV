@@ -19,14 +19,16 @@ import 'package:yesplaymusic/data.dart';
 import 'package:yesplaymusic/motion.dart';
 import 'package:yesplaymusic/music/models.dart' as m;
 import 'package:yesplaymusic/music/source.dart';
-import 'package:yesplaymusic/pages/common.dart' show LineTabs;
+import 'package:yesplaymusic/pages/common.dart' show LineTabs, TvFilterButton;
 import 'package:yesplaymusic/pages/home_sections.dart'
     show CardGrid, CategoryCards, CategoryChip, ModesSection, Shelf;
+import 'package:yesplaymusic/pages/artist.dart' show ArtistPage;
 import 'package:yesplaymusic/pages/library.dart';
+import 'package:yesplaymusic/pages/playlist.dart' show PlaylistPage;
 import 'package:yesplaymusic/shell.dart';
 import 'package:yesplaymusic/state.dart';
 import 'package:yesplaymusic/tv.dart';
-import 'package:yesplaymusic/ui.dart' show Tap, TextTabs;
+import 'package:yesplaymusic/ui.dart' show PlayPill, Tap, TextTabs;
 
 import '../pages/pages_smoke_test.dart' show appFor, prepareEnv;
 
@@ -76,6 +78,54 @@ class _DemoSource extends Source {
         style: 'grid',
         albums: [for (var i = 0; i < 6; i++) m.Album(id: 'al$i', name: '专辑 $i')],
       ),
+    ],
+  );
+
+  @override
+  Future<m.ArtistPage> artist(String id) async => m.ArtistPage(
+    artist: const m.Artist(id: 'ar1', name: 'Demo Artist'),
+    tracks: [
+      for (var i = 0; i < 5; i++)
+        m.Track(
+          id: 'hot$i',
+          name: 'Hot $i',
+          artists: const [m.Artist(id: 'ar1', name: 'Demo Artist')],
+          source: 'demo',
+          duration: 180000,
+        ),
+    ],
+    albums: [
+      for (var i = 0; i < 3; i++)
+        m.Album(
+          id: 'alb$i',
+          name: 'Album $i',
+          kind: 'album',
+          released: '2020-01-0${i + 1}',
+        ),
+      for (var i = 0; i < 2; i++)
+        m.Album(
+          id: 'sgl$i',
+          name: 'Single $i',
+          kind: 'single',
+          released: '2021-01-0${i + 1}',
+        ),
+    ],
+  );
+
+  @override
+  Future<m.Playlist> playlist(String id) async => m.Playlist(
+    id: id,
+    name: 'Demo Playlist',
+    owner: 'Tester',
+    trackCount: 40,
+    tracks: [
+      for (var i = 0; i < 40; i++)
+        m.Track(
+          id: 'pt$i',
+          name: 'Track ${'$i'.padLeft(2, '0')}',
+          source: 'demo',
+          duration: 180000,
+        ),
     ],
   );
 
@@ -731,4 +781,160 @@ void main() {
     await t.pump(const Duration(seconds: 1));
     expect(t.takeException(), isNull);
   });
+
+  testWidgets('TV playlist page: sort bar is focus = select, OK flips the direction', (
+    t,
+  ) async {
+    final app = AppState()..clearQueue();
+    addTearDown(app.dispose);
+    app.sources.add(_DemoSource());
+    app.setSource('demo');
+    await boot(t, app);
+    app.go(AppState.remoteRoute('playlist', 'demo', 'pl1'));
+    await _frames(t, 12);
+    await _waitFor(t, find.byType(PlaylistPage));
+    await _frames(t, 12);
+    // The page opens on its Play button (TvFocusFirst), no keyboard.
+    expect(find.byType(EditableText), findsNothing);
+    expect(_focusIn<PlayPill>(), isTrue, reason: 'focus: ${_focusedKey()}');
+
+    // DOWN -> the sort row (a Navigation bar): 默认 | 标题 A-Z | 专辑 A-Z.
+    await _press(t, LogicalKeyboardKey.arrowDown);
+    expect(_focusIn<TextTabs>(), isTrue, reason: 'focus: ${_focusedKey()}');
+    TextTabs bar() => t.widget<TextTabs>(find.byType(TextTabs));
+    expect(bar().labels, ['默认', '标题 A-Z', '专辑 A-Z']);
+    final node = FocusManager.instance.primaryFocus;
+
+    // RIGHT / LEFT pick another sort key at once, no OK, focus stays on the bar.
+    await _press(t, LogicalKeyboardKey.arrowRight);
+    expect(bar().selected, 1);
+    await _press(t, LogicalKeyboardKey.arrowRight);
+    expect(bar().selected, 2);
+    // RIGHT at the end of the row stays (nothing to the right of the bar).
+    await _press(t, LogicalKeyboardKey.arrowRight);
+    expect(bar().selected, 2);
+    expect(identical(FocusManager.instance.primaryFocus, node), isTrue);
+
+    // OK flips the direction of the active key: 专辑 A-Z -> 专辑 Z-A.
+    await _press(t, LogicalKeyboardKey.select);
+    expect(bar().labels[2], '专辑 Z-A');
+    expect(bar().selected, 2);
+    expect(identical(FocusManager.instance.primaryFocus, node), isTrue);
+    // OK again flips back.
+    await _press(t, LogicalKeyboardKey.select);
+    expect(bar().labels[2], '专辑 A-Z');
+    expect(identical(FocusManager.instance.primaryFocus, node), isTrue);
+    // Moving to another key leaves it A-Z.
+    await _press(t, LogicalKeyboardKey.arrowLeft);
+    expect(bar().selected, 1);
+    expect(bar().labels[1], '标题 A-Z');
+
+    // LEFT back to 默认; LEFT at the first key goes to the filter button of
+    // the same row, LEFT again goes to the rail.
+    await _press(t, LogicalKeyboardKey.arrowLeft);
+    expect(bar().selected, 0);
+    expect(identical(FocusManager.instance.primaryFocus, node), isTrue);
+    await _press(t, LogicalKeyboardKey.arrowLeft);
+    expect(_focusIn<TvFilterButton>(), isTrue, reason: 'focus: ${_focusedKey()}');
+    await _press(t, LogicalKeyboardKey.arrowLeft);
+    expect(_focusIn<Rail>(), isTrue, reason: 'focus: ${_focusedKey()}');
+
+    // RIGHT from the rail returns to the remembered control (the filter
+    // button); RIGHT again lands on the sort bar, still at 默认.
+    await _press(t, LogicalKeyboardKey.arrowRight);
+    expect(_focusIn<TvFilterButton>(), isTrue, reason: 'focus: ${_focusedKey()}');
+    await _press(t, LogicalKeyboardKey.arrowRight);
+    expect(_focusIn<TextTabs>(), isTrue, reason: 'focus: ${_focusedKey()}');
+    expect(bar().selected, 0);
+
+    // DOWN from the bar -> the first song row; LEFT at the row start -> rail.
+    await _press(t, LogicalKeyboardKey.arrowDown);
+    expect(_inContent(), isTrue, reason: 'focus: ${_focusedKey()}');
+    await _press(t, LogicalKeyboardKey.arrowLeft);
+    expect(_focusIn<Rail>(), isTrue, reason: 'focus: ${_focusedKey()}');
+    await _frames(t, 12);
+    await t.pump(const Duration(seconds: 1));
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('TV artist page: album / singles tabs are a focus = select bar', (
+    t,
+  ) async {
+    final app = AppState()..clearQueue();
+    addTearDown(app.dispose);
+    app.sources.add(_DemoSource());
+    app.setSource('demo');
+    await boot(t, app);
+    app.go(AppState.remoteRoute('artist', 'demo', 'ar1'));
+    await _frames(t, 12);
+    await _waitFor(t, find.byType(ArtistPage));
+    await _frames(t, 12);
+    expect(_focusIn<PageHost>(), isTrue);
+
+    // Reach the tabs row (a Navigation bar above the album discs): DOWN to
+    // the hot tracks, DOWN to the discs below the tabs, LEFT to the first
+    // disc, UP to the tabs.
+    // The page scrolls as the focus moves, so compare the two rects as they
+    // are at the same moment.
+    bool belowTabs() =>
+        (_focusedRect()?.top ?? 0) >
+        t.getRect(find.byType(LineTabs)).top + 10;
+    await _pressUntil(
+      t,
+      LogicalKeyboardKey.arrowDown,
+      belowTabs,
+      max: 8,
+    );
+    expect(belowTabs(), isTrue, reason: 'focus: ${_focusedRect()}');
+    await _pressUntil(
+      t,
+      LogicalKeyboardKey.arrowLeft,
+      () => (_focusedRect()?.left ?? 999) < 130,
+      max: 6,
+    );
+    await _press(t, LogicalKeyboardKey.arrowUp);
+    expect(_focusIn<LineTabs>(), isTrue, reason: 'focus: ${_focusedKey()}');
+    LineTabs bar() => t.widget<LineTabs>(find.byType(LineTabs));
+    expect(bar().selected, 0);
+    final node = FocusManager.instance.primaryFocus;
+
+    // RIGHT switches to 单曲与EP at once (no OK, no per-tab ring) and keeps
+    // the focus on the bar; RIGHT at the end stays.
+    await _press(t, LogicalKeyboardKey.arrowRight);
+    expect(bar().selected, 1);
+    expect(identical(FocusManager.instance.primaryFocus, node), isTrue);
+    await _press(t, LogicalKeyboardKey.arrowRight);
+    expect(bar().selected, 1);
+    expect(identical(FocusManager.instance.primaryFocus, node), isTrue);
+
+    // OK on the tab bar is a no-op.
+    await _press(t, LogicalKeyboardKey.select);
+    expect(bar().selected, 1);
+    expect(identical(FocusManager.instance.primaryFocus, node), isTrue);
+
+    // LEFT back to 专辑; LEFT again goes to the rail; RIGHT returns to the
+    // remembered tab bar.
+    await _press(t, LogicalKeyboardKey.arrowLeft);
+    expect(bar().selected, 0);
+    await _press(t, LogicalKeyboardKey.arrowLeft);
+    expect(_focusIn<Rail>(), isTrue, reason: 'focus: ${_focusedKey()}');
+    await _press(t, LogicalKeyboardKey.arrowRight);
+    expect(_focusIn<LineTabs>(), isTrue, reason: 'focus: ${_focusedKey()}');
+    expect(bar().selected, 0);
+
+    // UP leaves the bar for the latest-release card; DOWN comes back to the
+    // bar and DOWN again to the discs.
+    await _press(t, LogicalKeyboardKey.arrowUp);
+    expect(_focusIn<LineTabs>(), isFalse);
+    expect(_inContent(), isTrue);
+    await _press(t, LogicalKeyboardKey.arrowDown);
+    expect(_focusIn<LineTabs>(), isTrue, reason: 'focus: ${_focusedKey()}');
+    await _press(t, LogicalKeyboardKey.arrowDown);
+    expect(_focusIn<LineTabs>(), isFalse);
+    expect(belowTabs(), isTrue, reason: 'focus: ${_focusedRect()}');
+    await _frames(t, 12);
+    await t.pump(const Duration(seconds: 1));
+    expect(t.takeException(), isNull);
+  });
+
 }
