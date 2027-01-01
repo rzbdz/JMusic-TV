@@ -1024,12 +1024,13 @@ void main() {
       final card = t.getRect(cont);
       // 80-high row, not a 200-high hero.
       expect(card.height, lessThan(100));
-      // Below the heroes, in the same row as 心动模式, to its right (middle column).
+      // Below the heroes, in the same row as 心动模式, to its right. The pair
+      // stretches to fill the row (no empty third column on the right).
       expect(card.top, greaterThan(hero.bottom));
       expect(card.center.dy, closeTo(heart.center.dy, 12));
       expect(card.left, greaterThan(heart.right));
-      expect(card.left, lessThan(modes.center.dx));
-      expect(card.right, greaterThan(modes.center.dx));
+      expect(card.left, closeTo(modes.center.dx + 8, 2));
+      expect(card.right, closeTo(modes.right, 1));
 
       // DOWN from the heroes lands on the small row; RIGHT reaches the card.
       await _enterContent(t);
@@ -1506,9 +1507,10 @@ void main() {
     final avatar = t.getRect(find.byKey(const ValueKey('sidebar-avatar')));
     final cover = t.getRect(find.byKey(const ValueKey('rail-now')));
     final home = t.getRect(find.byKey(const ValueKey('nav-home')));
-    // 40×40 badge at the very top (16 px inset), centred in the 72 px rail —
-    // the same column as the 40 px avatar at the bottom (24 px inset).
-    expect(logo.size, const Size(40, 40));
+    // 48×48 badge (same tile as the tabs) at the very top (16 px inset),
+    // centred in the 72 px rail — the same column as the 40 px avatar at the
+    // bottom (24 px inset).
+    expect(logo.size, const Size(48, 48));
     expect(logo.top, closeTo(16, 0.01));
     expect(logo.center.dx, closeTo(36, 0.01));
     expect(avatar.size, const Size(40, 40));

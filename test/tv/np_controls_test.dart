@@ -105,8 +105,8 @@ void main() {
       expect(decos, hasLength(2));
       final track = (decos[0].decoration as BoxDecoration).color!;
       final played = (decos[1].decoration as BoxDecoration).color!;
-      expect(_alpha(track), closeTo(0.15, 0.001));
-      expect(_alpha(played), closeTo(0.90, 0.001));
+      expect(_alpha(track), closeTo(0.22, 0.001));
+      expect(_alpha(played), closeTo(0.92, 0.001));
 
       expect(find.byKey(_kElapsed), findsNothing);
       expect(find.byKey(_kRemaining), findsNothing);
@@ -216,11 +216,11 @@ void main() {
           .toList();
       expect(
         _alpha((lineDecos[0].decoration as BoxDecoration).color!),
-        closeTo(0.26, 0.001),
+        closeTo(0.30, 0.001),
       );
       expect(
         _alpha((lineDecos[1].decoration as BoxDecoration).color!),
-        closeTo(0.92, 0.001),
+        closeTo(0.96, 0.001),
       );
 
       final elapsed = t.getRect(find.byKey(_kElapsed));
@@ -481,7 +481,7 @@ void main() {
         find.descendant(of: find.byKey(kBtn), matching: find.byType(Ico)),
       );
       expect(ico.color, white);
-      expect(ico.size, closeTo(48 * 0.46, 0.01));
+      expect(ico.size, closeTo(48 * 0.52, 0.01));
 
       await t.pumpWidget(
         _centered(
@@ -575,7 +575,7 @@ void main() {
       final primaryIco = t.widget<Ico>(
         find.descendant(of: find.byKey(kBtn), matching: find.byType(Ico)),
       );
-      expect(primaryIco.size, greaterThan(48 * 0.46));
+      expect(primaryIco.size, greaterThan(48 * 0.52));
 
       await t.pumpWidget(
         _centered(

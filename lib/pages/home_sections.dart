@@ -199,14 +199,20 @@ class ModesSection extends StatelessWidget {
             ),
           ),
         for (var r = 0; r < rows.length; r += perRow) ...[
-          if (r > 0 || heroes.isNotEmpty)
-            SizedBox(height: _phone ? 12 : 24),
+          if (r > 0 || heroes.isNotEmpty) SizedBox(height: _phone ? 12 : 24),
           SizedBox(
             height: 80,
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                for (var i = r; i < r + perRow; i++) ...[
+                // A single row that holds fewer than perRow cards (e.g. the
+                // Heartbeat + Continue Playing pair) stretches its cards to
+                // fill the row instead of leaving an empty column on the right.
+                for (
+                  var i = r;
+                  i < (rows.length < perRow ? rows.length : r + perRow);
+                  i++
+                ) ...[
                   if (i > r) const SizedBox(width: 16),
                   Expanded(
                     child: i < rows.length
@@ -324,12 +330,13 @@ class _CoversHero extends StatelessWidget {
                     app.playPlaylist(src, mode.playlist, shuffled: true),
               ),
             ),
-      cursor: activate == null
-          ? MouseCursor.defer
-          : SystemMouseCursors.click,
+      cursor: activate == null ? MouseCursor.defer : SystemMouseCursors.click,
       builder: (_, h, _) => AnimatedContainer(
         duration: fast,
-        decoration: squircle(20, color: h && activate != null ? _cardHover : _card),
+        decoration: squircle(
+          20,
+          color: h && activate != null ? _cardHover : _card,
+        ),
         clipBehavior: Clip.antiAlias,
         child: LayoutBuilder(
           builder: (context, c) => Stack(
@@ -751,7 +758,9 @@ class _ContinueHero extends StatelessWidget {
                 children: [
                   PlayingBars(playing: app.playing, rest: 0.7),
                   const SizedBox(width: 8),
-                  Flexible(child: tx(t.title, 12, w: w700, c: accent)),
+                  Flexible(
+                    child: tx(t.title, 12, w: w700, c: accent),
+                  ),
                 ],
               ),
               title: l.homeContinueTitle,
@@ -963,8 +972,7 @@ class _ShelfState extends State<Shelf> {
           image: ts[i].cover,
           title: ts[i].title,
           sub: ts[i].artist,
-          onTap: () =>
-              app.playList(ts, start: i, name: s.title, single: true),
+          onTap: () => app.playList(ts, start: i, name: s.title, single: true),
           onMenu: (p) => showMenu(context, p, trackMenu(context, ts[i])),
         ),
       for (final a in s.artists)

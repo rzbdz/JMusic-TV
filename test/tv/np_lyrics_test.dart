@@ -203,26 +203,26 @@ void main() {
     final a6 = _mainStyle(tester, 6).color!.a;
     final a7 = _mainStyle(tester, 7).color!.a;
     expect(a4, closeTo(0.96, 0.01));
-    expect(a5, closeTo(0.42, 0.01));
-    expect(a6, closeTo(0.34, 0.01));
-    expect(a7, closeTo(0.28, 0.01));
+    expect(a5, closeTo(0.36, 0.01));
+    expect(a6, closeTo(0.28, 0.01));
+    expect(a7, closeTo(0.23, 0.01));
     expect(a4 > a5 && a5 > a6 && a6 > a7, isTrue);
-    expect(npLyricRowAlpha(4), closeTo(0.25, 1e-9));
+    expect(npLyricRowAlpha(4), closeTo(0.20, 1e-9));
     expect(npLyricRowAlpha(8), lessThan(npLyricRowAlpha(4)));
-    expect(_mainStyle(tester, 8).color!.a, closeTo(0.25, 0.01));
+    expect(_mainStyle(tester, 8).color!.a, closeTo(0.20, 0.01));
     // Neighbour style: smaller, w700.
     final n = _mainStyle(tester, 5);
-    expect(n.fontSize, closeTo(50.4 * 0.64, 0.05));
+    expect(n.fontSize, closeTo(50.4 * 0.67, 0.05));
     expect(n.fontWeight, FontWeight.w700);
     // Translations: active sub .70, neighbour sub .40 → dimmer further out.
     final s4 = _subStyle(tester, 4);
     final s5 = _subStyle(tester, 5);
     final s6 = _subStyle(tester, 6);
-    expect(s4.fontSize, closeTo(50.4 * 0.62, 0.05));
+    expect(s4.fontSize, closeTo(50.4 * 0.70, 0.05));
     expect(s4.color!.a, closeTo(0.70, 0.01));
     expect(s5.color!.a, closeTo(0.40, 0.01));
-    expect(s6.color!.a, closeTo(0.40 * 0.34 / 0.42, 0.02));
-    expect(s5.fontSize, closeTo(50.4 * 0.64 * 0.70, 0.05));
+    expect(s6.color!.a, closeTo(0.40 * 0.28 / 0.36, 0.02));
+    expect(s5.fontSize, closeTo(50.4 * 0.67 * 0.70, 0.05));
     expect(s4.color!.a > s5.color!.a && s5.color!.a > s6.color!.a, isTrue);
 
     // Pick mode: rows above the picked anchor are visible and dim by
@@ -230,10 +230,10 @@ void main() {
     await _start(tester, rows: _zh, singing: 4, picked: 6);
     expect(find.byKey(const ValueKey('np-lyric-5')), findsOneWidget);
     expect(find.byKey(const ValueKey('np-lyric-3')), findsOneWidget);
-    expect(_mainStyle(tester, 5).color!.a, closeTo(0.42, 0.01));
+    expect(_mainStyle(tester, 5).color!.a, closeTo(0.36, 0.01));
     expect(_mainStyle(tester, 4).color!.a, closeTo(0.96, 0.01)); // still singing
-    expect(_mainStyle(tester, 3).color!.a, closeTo(0.28, 0.01)); // distance 3
-    expect(_mainStyle(tester, 7).color!.a, closeTo(0.42, 0.01));
+    expect(_mainStyle(tester, 3).color!.a, closeTo(0.23, 0.01)); // distance 3
+    expect(_mainStyle(tester, 7).color!.a, closeTo(0.36, 0.01));
   });
 
   testWidgets('non-current rows are blurred, active is crisp, sigma steps by distance', (tester) async {
@@ -279,7 +279,8 @@ void main() {
     }
     expect(npLyricBlurSigma(2, neighbour), closeTo(base * 1.7, 1e-6));
     expect(npLyricBlurSigma(3, neighbour), closeTo(base * 2.4, 1e-6));
-    expect(npLyricBlurSigma(9, neighbour), closeTo(base * 3, 1e-6));
+    // 3× the base (≈ 3.04 px at 720p) hits the 3 px cap.
+    expect(npLyricBlurSigma(9, neighbour), 3.0);
     // Hard cap at 3 px for huge sizes.
     expect(npLyricBlurSigma(4, 80.0), 3.0);
   });

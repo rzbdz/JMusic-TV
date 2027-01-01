@@ -54,12 +54,12 @@ class NpLyricRow {
 /// Row opacity for a non-active row at [distance] from the anchor (1 = nearest).
 @visibleForTesting
 double npLyricRowAlpha(int distance) {
-  if (distance <= 1) return 0.42;
-  if (distance == 2) return 0.34;
-  if (distance == 3) return 0.28;
-  if (distance == 4) return 0.25;
-  if (distance == 5) return 0.22;
-  return 0.20;
+  if (distance <= 1) return 0.36;
+  if (distance == 2) return 0.28;
+  if (distance == 3) return 0.23;
+  if (distance == 4) return 0.20;
+  if (distance == 5) return 0.18;
+  return 0.16;
 }
 
 /// Stepwise blur sigma for a row [distance] lines from the anchor.
@@ -87,8 +87,12 @@ double npLyricBlurSigma(
 /// Gradient stops of the viewport fade mask: top 9 % transparent → opaque,
 /// bottom [bottomFade] opaque → transparent.
 @visibleForTesting
-List<double> npLyricsFadeStops(double bottomFade) =>
-    [0.0, NpLyricsView.topFadeFactor, 1.0 - bottomFade, 1.0];
+List<double> npLyricsFadeStops(double bottomFade) => [
+  0.0,
+  NpLyricsView.topFadeFactor,
+  1.0 - bottomFade,
+  1.0,
+];
 
 /// The DST_IN fade mask over the lyric rows.
 @visibleForTesting
@@ -173,8 +177,8 @@ class NpLyricsView extends StatefulWidget {
   static double activeMainSizeFor(double h) =>
       (h * 0.070).clamp(38.0, 60.0).toDouble();
 
-  static const double neighbourScale = 0.64; // 32.3 px at 720
-  static const double activeSubScale = 0.62; // 31.2 px at 720
+  static const double neighbourScale = 0.67; // 33.8 px at 720
+  static const double activeSubScale = 0.70; // 35.3 px at 720
   static const double neighbourSubScale = 0.70; // 22.6 px at 720
   static const double mainLineHeight = 1.24;
   static const double subLineHeight = 1.32;
@@ -218,7 +222,7 @@ const double _backdropAlpha = 0.17;
 
 // Build window around the anchor and off-screen overscan.
 const int _kWindow = 8;
-const double _kOverscan = 180;
+const double _kOverscan = 260;
 
 typedef _Metrics = ({
   double active,
@@ -235,8 +239,14 @@ TextStyle _lyricStyle(
   required double h,
   required double ls,
 }) {
-  return ts(size, w: w, c: c, f: F.wide, h: h, ls: ls)
-      .copyWith(shadows: _softTextShadow);
+  return ts(
+    size,
+    w: w,
+    c: c,
+    f: F.wide,
+    h: h,
+    ls: ls,
+  ).copyWith(shadows: _softTextShadow);
 }
 
 double _measureHeight(String text, TextStyle style, double maxW) {
@@ -390,7 +400,11 @@ class _NpLyricsViewState extends State<NpLyricsView>
       return;
     }
     final oldAnchor = _anchorFor(old.picked, old.singing, old.rows.length);
-    final newAnchor = _anchorFor(widget.picked, widget.singing, widget.rows.length);
+    final newAnchor = _anchorFor(
+      widget.picked,
+      widget.singing,
+      widget.rows.length,
+    );
     if (newAnchor != oldAnchor || old.picked != widget.picked) {
       final oldGeo = _geom;
       if (oldGeo == null ||
@@ -525,7 +539,9 @@ class _NpLyricsViewState extends State<NpLyricsView>
       final subSize = big ? m.activeSub : m.neighbourSub;
       // The picked row's text starts after the marker + gap (19 px) instead
       // of the plain 14 px left pad.
-      final pickedExtra = picked ? (_markerL + _markerW + _markerGap - _padL) : 0;
+      final pickedExtra = picked
+          ? (_markerL + _markerW + _markerGap - _padL)
+          : 0;
       final textW = size.width - _padL - _padR - pickedExtra;
       final mainStyle = _lyricStyle(
         mainSize,
@@ -552,24 +568,26 @@ class _NpLyricsViewState extends State<NpLyricsView>
       final subAlpha = big
           ? NpLyricsView.activeSubAlpha
           : (NpLyricsView.neighbourSubAlpha *
-                  npLyricRowAlpha(dist) /
-                  0.42)
-              .clamp(0.0, NpLyricsView.neighbourSubAlpha)
-              .toDouble();
+                    npLyricRowAlpha(dist) /
+                    npLyricRowAlpha(1))
+                .clamp(0.0, NpLyricsView.neighbourSubAlpha)
+                .toDouble();
       final sigma = crisp
           ? 0.0
           : npLyricBlurSigma(dist, m.neighbour, factor: w.blurSigmaFactor);
-      geos.add(_RowGeo(
-        top: y,
-        height: height,
-        big: big,
-        picked: picked,
-        mainSize: mainSize,
-        subSize: subSize,
-        alpha: alpha,
-        subAlpha: subAlpha,
-        blurSigma: sigma,
-      ));
+      geos.add(
+        _RowGeo(
+          top: y,
+          height: height,
+          big: big,
+          picked: picked,
+          mainSize: mainSize,
+          subSize: subSize,
+          alpha: alpha,
+          subAlpha: subAlpha,
+          blurSigma: sigma,
+        ),
+      );
       y += height + m.rowGap;
     }
     return _Geom(rows: geos, metrics: m, anchor: anchor, size: size);
@@ -637,27 +655,28 @@ class _NpLyricsViewState extends State<NpLyricsView>
           ? NpLyricsView.staggerDelayMs(i - anchor).toDouble()
           : 0.0;
       final span = _scrollMs - delay;
-      final t =
-          span <= 0 ? 1.0 : ((elapsed - delay) / span).clamp(0.0, 1.0);
+      final t = span <= 0 ? 1.0 : ((elapsed - delay) / span).clamp(0.0, 1.0);
       return fromDy * (1 - _kScrollCurve.transform(t));
     }
 
     final children = <Widget>[];
     if (picked != null && picked >= 0 && picked < g.rows.length) {
       final pg = g.rows[picked];
-      children.add(Positioned(
-        key: const ValueKey('np-lyrics-picked'),
-        left: 0,
-        top: screenTop(picked) + dyFor(picked) - _backdropV,
-        width: size.width,
-        height: pg.height + _backdropV * 2,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: wa(_backdropAlpha),
-            borderRadius: BorderRadius.circular(_backdropRadius),
+      children.add(
+        Positioned(
+          key: const ValueKey('np-lyrics-picked'),
+          left: 0,
+          top: screenTop(picked) + dyFor(picked) - _backdropV,
+          width: size.width,
+          height: pg.height + _backdropV * 2,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: wa(_backdropAlpha),
+              borderRadius: BorderRadius.circular(_backdropRadius),
+            ),
           ),
         ),
-      ));
+      );
     }
     for (var i = 0; i < rows.length; i++) {
       if ((i - anchor).abs() > _kWindow) continue;

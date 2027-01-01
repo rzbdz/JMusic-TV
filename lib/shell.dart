@@ -1220,15 +1220,15 @@ class Rail extends StatelessWidget {
     // instead of the app logo. Desktop/phone keep the logo badge.
     final logo = Container(
       key: const ValueKey('rail-logo'),
-      width: 40,
-      height: 40,
+      width: tvLayout ? 48 : 40,
+      height: tvLayout ? 48 : 40,
       alignment: Alignment.center,
       decoration: squircle(
-        14,
+        tvLayout ? 16 : 14,
         color: tvLayout ? accent.withValues(alpha: 0.16) : P.ink,
       ),
       child: tvLayout
-          ? Ico('music', size: 24, color: accent)
+          ? Ico('music', size: 26, color: accent)
           : Image.asset(
               'assets/icons/png/24/logo.png',
               width: 22,
@@ -1261,10 +1261,7 @@ class Rail extends StatelessWidget {
         _RailTab(
           'library',
           l.navLibrary,
-          on('/library') ||
-              on('/album') ||
-              on('/playlist') ||
-              on('/coverflow'),
+          on('/library') || on('/album') || on('/playlist') || on('/coverflow'),
           () => app.goTab(2),
         ),
         _RailTab('search', l.navSearch, on('/search'), () => app.goTab(3)),
@@ -1320,12 +1317,7 @@ class Rail extends StatelessWidget {
                 const SizedBox(height: 12),
                 // Hidden when the current source provides no home or Discover (local mode has neither)
                 if (app.hasHome) ...[
-                  _NavBtn(
-                    'home',
-                    l.navHome,
-                    on('/home'),
-                    () => app.goTab(0),
-                  ),
+                  _NavBtn('home', l.navHome, on('/home'), () => app.goTab(0)),
                   const SizedBox(height: 8),
                 ],
                 if (app.hasDiscover) ...[
@@ -1423,9 +1415,7 @@ class _RailSelectBar extends StatelessWidget {
                 if (i > 0) const SizedBox(height: 8),
                 btn(i),
               ],
-              if (last <= 0)
-                btn(0)
-              else ...[const Spacer(), btn(last)],
+              if (last <= 0) btn(0) else ...[const Spacer(), btn(last)],
             ],
           ),
         );

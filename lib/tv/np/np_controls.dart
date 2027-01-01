@@ -200,8 +200,8 @@ class _NpProgressBodyState extends State<_NpProgressBody>
             final lineBottom = 10.0 * t;
             final labelBottom = lineBottom + lineH + 6.0;
             final timeColor = Color.lerp(wa(0.62), white, t)!;
-            final trackColor = Color.lerp(wa(0.15), wa(0.26), t)!;
-            final playedColor = Color.lerp(wa(0.90), wa(0.92), t)!;
+            final trackColor = Color.lerp(wa(0.22), wa(0.30), t)!;
+            final playedColor = Color.lerp(wa(0.92), wa(0.96), t)!;
             final radius = BorderRadius.circular(lineH / 2 * t);
             final labelStyle = ts(
               16,
@@ -552,7 +552,11 @@ class _NpControlButtonBodyState extends State<_NpControlButtonBody>
     super.didUpdateWidget(old);
     final target = widget.focused ? 1.0 : 0.0;
     if (widget.focused != old.focused) {
-      _focusC.animateTo(target, duration: _focusDur, curve: Curves.easeOutCubic);
+      _focusC.animateTo(
+        target,
+        duration: _focusDur,
+        curve: Curves.easeOutCubic,
+      );
     }
   }
 
@@ -564,10 +568,7 @@ class _NpControlButtonBodyState extends State<_NpControlButtonBody>
   }
 
   void _press(bool down) {
-    _pressC.animateTo(
-      down ? 1.0 : 0.0,
-      duration: _pressDur,
-    );
+    _pressC.animateTo(down ? 1.0 : 0.0, duration: _pressDur);
   }
 
   @override
@@ -590,13 +591,14 @@ class _NpControlButtonBodyState extends State<_NpControlButtonBody>
           animation: Listenable.merge([_focusC, _pressC]),
           builder: (context, _) {
             final t = _focusC.value;
-            final scale = (1 + _focusScale * t) * (1 - _pressScale * _pressC.value);
+            final scale =
+                (1 + _focusScale * t) * (1 - _pressScale * _pressC.value);
             final unfocusedFill = wa(
               widget.active ? 0.22 : (_hover ? 0.20 : 0.14),
             );
             final fill = Color.lerp(unfocusedFill, white, t)!;
             final ink = Color.lerp(white, _npButtonFocusedInk, t)!;
-            final glyphSize = size * (widget.primary ? 0.54 : 0.46);
+            final glyphSize = size * (widget.primary ? 0.62 : 0.52);
             return Transform.scale(
               key: const ValueKey('np-control-scale'),
               scale: scale,
@@ -655,9 +657,8 @@ class _NpControlButtonBodyState extends State<_NpControlButtonBody>
 /// [NpBandIndicator] when no ticker runs: a fixed pleasing pattern while
 /// playing under [reduceMotion], and the flat rest dashes when paused.
 @visibleForTesting
-List<double> npBandStaticLevels({required bool playing}) => playing
-    ? const [0.55, 0.9, 0.4]
-    : const [0.0, 0.0, 0.0];
+List<double> npBandStaticLevels({required bool playing}) =>
+    playing ? const [0.55, 0.9, 0.4] : const [0.0, 0.0, 0.0];
 
 /// Synthetic "now playing" bar levels for [NpBandIndicator] (0..1 above the
 /// 15 % rest height). Three unrelated sine mixes so the bars never move in
@@ -791,9 +792,7 @@ class _NpBandIndicatorState extends State<NpBandIndicator>
 
   void _onTick(Duration elapsed) {
     final last = _last;
-    final dt = last == null
-        ? 16.667
-        : (elapsed - last).inMicroseconds / 1000.0;
+    final dt = last == null ? 16.667 : (elapsed - last).inMicroseconds / 1000.0;
     _last = elapsed;
     final dtc = dt.clamp(0.0, 50.0).toDouble();
     if (dtc <= 0) return;

@@ -2390,11 +2390,12 @@ void main() {
         npLyricBlurSigma(3, n, factor: tvLyricBlurFactor),
         closeTo(base * 2.4, 0.0001),
       );
+      // 3× the base (≈ 3.04 px at 720p) hits the 3 px cap.
       expect(
         npLyricBlurSigma(4, n, factor: tvLyricBlurFactor),
-        closeTo(base * 3.0, 0.0001),
+        closeTo(3.0, 0.0001),
       );
-      expect(npLyricBlurSigma(5, n, factor: tvLyricBlurFactor), base * 3.0);
+      expect(npLyricBlurSigma(5, n, factor: tvLyricBlurFactor), 3.0);
       expect(npLyricBlurSigma(4, 40, factor: tvLyricBlurFactor), 3.0); // cap
       expect(npLyricBlurSigma(0, n, factor: tvLyricBlurFactor), 0);
       expect(_text('Line two'), findsOneWidget);
@@ -2449,9 +2450,9 @@ void main() {
       expect(find.byKey(const ValueKey('tv-np-ambient-glow')), findsNothing);
       expect(npBackdropPlaceholder, const Color(0xFF5B596C));
 
-      // The bitmap pipeline (npBlurBackdropRgba: 3× box blur r=10 then a
-      // tone-map that desaturates, darkens and lifts to ≥ 45): pure red
-      // keeps its channel order, never clips to white, stays opaque.
+      // The bitmap pipeline (npBlurBackdropRgba: 3× box blur r=10 then an
+      // auto-levelled luma tone-map that re-injects chroma): pure red stays
+      // vivid red and opaque.
       final px = Uint8List(4 * 4 * 4);
       for (var i = 0; i < 16; i++) {
         px[i * 4] = 255;
@@ -2463,8 +2464,9 @@ void main() {
       expect(out.length, 4 * 4 * 4);
       expect(out[3], 255); // opaque
       expect(out[0], greaterThan(out[1])); // red stays dominant
-      expect(out[1], greaterThanOrEqualTo(45)); // lifted floor
-      expect(out[0], lessThan(255)); // never pure white
+      expect(out[0], 255); // vivid red, re-injected chroma
+      expect(out[1], closeTo(28, 1)); // dark green/blue channels
+      expect(out[1], greaterThanOrEqualTo(25)); // lifted floor
       for (var i = 0; i < 16; i++) {
         expect(out[i * 4 + 3], 255);
       }
