@@ -598,6 +598,18 @@ abstract class AppLocalizations {
   /// **'打开正在播放'**
   String get miniOpenNowPlaying;
 
+  /// Title of the TV home card that returns to the current playback (Now Playing)
+  ///
+  /// In zh, this message translates to:
+  /// **'继续播放'**
+  String get homeContinueTitle;
+
+  /// Gray subtitle of the TV home Continue Playing card
+  ///
+  /// In zh, this message translates to:
+  /// **'继续回到当前播放'**
+  String get homeContinueHint;
+
   /// No description provided for @miniMute.
   ///
   /// In zh, this message translates to:

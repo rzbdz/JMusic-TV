@@ -249,6 +249,12 @@ class AppLocalizationsTh extends AppLocalizations {
   String get miniOpenNowPlaying => 'เปิดกำลังเล่น';
 
   @override
+  String get homeContinueTitle => 'เล่นต่อ';
+
+  @override
+  String get homeContinueHint => 'กลับไปยังเพลงที่กำลังเล่น';
+
+  @override
   String get miniMute => 'ปิดเสียง';
 
   @override

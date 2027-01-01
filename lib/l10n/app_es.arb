@@ -82,6 +82,8 @@
   "miniRepeatOff": "No repetir",
   "miniQueue": "Cola de reproducción",
   "miniOpenNowPlaying": "Abrir reproducción actual",
+  "homeContinueTitle": "Seguir reproduciendo",
+  "homeContinueHint": "Volver a lo que se está reproduciendo",
   "miniMute": "Silenciar",
 
   "npTitle": "Reproduciendo",

@@ -82,6 +82,8 @@
   "miniRepeatOff": "Non ripetere",
   "miniQueue": "Coda",
   "miniOpenNowPlaying": "Apri In riproduzione",
+  "homeContinueTitle": "Continua la riproduzione",
+  "homeContinueHint": "Torna a ciò che è in riproduzione",
   "miniMute": "Disattiva audio",
 
   "npTitle": "In riproduzione",

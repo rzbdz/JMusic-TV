@@ -82,6 +82,8 @@
   "miniRepeatOff": "リピートオフ",
   "miniQueue": "再生キュー",
   "miniOpenNowPlaying": "再生中画面を開く",
+  "homeContinueTitle": "再生を続ける",
+  "homeContinueHint": "再生中の曲に戻る",
   "miniMute": "ミュート",
 
   "npTitle": "再生中",

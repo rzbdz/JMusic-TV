@@ -259,6 +259,12 @@ class AppState extends ChangeNotifier {
   int navSerial = 0;
   bool navBack = false;
 
+  /// Incremented only when the user starts playback from a single track (a
+  /// song row, a queue entry). Bulk starts (Play / Shuffle on a playlist or
+  /// album, a mode card) leave it alone: on a TV those stay on the browse
+  /// page, only a single-track pick opens Now Playing.
+  int songStartSerial = 0;
+
   /// Pages navigated back from, for ⌘] forward; cleared when navigating to a new page.
   final List<String> _forward = [];
   bool get canForward => _forward.isNotEmpty;
@@ -3959,6 +3965,7 @@ class AppState extends ChangeNotifier {
 
   /// Plays a song: jumps to it if it's in the queue, otherwise inserts it after the current one.
   void playTrack(Track t) {
+    songStartSerial++;
     checkLiked([t]);
     _skipUnavailableOnLoad = false;
     _unavailableLoadFailures = 0;
@@ -3980,8 +3987,8 @@ class AppState extends ChangeNotifier {
   }
 
   /// Replaces the queue with a real album and plays from song [start].
-  /// For [shuffled] see [playList].
-  void playAlbum(String id, {int start = 0, bool? shuffled}) {
+  /// For [shuffled] and [single] see [playList].
+  void playAlbum(String id, {int start = 0, bool? shuffled, bool single = false}) {
     final ts = _albumTracks[id];
     if (ts != null) {
       playList(
@@ -3990,6 +3997,7 @@ class AppState extends ChangeNotifier {
         from: 'album:$id',
         name: albumOf(id)?.title ?? '',
         shuffled: shuffled,
+        single: single,
       );
     }
   }
@@ -3998,14 +4006,19 @@ class AppState extends ChangeNotifier {
   /// For [from] see [queueFrom]; for [name] see [queueName].
   /// [shuffled]: true shuffles (turns shuffle on and starts from a random song, ignoring [start]);
   /// false plays in order (turns shuffle off); null follows the current shuffle mode.
+  /// [single]: true when the user picked one song out of a list (a row tap),
+  /// false for Play / Shuffle of the whole list. Only single picks bump
+  /// [songStartSerial] (see there).
   void playList(
     List<Track> ts, {
     int start = 0,
     String from = '',
     String name = '',
     bool? shuffled,
+    bool single = false,
   }) {
     if (ts.isEmpty) return;
+    if (single) songStartSerial++;
     _skipUnavailableOnLoad = true;
     _unavailableLoadFailures = 0;
     queueFrom = from;
@@ -4034,6 +4047,7 @@ class AppState extends ChangeNotifier {
 
   void playQueueAt(int i) {
     if (queue.isEmpty) return;
+    songStartSerial++;
     _skipUnavailableOnLoad = false;
     _unavailableLoadFailures = 0;
     final previous = index;

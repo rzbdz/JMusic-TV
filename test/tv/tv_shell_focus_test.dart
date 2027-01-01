@@ -181,15 +181,24 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  testWidgets('TV: selecting a song on a page opens Now Playing', (t) async {
+  testWidgets('TV: picking a single song opens Now Playing, a bulk play does not', (
+    t,
+  ) async {
     await boot(t);
     expect(app.npOpen, isFalse);
     // Focus is in the page (right from the rail).
     await _press(t, LogicalKeyboardKey.arrowRight);
     expect(_focusIn<PageHost>(), isTrue);
 
-    // Playing a list from the page (what a track / album / playlist tap does).
+    // Starting a whole list (Play / Shuffle on a playlist, album or mode card)
+    // stays on the browse page on TV.
     app.playList([_track('b')]);
+    await _frames(t);
+    expect(app.npOpen, isFalse);
+    expect(_focusIn<PageHost>(), isTrue);
+
+    // Picking one song (a song row tap) opens Now Playing.
+    app.playTrack(_track('c'));
     await _frames(t);
     expect(app.npOpen, isTrue);
     expect(_focusIn<NowPlayingHost>(), isTrue, reason: 'focused: ${_focusedKey()}');

@@ -82,6 +82,8 @@
   "miniRepeatOff": "不重複播放",
   "miniQueue": "播放佇列",
   "miniOpenNowPlaying": "開啟正在播放",
+  "homeContinueTitle": "繼續播放",
+  "homeContinueHint": "繼續回到目前播放",
   "miniMute": "靜音",
 
   "npTitle": "正在播放",

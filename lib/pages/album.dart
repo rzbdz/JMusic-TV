@@ -815,7 +815,9 @@ class _AlbumTrackRow extends StatelessWidget {
     final app = context.app;
     final current = app.track.key == track.key;
     void play() =>
-        current ? app.togglePlay() : app.playAlbum(album.id, start: i);
+        current
+            ? app.togglePlay()
+            : app.playAlbum(album.id, start: i, single: true);
     return Tap(
       // Phones have no double tap: one tap plays
       onTap: (mobileLayout || tvLayout) ? play : null,

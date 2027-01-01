@@ -105,7 +105,16 @@ List<Widget> _pager({
 
 // ───── Special modes ─────
 
+/// A slot in the modes grid: a plugin mode, or the TV "Continue Playing" card that copies the Heartbeat mode card.
+class _ModeSlot {
+  const _ModeSlot.mode(m.Mode this.mode) : isContinue = false;
+  const _ModeSlot.continuePlaying() : mode = null, isContinue = true;
+  final m.Mode? mode;
+  final bool isContinue;
+}
+
 /// The first two modes are 200-high large cards; the rest are 80-high small rows, 3 per row.
+/// On TV a "Continue Playing" card sits right after the Heartbeat mode card, in the same style and size.
 class ModesSection extends StatelessWidget {
   const ModesSection({super.key, required this.src, required this.modes});
   final String src;
@@ -116,11 +125,54 @@ class ModesSection extends StatelessWidget {
       ? _StationHero(key: ValueKey('station:${x.station}'), src: src, mode: x)
       : _CoversHero(src: src, mode: x);
 
+  // The NetEase plugin emits the Heartbeat station as station 'heartbeat'; other sources only carry the title
+  static bool _isHeartbeat(m.Mode x) =>
+      x.station == 'heartbeat' ||
+      x.title.contains('心动') ||
+      x.title.toLowerCase().contains('heartbeat');
+
   @override
   Widget build(BuildContext context) {
     // Phones drop the large hero cards and list every mode as a row
-    final heroes = _phone ? const <m.Mode>[] : modes.take(2).toList();
-    final rows = _phone ? modes.toList() : modes.skip(2).toList();
+    final heroes = _phone
+        ? <_ModeSlot>[]
+        : [for (final x in modes.take(2)) _ModeSlot.mode(x)];
+    final rows = [
+      for (final x in _phone ? modes : modes.skip(2)) _ModeSlot.mode(x),
+    ];
+    // TV: the "Continue Playing" card is a copy of the Heartbeat mode card placed right after it;
+    // it returns to Now Playing, so it only shows while there is something to go back to.
+    if (tvLayout && context.app.hasQueue) {
+      const cont = _ModeSlot.continuePlaying();
+      final hero = heroes.indexWhere(
+        (s) => s.mode != null && _isHeartbeat(s.mode!),
+      );
+      final row = rows.indexWhere(
+        (s) => s.mode != null && _isHeartbeat(s.mode!),
+      );
+      if (hero >= 0) {
+        if (heroes.length < 2) {
+          heroes.insert(hero + 1, cont);
+        } else {
+          // Two large cards fill the hero row; keep the Heartbeat card and put
+          // the new card right next to it, moving the other hero into the rows.
+          final moved = [
+            for (var i = 0; i < heroes.length; i++)
+              if (i != hero) heroes[i],
+          ];
+          final heart = heroes[hero];
+          heroes
+            ..clear()
+            ..add(heart)
+            ..add(cont);
+          rows.insertAll(0, moved);
+        }
+      } else if (row >= 0) {
+        rows.insert(row + 1, cont);
+      } else {
+        heroes.add(cont);
+      }
+    }
     final perRow = _phone ? 1 : 3;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -134,7 +186,11 @@ class ModesSection extends StatelessWidget {
               children: [
                 for (var i = 0; i < heroes.length; i++) ...[
                   if (i > 0) const SizedBox(width: 24),
-                  Expanded(child: _hero(heroes[i])),
+                  Expanded(
+                    child: heroes[i].isContinue
+                        ? const _ContinueHero()
+                        : _hero(heroes[i].mode!),
+                  ),
                 ],
                 if (heroes.length == 1) const Expanded(child: SizedBox()),
               ],
@@ -152,7 +208,9 @@ class ModesSection extends StatelessWidget {
                   if (i > r) const SizedBox(width: 16),
                   Expanded(
                     child: i < rows.length
-                        ? _ModeRow(src: src, mode: rows[i])
+                        ? (rows[i].isContinue
+                              ? const _ContinueRow()
+                              : _ModeRow(src: src, mode: rows[i].mode!))
                         : const SizedBox(),
                   ),
                 ],
@@ -611,6 +669,170 @@ class _ModeRow extends StatelessWidget {
   }
 }
 
+/// TV home "Continue Playing" card: returns to Now Playing. Shown in the hero row when the
+/// Heartbeat mode card is a hero, styled like [_StationHero] with the current song's cover.
+class _ContinueHero extends StatelessWidget {
+  const _ContinueHero();
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.app;
+    final l = context.l10n;
+    final t = app.track;
+    final cover = t.cover;
+    final base = P.dark ? const Color(0xFF161618) : const Color(0xFFF4F4F5);
+    void open() => app.openNowPlaying();
+    return Tap(
+      key: const ValueKey('home-continue'),
+      onTap: open,
+      cursor: SystemMouseCursors.basic,
+      builder: (_, _, _) => Container(
+        decoration: squircle(20, color: _card),
+        clipBehavior: Clip.antiAlias,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (cover.isNotEmpty) ...[
+              // Same treatment as the station card: the cover fills the card and fades out to the left
+              LayoutBuilder(
+                builder: (_, c) =>
+                    Cover(cover, w: c.maxWidth, h: c.maxHeight, r: 0),
+              ),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [
+                      base,
+                      base,
+                      base.withValues(alpha: 0.6),
+                      base.withValues(alpha: 0),
+                    ],
+                    stops: const [0, 0.36, 0.62, 1],
+                  ),
+                ),
+              ),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      base.withValues(alpha: 0),
+                      base.withValues(alpha: 0.4),
+                    ],
+                    stops: const [0.5, 1],
+                  ),
+                ),
+              ),
+            ],
+            _HeroText(
+              eyebrow: Row(
+                children: [
+                  PlayingBars(playing: app.playing, rest: 0.7),
+                  const SizedBox(width: 8),
+                  Flexible(child: tx(t.title, 12, w: w700, c: accent)),
+                ],
+              ),
+              title: l.homeContinueTitle,
+              sub: l.homeContinueHint,
+              buttons: [
+                tvSkipFocus(
+                  PlayPill(
+                    height: 40,
+                    label: l.homeContinueTitle,
+                    icon: 'play',
+                    onTap: open,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// TV home "Continue Playing" row: the same 80-high card as [_ModeRow] (used when the Heartbeat
+/// mode is a small row), with the current song's cover and a tap that returns to Now Playing.
+class _ContinueRow extends StatelessWidget {
+  const _ContinueRow();
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.app;
+    final l = context.l10n;
+    final cover = app.track.cover;
+    void open() => app.openNowPlaying();
+    return Tap(
+      key: const ValueKey('home-continue'),
+      onTap: open,
+      builder: (_, h, _) => AnimatedContainer(
+        duration: fast,
+        padding: const EdgeInsets.fromLTRB(8, 8, 16, 8),
+        decoration: squircle(16, color: h ? _cardHover : _card),
+        child: Row(
+          children: [
+            cover.isEmpty
+                ? Container(
+                    width: 64,
+                    height: 64,
+                    alignment: Alignment.center,
+                    decoration: squircle(10, color: P.raised),
+                    child: Ico('music', size: 20, color: P.faint),
+                  )
+                : Cover(cover, w: 64, h: 64, r: 10),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      PlayingBars(playing: app.playing, rest: 0.7),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: tx(
+                          l.homeContinueTitle,
+                          15,
+                          w: w700,
+                          f: F.semi,
+                          c: accent,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      Ico('music', size: 16, color: P.faint),
+                      const SizedBox(width: 5),
+                      Flexible(
+                        child: tx(l.homeContinueHint, 12, w: w500, c: P.faint),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+            tvSkipFocus(
+              IconBtn(
+                app.playing ? 'pause' : 'play',
+                size: BtnSize.s,
+                glass: true,
+                tip: l.homeContinueTitle,
+                onTap: open,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 // ───── Cards: two horizontally scrolling rows ─────
 
 /// Cards for playlists, albums, songs or artists (round avatars). 6.5 columns per screen; over one screen, two rows that scroll horizontally.
@@ -720,7 +942,8 @@ class _ShelfState extends State<Shelf> {
           image: ts[i].cover,
           title: ts[i].title,
           sub: ts[i].artist,
-          onTap: () => app.playList(ts, start: i, name: s.title),
+          onTap: () =>
+              app.playList(ts, start: i, name: s.title, single: true),
           onMenu: (p) => showMenu(context, p, trackMenu(context, ts[i])),
         ),
       for (final a in s.artists)
@@ -1369,7 +1592,12 @@ class _SongGridState extends State<SongGrid> {
     final rows = (math.min(ts.length, _per) / _cols).ceil();
     void play(Track t) {
       if (app.track.key == t.key) return app.togglePlay();
-      app.playList(ok, start: math.max(0, ok.indexOf(t)), name: s.title);
+      app.playList(
+        ok,
+        start: math.max(0, ok.indexOf(t)),
+        name: s.title,
+        single: true,
+      );
     }
 
     Widget pageAt(int i) {

@@ -248,8 +248,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
   String? _lastPath;
   bool? _lastNpOpen;
   bool _wasTv = false;
-  bool _wasPlaying = false;
-  List<Track>? _lastQueue;
+  int _lastSongStart = 0;
   bool _launchChecked = false;
   Timer? _focusTimer;
   int _focusToken = 0;
@@ -271,8 +270,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
       _lastPath = app.path;
       _lastNpOpen = app.npOpen;
       _wasTv = tvLayout;
-      _wasPlaying = app.playing;
-      _lastQueue = app.queue;
+      _lastSongStart = app.songStartSerial;
       _launchChecked = false;
       if (tvLayout) {
         _ensureContentFocus();
@@ -301,28 +299,23 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
     return f != null && f is! FocusScopeNode && f.ancestors.contains(_contentScope);
   }
 
-  /// Starting playback from the browse layer opens Now Playing (Apple TV
-  /// style). A new queue from the mini player (shuffle/repeat) leaves the page
-  /// where it is. The real state change is applied after the frame so it
-  /// doesn't re-enter the current notification.
-  void _maybeEnterNowPlaying(
-    AppState app, {
-    required bool wasPlaying,
-    required List<Track>? prevQueue,
-  }) {
-    if (app.npOpen || !app.playing) return;
-    // Only when playback was started from the browse page itself (a track,
-    // album or playlist chosen there). Play/pause and queue buttons on the
-    // mini player, or a new queue from there, keep the page as it is.
+  /// Starting a single track from the browse layer opens Now Playing (Apple TV
+  /// style). Play / Shuffle of a whole playlist or album, a mode card, and the
+  /// play/pause buttons keep the page where it is: only a single-track start
+  /// (a song row or queue entry) bumps [AppState.songStartSerial]. The real
+  /// state change is applied after the frame so it doesn't re-enter the
+  /// current notification.
+  void _maybeEnterNowPlaying(AppState app) {
+    // The caller only gets here when [AppState.songStartSerial] just bumped.
+    if (app.npOpen) return;
+    // Only when the track was picked in the browse page itself; the rail cover
+    // and other chrome never bump the serial, but keep the guard explicit.
     if (!_focusInContent) return;
-    final started = !wasPlaying;
-    final queueReplaced = prevQueue != null && !identical(app.queue, prevQueue);
-    if (!started && !queueReplaced) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !tvLayout) return;
       final a = _app;
       // A stream that fails right away may already have dropped `playing`;
-      // the page still opens for the queue that was started.
+      // the page still opens for the track that was started.
       if (a != null && !a.npOpen && a.hasQueue) a.openNowPlaying();
     });
   }
@@ -334,17 +327,15 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
     if (app == null || !mounted) return;
     final wasTv = _wasTv;
     _wasTv = tvLayout;
-    final prevPlaying = _wasPlaying;
-    final prevQueue = _lastQueue;
-    _wasPlaying = app.playing;
-    _lastQueue = app.queue;
+    final prevSongStart = _lastSongStart;
+    _lastSongStart = app.songStartSerial;
     if (!tvLayout) return;
     if (!wasTv) {
       _ensureContentFocus();
       _checkLaunch();
       return;
     }
-    _maybeEnterNowPlaying(app, wasPlaying: prevPlaying, prevQueue: prevQueue);
+    if (app.songStartSerial != prevSongStart) _maybeEnterNowPlaying(app);
     final pathChanged = app.path != _lastPath;
     final npChanged = app.npOpen != _lastNpOpen;
     _lastPath = app.path;
@@ -931,7 +922,15 @@ class _PageTransitionSwitcherState extends State<PageTransitionSwitcher>
       _incoming = null;
       _target = 1;
       if (_controller.value != 0) _setProgress(0);
-      _current = _TransitionPage(widget.child);
+      // Same page, same subtree: only swap the child so an AppState update
+      // doesn't remount the page (and destroy its focused control) under
+      // reduced motion. _page() keys pages by ObjectKey, so a fresh
+      // _TransitionPage would rebuild the whole page subtree.
+      if (_current.isSamePage(widget.child)) {
+        _current.child = widget.child;
+      } else {
+        _current = _TransitionPage(widget.child);
+      }
       return;
     }
 
@@ -1174,21 +1173,29 @@ class Rail extends StatelessWidget {
             child: Column(
               children: [
                 const SizedBox(height: 92),
+                // TV: a bold music note in the theme accent colour (Apple
+                // Music style) instead of the app logo. Desktop/phone keep
+                // the logo badge.
                 Container(
                   width: 40,
                   height: 40,
                   alignment: Alignment.center,
-                  decoration: squircle(14, color: P.ink),
-                  child: Image.asset(
-                    'assets/icons/png/24/logo.png',
-                    width: 22,
-                    height: 22,
-                    color: P.ground,
-                    colorBlendMode: BlendMode.srcIn,
-                    filterQuality: FilterQuality.medium,
-                    gaplessPlayback: true,
-                    excludeFromSemantics: true,
+                  decoration: squircle(
+                    14,
+                    color: tvLayout ? accent.withValues(alpha: 0.16) : P.ink,
                   ),
+                  child: tvLayout
+                      ? Ico('music', size: 24, color: accent)
+                      : Image.asset(
+                          'assets/icons/png/24/logo.png',
+                          width: 22,
+                          height: 22,
+                          color: P.ground,
+                          colorBlendMode: BlendMode.srcIn,
+                          filterQuality: FilterQuality.medium,
+                          gaplessPlayback: true,
+                          excludeFromSemantics: true,
+                        ),
                 ),
                 const SizedBox(height: 24),
                 // TV: Now Playing shortcut above Home, showing the current

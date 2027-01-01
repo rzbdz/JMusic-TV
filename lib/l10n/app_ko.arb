@@ -82,6 +82,8 @@
   "miniRepeatOff": "반복 끄기",
   "miniQueue": "재생목록",
   "miniOpenNowPlaying": "지금 재생 중 열기",
+  "homeContinueTitle": "계속 재생",
+  "homeContinueHint": "지금 재생 중인 곡으로 돌아가기",
   "miniMute": "음소거",
 
   "npTitle": "지금 재생 중",

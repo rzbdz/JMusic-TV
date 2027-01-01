@@ -82,6 +82,8 @@
   "miniRepeatOff": "Repeat Off",
   "miniQueue": "Queue",
   "miniOpenNowPlaying": "Open Now Playing",
+  "homeContinueTitle": "Continue Playing",
+  "homeContinueHint": "Back to what's playing",
   "miniMute": "Mute",
 
   "npTitle": "Now Playing",

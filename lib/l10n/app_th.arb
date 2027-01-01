@@ -82,6 +82,8 @@
   "miniRepeatOff": "ไม่เล่นซ้ำ",
   "miniQueue": "คิวเพลง",
   "miniOpenNowPlaying": "เปิดกำลังเล่น",
+  "homeContinueTitle": "เล่นต่อ",
+  "homeContinueHint": "กลับไปยังเพลงที่กำลังเล่น",
   "miniMute": "ปิดเสียง",
 
   "npTitle": "กำลังเล่น",

@@ -249,6 +249,12 @@ class AppLocalizationsVi extends AppLocalizations {
   String get miniOpenNowPlaying => 'Mở Đang phát';
 
   @override
+  String get homeContinueTitle => 'Tiếp tục phát';
+
+  @override
+  String get homeContinueHint => 'Quay lại bài đang phát';
+
+  @override
   String get miniMute => 'Tắt tiếng';
 
   @override

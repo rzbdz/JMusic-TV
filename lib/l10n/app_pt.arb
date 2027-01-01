@@ -82,6 +82,8 @@
   "miniRepeatOff": "Não repetir",
   "miniQueue": "Fila",
   "miniOpenNowPlaying": "Abrir Tocando agora",
+  "homeContinueTitle": "Continuar reproduzindo",
+  "homeContinueHint": "Voltar ao que está tocando",
   "miniMute": "Silenciar",
 
   "npTitle": "Tocando agora",

@@ -242,7 +242,8 @@ class _CoverflowPageState extends State<CoverflowPage>
             sub: t.artist,
             cover: t.cover,
             trackKey: t.key,
-            play: () => app.playList(lib.tracks, start: i, from: 'library'),
+            play: () =>
+                app.playList(lib.tracks, start: i, from: 'library', single: true),
             menu: (ctx) => trackMenu(ctx, t),
           ),
       ],

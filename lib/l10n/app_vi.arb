@@ -82,6 +82,8 @@
   "miniRepeatOff": "Không lặp lại",
   "miniQueue": "Danh sách chờ",
   "miniOpenNowPlaying": "Mở Đang phát",
+  "homeContinueTitle": "Tiếp tục phát",
+  "homeContinueHint": "Quay lại bài đang phát",
   "miniMute": "Tắt tiếng",
 
   "npTitle": "Đang phát",

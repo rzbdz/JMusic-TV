@@ -249,6 +249,12 @@ class AppLocalizationsFr extends AppLocalizations {
   String get miniOpenNowPlaying => 'Ouvrir la lecture en cours';
 
   @override
+  String get homeContinueTitle => 'Reprendre la lecture';
+
+  @override
+  String get homeContinueHint => 'Revenir à la lecture en cours';
+
+  @override
   String get miniMute => 'Muet';
 
   @override

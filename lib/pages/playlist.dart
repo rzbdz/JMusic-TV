@@ -403,6 +403,7 @@ class _PlaylistPageState extends State<PlaylistPage> {
       name: d.name,
       from: d.from,
       shuffled: shuffled,
+      single: t != null,
     );
   }
 

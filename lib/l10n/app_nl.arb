@@ -82,6 +82,8 @@
   "miniRepeatOff": "Niet herhalen",
   "miniQueue": "Wachtrij",
   "miniOpenNowPlaying": "Nu aan het spelen openen",
+  "homeContinueTitle": "Verder afspelen",
+  "homeContinueHint": "Terug naar wat er speelt",
   "miniMute": "Dempen",
 
   "npTitle": "Nu aan het spelen",

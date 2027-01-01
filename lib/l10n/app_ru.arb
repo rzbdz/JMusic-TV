@@ -82,6 +82,8 @@
   "miniRepeatOff": "Без повтора",
   "miniQueue": "Очередь",
   "miniOpenNowPlaying": "Открыть текущий трек",
+  "homeContinueTitle": "Продолжить воспроизведение",
+  "homeContinueHint": "Вернуться к текущему треку",
   "miniMute": "Без звука",
 
   "npTitle": "Сейчас играет",

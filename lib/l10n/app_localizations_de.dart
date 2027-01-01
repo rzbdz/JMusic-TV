@@ -249,6 +249,12 @@ class AppLocalizationsDe extends AppLocalizations {
   String get miniOpenNowPlaying => 'Aktuelle Wiedergabe öffnen';
 
   @override
+  String get homeContinueTitle => 'Weiter abspielen';
+
+  @override
+  String get homeContinueHint => 'Zurück zur laufenden Wiedergabe';
+
+  @override
   String get miniMute => 'Stummschalten';
 
   @override

@@ -249,6 +249,12 @@ class AppLocalizationsNl extends AppLocalizations {
   String get miniOpenNowPlaying => 'Nu aan het spelen openen';
 
   @override
+  String get homeContinueTitle => 'Verder afspelen';
+
+  @override
+  String get homeContinueHint => 'Terug naar wat er speelt';
+
+  @override
   String get miniMute => 'Dempen';
 
   @override

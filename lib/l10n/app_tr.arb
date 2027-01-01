@@ -82,6 +82,8 @@
   "miniRepeatOff": "Yineleme Kapalı",
   "miniQueue": "Sıra",
   "miniOpenNowPlaying": "Şimdi Çalınan'ı Aç",
+  "homeContinueTitle": "Çalmaya devam et",
+  "homeContinueHint": "Şu an çalana dön",
   "miniMute": "Sessize Al",
 
   "npTitle": "Şimdi Çalınan",

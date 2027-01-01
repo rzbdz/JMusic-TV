@@ -82,6 +82,8 @@
   "miniRepeatOff": "Ne pas répéter",
   "miniQueue": "File d'attente",
   "miniOpenNowPlaying": "Ouvrir la lecture en cours",
+  "homeContinueTitle": "Reprendre la lecture",
+  "homeContinueHint": "Revenir à la lecture en cours",
   "miniMute": "Muet",
 
   "npTitle": "Lecture en cours",

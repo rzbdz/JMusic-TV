@@ -82,6 +82,8 @@
   "miniRepeatOff": "Tidak diulang",
   "miniQueue": "Antrean",
   "miniOpenNowPlaying": "Buka Sedang Diputar",
+  "homeContinueTitle": "Lanjutkan Pemutaran",
+  "homeContinueHint": "Kembali ke yang sedang diputar",
   "miniMute": "Bisukan",
 
   "npTitle": "Sedang Diputar",

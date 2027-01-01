@@ -407,6 +407,7 @@ class _TopSongs extends StatelessWidget {
                                 .toList()
                                 .indexOf(t),
                             name: profile.topTitle,
+                            single: true,
                           );
                     return Tap(
                       // Phones have no double tap: one tap plays

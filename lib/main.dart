@@ -32,8 +32,10 @@ import 'shortcuts.dart';
 import 'state.dart';
 import 'storage_permission.dart';
 import 'track_notification.dart';
+import 'tv.dart';
+import 'tv/tv_now_playing.dart'
+    show hideTvControls, hideTvExitHint, showTvExitHint, tvExitHintShown;
 import 'tv_input.dart';
-import 'tv/tv_now_playing.dart' show hideTvControls;
 import 'updater.dart';
 import 'version.dart';
 import 'theme.dart';
@@ -135,6 +137,9 @@ class _YesPlayMusicState extends State<YesPlayMusic>
   late final _notifications = TrackNotificationService(state);
   late final TvInput _tvInput;
   late final AppLifecycleListener _lifecycle;
+  /// Deadline of the TV "press Back again to exit" window set when Back
+  /// from the home page opens Now Playing (see [handleBack]).
+  DateTime? _tvExitDeadline;
 
   @override
   void initState() {
@@ -222,6 +227,23 @@ class _YesPlayMusicState extends State<YesPlayMusic>
     if (closeMenu()) return true;
     if (closeDialogCard()) return true;
     if (closeQueueSheet()) return true;
+    // TV exit hint: it is only raised when Back from the home page opened Now
+    // Playing, and the page drops it as soon as the user does anything else.
+    // A second Back inside the window leaves the app (return false → task to
+    // background); after the window it just closes Now Playing.
+    if (tvExitHintShown) {
+      final deadline = _tvExitDeadline;
+      _tvExitDeadline = null;
+      hideTvExitHint();
+      if (deadline != null && DateTime.now().isBefore(deadline)) {
+        hideTvControls();
+        return false;
+      }
+      if (state.npOpen) {
+        state.closeNowPlaying();
+        return true;
+      }
+    }
     // TV Now Playing: Back hides the controls overlay (or drops a lyric pick) before closing the page.
     if (hideTvControls()) return true;
     if (state.npOpen) {
@@ -232,6 +254,16 @@ class _YesPlayMusicState extends State<YesPlayMusic>
       state.back();
       return true;
     }
+    // TV home root: Back does not leave the app right away. It opens Now
+    // Playing with a gray "press Back again to exit" hint (3 s window).
+    if (tvLayout && state.path == '/home' && state.hasQueue) {
+      _tvExitDeadline = DateTime.now().add(const Duration(seconds: 3));
+      showTvExitHint();
+      state.openNowPlaying();
+      return true;
+    }
+    _tvExitDeadline = null;
+    hideTvExitHint();
     return false;
   }
 

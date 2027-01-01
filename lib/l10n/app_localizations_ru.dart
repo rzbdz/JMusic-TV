@@ -249,6 +249,12 @@ class AppLocalizationsRu extends AppLocalizations {
   String get miniOpenNowPlaying => 'Открыть текущий трек';
 
   @override
+  String get homeContinueTitle => 'Продолжить воспроизведение';
+
+  @override
+  String get homeContinueHint => 'Вернуться к текущему треку';
+
+  @override
   String get miniMute => 'Без звука';
 
   @override

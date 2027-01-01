@@ -105,6 +105,14 @@
   "miniRepeatOff": "不循环",
   "miniQueue": "播放队列",
   "miniOpenNowPlaying": "打开正在播放",
+  "homeContinueTitle": "继续播放",
+  "@homeContinueTitle": {
+    "description": "Title of the TV home card that returns to the current playback (Now Playing)"
+  },
+  "homeContinueHint": "继续回到当前播放",
+  "@homeContinueHint": {
+    "description": "Gray subtitle of the TV home Continue Playing card"
+  },
   "miniMute": "静音",
 
   "npTitle": "正在播放",

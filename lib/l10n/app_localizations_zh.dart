@@ -249,6 +249,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get miniOpenNowPlaying => '打开正在播放';
 
   @override
+  String get homeContinueTitle => '继续播放';
+
+  @override
+  String get homeContinueHint => '继续回到当前播放';
+
+  @override
   String get miniMute => '静音';
 
   @override
@@ -2564,6 +2570,12 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get miniOpenNowPlaying => '開啟正在播放';
+
+  @override
+  String get homeContinueTitle => '繼續播放';
+
+  @override
+  String get homeContinueHint => '繼續回到目前播放';
 
   @override
   String get miniMute => '靜音';

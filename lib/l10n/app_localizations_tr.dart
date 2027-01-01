@@ -249,6 +249,12 @@ class AppLocalizationsTr extends AppLocalizations {
   String get miniOpenNowPlaying => 'Şimdi Çalınan\'ı Aç';
 
   @override
+  String get homeContinueTitle => 'Çalmaya devam et';
+
+  @override
+  String get homeContinueHint => 'Şu an çalana dön';
+
+  @override
   String get miniMute => 'Sessize Al';
 
   @override

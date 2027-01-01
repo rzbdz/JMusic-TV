@@ -249,6 +249,12 @@ class AppLocalizationsPt extends AppLocalizations {
   String get miniOpenNowPlaying => 'Abrir Tocando agora';
 
   @override
+  String get homeContinueTitle => 'Continuar reproduzindo';
+
+  @override
+  String get homeContinueHint => 'Voltar ao que está tocando';
+
+  @override
   String get miniMute => 'Silenciar';
 
   @override

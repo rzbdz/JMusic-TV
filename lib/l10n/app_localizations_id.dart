@@ -249,6 +249,12 @@ class AppLocalizationsId extends AppLocalizations {
   String get miniOpenNowPlaying => 'Buka Sedang Diputar';
 
   @override
+  String get homeContinueTitle => 'Lanjutkan Pemutaran';
+
+  @override
+  String get homeContinueHint => 'Kembali ke yang sedang diputar';
+
+  @override
   String get miniMute => 'Bisukan';
 
   @override

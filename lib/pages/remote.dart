@@ -332,7 +332,13 @@ class _TrackRow extends StatelessWidget {
       if (current) return app.togglePlay();
       // Songs that can't be played don't go into the queue.
       final ok = list.where((x) => !(x.ref?.unavailable ?? false)).toList();
-      app.playList(ok, start: ok.indexOf(t), name: name, from: from);
+      app.playList(
+        ok,
+        start: ok.indexOf(t),
+        name: name,
+        from: from,
+        single: true,
+      );
       onPlay?.call(t);
     }
 
@@ -695,17 +701,12 @@ class _BrowseBody extends StatelessWidget {
         layoutKey,
         browse,
         restorationPrefix: ['home', source],
-        // TV home: the library shortcut sits below the mode heroes and in
-        // front of the recommendations.
-        libraryEntry: tvLayout,
       ),
     ],
   );
 }
 
 /// Page sections; the layout is remembered for the next skeleton. A message when there's no content.
-/// With [libraryEntry] (TV home) a "Library" tile is inserted after the mode
-/// cards and before the first recommendation section.
 List<Widget> browseSections(
   BuildContext context,
   String source,
@@ -713,7 +714,6 @@ List<Widget> browseSections(
   m.Browse browse, {
   String? family,
   List<String> restorationPrefix = const [],
-  bool libraryEntry = false,
 }) {
   final secs = browse.sections
       .where(
@@ -732,108 +732,29 @@ List<Widget> browseSections(
   ];
   context.appRead.rememberHomeLayout(layoutKey, layout);
   if (family != null) context.appRead.rememberHomeLayout(family, layout);
-  final out = <Widget>[];
-  var entryAdded = !libraryEntry;
-  void addEntry() {
-    if (entryAdded) return;
-    entryAdded = true;
-    out.add(
-      Padding(
-        padding: EdgeInsets.only(top: out.isEmpty ? 32 : 40),
-        child: const HomeLibraryEntry(),
-      ),
-    );
-  }
-
-  for (final (i, x) in secs.indexed) {
-    if (!entryAdded && x.style != 'modes') {
-      addEntry();
-    }
-    final w = homeSection(
-      source,
-      x,
-      restorationKey: restorationPrefix.isEmpty
-          ? ''
-          : scrollRestoreKey([
-              ...restorationPrefix,
-              'shelf',
-              i,
-              x.style,
-              x.title,
-            ]),
-    );
-    if (w != null) {
-      out.add(
+  return [
+    for (final (i, x) in secs.indexed)
+      if (homeSection(
+            source,
+            x,
+            restorationKey: restorationPrefix.isEmpty
+                ? ''
+                : scrollRestoreKey([
+                    ...restorationPrefix,
+                    'shelf',
+                    i,
+                    x.style,
+                    x.title,
+                  ]),
+          )
+          case final w?)
         Padding(
           padding: EdgeInsets.only(top: x == secs.first ? 32 : 48),
           child: w,
-        ),
-      );
-    } else {
-      out.addAll(_section(context, source, x));
-    }
-  }
-  addEntry();
-  return out;
-}
-
-/// TV home shortcut to the library, shown below the mode cards and before the
-/// recommendations. The remote cannot reach the rail's library button without
-/// leaving the page, so the home page offers it directly in the feed.
-class HomeLibraryEntry extends StatelessWidget {
-  const HomeLibraryEntry({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final app = context.app;
-    final l = context.l10n;
-    final card = P.dark ? wa(0.05) : ba(0.04);
-    final hover = P.dark ? wa(0.08) : ba(0.06);
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: SizedBox(
-        width: 360,
-        height: 80,
-        child: Tap(
-          key: const ValueKey('home-library'),
-          tip: l.navLibrary,
-          onTap: () => app.goTab(2),
-          focusRadius: 16,
-          builder: (_, h, _) => AnimatedContainer(
-            duration: fast,
-            padding: const EdgeInsets.fromLTRB(8, 8, 16, 8),
-            decoration: squircle(16, color: h ? hover : card),
-            child: Row(
-              children: [
-                Container(
-                  width: 64,
-                  height: 64,
-                  alignment: Alignment.center,
-                  decoration: squircle(12, color: P.raised),
-                  child: Ico(
-                    'library',
-                    size: 24,
-                    color: h ? accent : P.ink,
-                  ),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: tx(
-                    l.navLibrary,
-                    15,
-                    w: w700,
-                    f: F.semi,
-                    c: h ? accent : P.ink,
-                  ),
-                ),
-                Ico('chevron-right', size: 16, color: P.faint),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+        )
+      else
+        ..._section(context, source, x),
+  ];
 }
 
 // ───── Discover page: top tabs, sub-tabs ─────

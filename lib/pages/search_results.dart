@@ -924,7 +924,7 @@ class _SongRow extends StatelessWidget {
       if (off) return;
       if (current) return app.togglePlay();
       final ok = list.where((x) => !(x.ref?.unavailable ?? false)).toList();
-      app.playList(ok, start: ok.indexOf(t), name: name);
+      app.playList(ok, start: ok.indexOf(t), name: name, single: true);
       onPlay();
     }
 

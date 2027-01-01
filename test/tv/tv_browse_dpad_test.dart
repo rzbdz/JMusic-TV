@@ -5,8 +5,8 @@
 //   the sort controls; DOWN walks back the same way.
 // - Home: RIGHT moves along the mode cards and stops at the row end (never
 //   jumps to an off-screen shelf card or another row); LEFT at the start of a
-//   row goes to the rail. The Library shortcut sits after the mode cards and
-//   before the recommendation shelf.
+//   row goes to the rail. On TV the Continue Playing card copies the
+//   Heartbeat mode card and sits right after it; OK opens Now Playing.
 // - Discover: category cards and chips move within their row; the row end is
 //   a no-op and the row start goes to the rail; the grid moves row by row.
 import 'package:flutter/services.dart';
@@ -37,6 +37,11 @@ class _LibraryApp extends AppState {
 }
 
 class _DemoSource extends Source {
+  _DemoSource({this.dailyFirst = false});
+
+  /// NetEase order: 每日推荐 | 私人FM are the heroes and 心动模式 is a small row.
+  final bool dailyFirst;
+
   @override
   final info = const m.SourceInfo(id: 'demo', name: 'Demo');
 
@@ -49,9 +54,10 @@ class _DemoSource extends Source {
       m.Section(
         style: 'modes',
         modes: [
+          if (dailyFirst) const m.Mode(title: '每日推荐', playlist: 'daily-pl'),
           const m.Mode(title: '私人FM', playlist: 'fm-pl'),
           const m.Mode(title: '心动模式', playlist: 'hb-pl'),
-          const m.Mode(title: '每日推荐', playlist: 'daily-pl'),
+          if (!dailyFirst) const m.Mode(title: '每日推荐', playlist: 'daily-pl'),
         ],
       ),
       m.Section(
@@ -425,59 +431,126 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  testWidgets('TV home: library shortcut sits after modes, before recommendations', (
+  testWidgets('TV home: Continue Playing card copies the Heartbeat hero card', (
     t,
   ) async {
     final app = AppState()..clearQueue();
     addTearDown(app.dispose);
     app.sources.add(_DemoSource());
     app.setSource('demo');
+    // Prefs may already point at 'demo' from an earlier test, which makes
+    // setSource a no-op; make sure the home page is showing.
+    if (app.path != '/home') app.replace('/home');
     await boot(t, app);
-    await _waitFor(t, find.byKey(const ValueKey('home-library')));
-    // ignore: avoid_print
-    print('DBG6a tv=$tvLayout path=${app.path} modes=${find.byType(ModesSection).evaluate().length} shelf=${find.byType(Shelf).evaluate().length} key=${find.byKey(const ValueKey('home-library')).evaluate().length} focus=${FocusManager.instance.primaryFocus} rail=${_focusIn<Rail>()} content=${_focusIn<PageHost>()}');
-    await _enterContent(t);
-    // ignore: avoid_print
-    print('DBG6b key=${find.byKey(const ValueKey('home-library')).evaluate().length} focus=${FocusManager.instance.primaryFocus}');
-
-    final entry = find.byKey(const ValueKey('home-library'));
-    expect(entry, findsOneWidget);
-    final modes = t.getRect(find.byType(ModesSection));
-    final tile = t.getRect(entry);
-    final shelf = t.getRect(find.byType(Shelf));
-    expect(tile.top, greaterThan(modes.bottom));
-    expect(tile.top, lessThan(shelf.top));
-    // The recommendation shelf heading comes after the tile.
-    expect(t.getTopLeft(find.text('推荐歌单')).dy, greaterThan(tile.top));
-
-    // From the hero DOWN to the small mode row, DOWN again to the shortcut.
-    expect(_focusIn<ModesSection>(), isTrue);
-    await _press(t, LogicalKeyboardKey.arrowDown);
-    expect(_focusIn<ModesSection>(), isTrue);
-    await _press(t, LogicalKeyboardKey.arrowDown);
-    expect(_focusedKey(), 'home-library', reason: 'focus: ${_focusedKey()}');
-
-    // It is a single-item row: RIGHT stays, LEFT goes to the rail.
-    final focused = FocusManager.instance.primaryFocus;
-    await _press(t, LogicalKeyboardKey.arrowRight);
-    expect(identical(FocusManager.instance.primaryFocus, focused), isTrue);
-    await _press(t, LogicalKeyboardKey.arrowLeft);
+    await _waitFor(t, find.byType(ModesSection));
     expect(_focusIn<Rail>(), isTrue);
+    // Nothing to continue yet, and the old Library shortcut is gone.
+    expect(find.byKey(const ValueKey('home-continue')), findsNothing);
+    expect(find.byKey(const ValueKey('home-library')), findsNothing);
+    expect(find.text('继续播放'), findsNothing);
+    await _enterContent(t);
+    expect(_focusIn<ModesSection>(), isTrue);
 
-    // OK opens the library page.
+    // A bulk start (Play on a playlist) stays on the page and fills the queue.
+    app.playList([_track('a')]);
+    await _frames(t);
+    expect(app.npOpen, isFalse);
+    final cont = find.byKey(const ValueKey('home-continue'));
+    await _waitFor(t, cont);
+    expect(cont, findsOneWidget);
+    expect(find.text('继续播放'), findsWidgets);
+    expect(find.text('继续回到当前播放'), findsOneWidget);
+
+    // The demo modes are 私人FM | 心动模式 (heroes) and 每日推荐 (small row).
+    // The hero row holds two large cards, so the Heartbeat hero stays on the
+    // left, the new card sits right next to it, and 私人FM drops to the rows.
+    final modes = t.getRect(find.byType(ModesSection));
+    final heart = t.getRect(find.text('心动模式'));
+    final fm = t.getRect(find.text('私人FM'));
+    final card = t.getRect(cont);
+    expect(card.height, greaterThan(150));
+    expect(heart.left, lessThan(modes.center.dx));
+    expect(card.left, greaterThan(heart.left));
+    expect(card.left, greaterThan(modes.center.dx));
+    expect(card.right, lessThanOrEqualTo(modes.right + 0.01));
+    expect(card.top, lessThan(heart.top));
+    expect(card.bottom, greaterThan(heart.bottom));
+    // 私人FM moved to the small row below the heroes; the recommendation shelf
+    // still comes below the modes block.
+    expect(fm.top, greaterThan(card.bottom));
+    expect(t.getRect(find.text('推荐歌单')).top, greaterThan(fm.bottom));
+
+    // RIGHT reaches the card from the Heartbeat hero and stops at the row end.
     await _pressUntil(
       t,
       LogicalKeyboardKey.arrowRight,
-      () => _focusedKey() == 'home-library',
-      max: 6,
+      () => _focusedKey() == 'home-continue',
+      max: 4,
     );
-    expect(_focusedKey(), 'home-library');
+    expect(_focusedKey(), 'home-continue', reason: 'focus: ${_focusedKey()}');
+    final end = FocusManager.instance.primaryFocus;
+    await _press(t, LogicalKeyboardKey.arrowRight);
+    expect(identical(FocusManager.instance.primaryFocus, end), isTrue);
+
+    // OK returns to Now Playing.
     await t.sendKeyEvent(LogicalKeyboardKey.select);
     await _frames(t);
-    expect(app.path, startsWith('/library'));
-    await t.pump(const Duration(seconds: 1));
+    expect(app.npOpen, isTrue);
+    await t.pump(const Duration(seconds: 3));
     expect(t.takeException(), isNull);
   });
+
+  testWidgets(
+    'TV home: Continue Playing card is a small row after Heartbeat when Heartbeat is a row',
+    (t) async {
+      final app = AppState()..clearQueue();
+      addTearDown(app.dispose);
+      // NetEase order: 每日推荐 | 私人FM (heroes), 心动模式 (small row).
+      app.sources.add(_DemoSource(dailyFirst: true));
+      app.setSource('demo');
+      if (app.path != '/home') app.replace('/home');
+      await boot(t, app);
+      await _waitFor(t, find.byType(ModesSection));
+      app.playList([_track('a')]);
+      await _frames(t);
+      final cont = find.byKey(const ValueKey('home-continue'));
+      await _waitFor(t, cont);
+      expect(cont, findsOneWidget);
+
+      final modes = t.getRect(find.byType(ModesSection));
+      final heart = t.getRect(find.text('心动模式'));
+      final hero = t.getRect(find.text('每日推荐'));
+      final card = t.getRect(cont);
+      // 80-high row, not a 200-high hero.
+      expect(card.height, lessThan(100));
+      // Below the heroes, in the same row as 心动模式, to its right (middle column).
+      expect(card.top, greaterThan(hero.bottom));
+      expect(card.center.dy, closeTo(heart.center.dy, 12));
+      expect(card.left, greaterThan(heart.right));
+      expect(card.left, lessThan(modes.center.dx));
+      expect(card.right, greaterThan(modes.center.dx));
+
+      // DOWN from the heroes lands on the small row; RIGHT reaches the card.
+      await _enterContent(t);
+      expect(_focusIn<ModesSection>(), isTrue);
+      await _press(t, LogicalKeyboardKey.arrowDown);
+      expect(_focusIn<ModesSection>(), isTrue);
+      await _pressUntil(
+        t,
+        LogicalKeyboardKey.arrowRight,
+        () => _focusedKey() == 'home-continue',
+        max: 3,
+      );
+      expect(_focusedKey(), 'home-continue', reason: 'focus: ${_focusedKey()}');
+
+      // OK returns to Now Playing.
+      await t.sendKeyEvent(LogicalKeyboardKey.select);
+      await _frames(t);
+      expect(app.npOpen, isTrue);
+      await t.pump(const Duration(seconds: 3));
+      expect(t.takeException(), isNull);
+    },
+  );
 
   testWidgets('TV discover: category rows keep their edges and the grid moves row by row', (
     t,

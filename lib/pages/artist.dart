@@ -540,6 +540,7 @@ class _TopState extends State<_Top> {
                       d.hot,
                       start: i,
                       name: context.l10n.artistHotTracksOf(d.name),
+                      single: true,
                     ),
                   ),
                 ),

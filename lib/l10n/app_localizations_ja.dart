@@ -249,6 +249,12 @@ class AppLocalizationsJa extends AppLocalizations {
   String get miniOpenNowPlaying => '再生中画面を開く';
 
   @override
+  String get homeContinueTitle => '再生を続ける';
+
+  @override
+  String get homeContinueHint => '再生中の曲に戻る';
+
+  @override
   String get miniMute => 'ミュート';
 
   @override

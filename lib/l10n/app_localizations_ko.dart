@@ -249,6 +249,12 @@ class AppLocalizationsKo extends AppLocalizations {
   String get miniOpenNowPlaying => '지금 재생 중 열기';
 
   @override
+  String get homeContinueTitle => '계속 재생';
+
+  @override
+  String get homeContinueHint => '지금 재생 중인 곡으로 돌아가기';
+
+  @override
   String get miniMute => '음소거';
 
   @override

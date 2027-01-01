@@ -249,6 +249,12 @@ class AppLocalizationsPl extends AppLocalizations {
   String get miniOpenNowPlaying => 'Otwórz Teraz odtwarzane';
 
   @override
+  String get homeContinueTitle => 'Kontynuuj odtwarzanie';
+
+  @override
+  String get homeContinueHint => 'Wróć do bieżącego odtwarzania';
+
+  @override
   String get miniMute => 'Wycisz';
 
   @override

@@ -2045,6 +2045,7 @@ class _SongsBodyState extends State<_SongsBody> {
                                 playable,
                                 start: start,
                                 from: 'library',
+                                single: true,
                               );
                             },
                           ),
