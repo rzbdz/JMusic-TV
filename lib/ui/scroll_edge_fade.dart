@@ -325,14 +325,18 @@ class ScrollEdgeFadeState extends State<ScrollEdgeFade> {
     final extent = widget.extent;
     final showStart = fadesStart && extent > 0;
     final showEnd = fadesEnd && extent > 0;
-    Widget child = NotificationListener<ScrollMetricsNotification>(
+    final child = NotificationListener<ScrollMetricsNotification>(
       onNotification: (n) {
         if (n.depth == 0 && n.metrics.axis == widget.axis) _syncOverlay();
         return false;
       },
       child: widget.child,
     );
-    if (!showStart && !showEnd) return child;
+    // The Stack is always there (only the bands toggle) so the scroll view is
+    // never reparented mid-drag when an edge starts or stops fading.
+    if (!showStart && !showEnd) {
+      return Stack(fit: StackFit.passthrough, children: [child]);
+    }
     final base = widget.color ?? P.ground;
     final vertical = widget.axis == Axis.vertical;
     Widget band(bool leading) => DecoratedBox(
