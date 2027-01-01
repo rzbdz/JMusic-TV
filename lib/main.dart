@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' show AppExitResponse;
 
@@ -156,6 +157,10 @@ class _YesPlayMusicState extends State<YesPlayMusic>
   /// from the home page opens Now Playing (see [handleBack]).
   DateTime? _tvExitDeadline;
 
+  /// Hides the exit hint when its 3 s window ends, so the text never promises
+  /// an exit that Back no longer performs.
+  Timer? _tvExitTimer;
+
   @override
   void initState() {
     super.initState();
@@ -230,6 +235,7 @@ class _YesPlayMusicState extends State<YesPlayMusic>
     _media.detach();
     _notifications.detach();
     _tvInput.dispose();
+    _tvExitTimer?.cancel();
     if (mcpBackHandler == handleBack) mcpBackHandler = null;
     _lifecycle.dispose();
     state.dispose();
@@ -252,6 +258,8 @@ class _YesPlayMusicState extends State<YesPlayMusic>
     if (tvExitHintShown) {
       final deadline = _tvExitDeadline;
       _tvExitDeadline = null;
+      _tvExitTimer?.cancel();
+      _tvExitTimer = null;
       hideTvExitHint();
       if (deadline != null && DateTime.now().isBefore(deadline)) {
         hideTvControls();
@@ -276,6 +284,12 @@ class _YesPlayMusicState extends State<YesPlayMusic>
     // Playing with a gray "press Back again to exit" hint (3 s window).
     if (tvLayout && state.path == '/home' && state.hasQueue) {
       _tvExitDeadline = DateTime.now().add(const Duration(seconds: 3));
+      _tvExitTimer?.cancel();
+      _tvExitTimer = Timer(const Duration(seconds: 3), () {
+        _tvExitTimer = null;
+        _tvExitDeadline = null;
+        hideTvExitHint();
+      });
       showTvExitHint();
       state.openNowPlaying();
       return true;

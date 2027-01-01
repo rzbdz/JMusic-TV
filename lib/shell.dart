@@ -250,6 +250,11 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
   bool _wasTv = false;
   int _lastSongStart = 0;
   bool _launchChecked = false;
+
+  /// Which region (rail or content) held the focus last, and the rail node it
+  /// was on, so closing Now Playing returns to where the user came from.
+  bool _lastRegionRail = false;
+  FocusNode? _lastRailFocus;
   Timer? _focusTimer;
   int _focusToken = 0;
 
@@ -258,6 +263,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
     super.initState();
     Updater.instance.addListener(_maybePromptUpdate);
     FocusManager.instance.addListener(_onFocusChanged);
+    FocusManager.instance.addListener(_trackFocusRegion);
   }
 
   @override
@@ -349,7 +355,50 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
       _cancelFocusRetry();
       return;
     }
-    if (pathChanged || npChanged) _ensureContentFocus();
+    if (pathChanged || npChanged) _restoreRegionFocus();
+  }
+
+  /// Remembers whether the remote focus sits in the rail or the page content.
+  /// Now Playing's own focus is in neither, so the last region survives while
+  /// it is open.
+  void _trackFocusRegion() {
+    final f = FocusManager.instance.primaryFocus;
+    if (f == null || f is FocusScopeNode) return;
+    if (f.ancestors.contains(_railScope)) {
+      _lastRegionRail = true;
+      _lastRailFocus = f;
+    } else if (f.ancestors.contains(_contentScope)) {
+      _lastRegionRail = false;
+    }
+  }
+
+  /// Restores the focus after Now Playing closes (or the page changes): the
+  /// rail item the user came from when Now Playing was opened from the rail,
+  /// otherwise the page's remembered control.
+  void _restoreRegionFocus() {
+    if (!tvLayout || !mounted) return;
+    final rail = _lastRegionRail ? _lastRailFocus : null;
+    if (rail == null) {
+      _ensureContentFocus();
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !tvLayout) return;
+      final f = FocusManager.instance.primaryFocus;
+      final held =
+          f != null &&
+          f is! FocusScopeNode &&
+          (f.ancestors.contains(_contentScope) ||
+              f.ancestors.contains(_railScope));
+      if (held) return;
+      if (rail.context != null &&
+          rail.canRequestFocus &&
+          rail.ancestors.contains(_railScope)) {
+        rail.requestFocus();
+      } else {
+        _ensureContentFocus();
+      }
+    });
   }
 
   void _cancelFocusRetry() {
@@ -432,6 +481,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
 
   @override
   void dispose() {
+    FocusManager.instance.removeListener(_trackFocusRegion);
     FocusManager.instance.removeListener(_onFocusChanged);
     Updater.instance.removeListener(_maybePromptUpdate);
     _cancelFocusRetry();
