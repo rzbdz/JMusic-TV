@@ -18,6 +18,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:yesplaymusic/data.dart';
 import 'package:yesplaymusic/motion.dart';
 import 'package:yesplaymusic/music/models.dart' as m;
+import 'package:yesplaymusic/music/eq.dart' show EqSettings;
+import 'package:yesplaymusic/music/player.dart' show PlaybackEngine;
 import 'package:yesplaymusic/music/source.dart';
 import 'package:yesplaymusic/pages/common.dart' show LineTabs, TvFilterButton;
 import 'package:yesplaymusic/pages/home_sections.dart'
@@ -182,6 +184,99 @@ class _DemoSource extends Source {
       ),
     ],
   );
+}
+
+/// Silent playback engine: lets the station test toggle playback without the
+/// real libmpv engine.
+class _StubEngine implements PlaybackEngine {
+  @override
+  void Function(Duration)? onPosition, onDuration;
+  @override
+  void Function(bool)? onPlaying;
+  @override
+  void Function()? onCompleted;
+  @override
+  void Function(String)? onError;
+  @override
+  void Function(String key)? onAdvanced;
+  @override
+  String? get queuedKey => null;
+  @override
+  Duration duration = const Duration(seconds: 180);
+  @override
+  Future<Duration> readDuration() async => duration;
+  @override
+  Future<void> open(
+    m.AudioStream s, {
+    required String key,
+    bool play = true,
+    Duration? start,
+    String rg = 'no',
+    double gainDb = 0,
+  }) async {}
+  @override
+  Future<void> queueNext(
+    m.AudioStream s, {
+    required String key,
+    String rg = 'no',
+    double gainDb = 0,
+  }) async {}
+  @override
+  Future<void> dropQueued() async {}
+  @override
+  Future<void> setReplayGain(String rg, double gainDb) async {}
+  @override
+  Future<void> setEq(EqSettings s) async {}
+  @override
+  Future<void> play() async {}
+  @override
+  Future<void> pause() async {}
+  @override
+  Future<void> seek(Duration d) async {}
+  @override
+  Future<void> setVolume(double v) async {}
+  @override
+  Future<void> setFade(double f) async {}
+  @override
+  Future<void> stop() async {}
+  @override
+  Future<void> dispose() async {}
+}
+
+/// NetEase-like home: 每日推荐 (a playlist hero) and 私人FM (a station hero).
+class _StationSource extends Source {
+  @override
+  final info = const m.SourceInfo(id: 'stations', name: 'Stations');
+
+  @override
+  Set<String> get ops => {Op.home, Op.station};
+
+  @override
+  Future<m.Browse> home() async => m.Browse(
+    sections: [
+      m.Section(
+        style: 'modes',
+        modes: const [
+          m.Mode(title: '每日推荐', playlist: 'daily-pl'),
+          m.Mode(title: '私人FM', station: 'fm'),
+        ],
+      ),
+    ],
+  );
+
+  @override
+  Future<m.TrackPage> station(String id, {String seed = ''}) async =>
+      m.TrackPage(
+        tracks: [
+          for (var i = 0; i < 3; i++)
+            m.Track(
+              id: 'fm$i',
+              name: 'FM Song $i',
+              source: 'local',
+              duration: 180000,
+            ),
+        ],
+      );
 }
 
 bool _focusIn<T extends Widget>() {
@@ -867,6 +962,54 @@ void main() {
       expect(t.takeException(), isNull);
     },
   );
+
+  testWidgets('TV home: OK on the station hero card starts the station; OK again toggles playback', (
+    t,
+  ) async {
+    final app = AppState()..clearQueue();
+    addTearDown(app.dispose);
+    final prevEngine = AppState.engineFactory;
+    AppState.engineFactory = _StubEngine.new;
+    addTearDown(() => AppState.engineFactory = prevEngine);
+    app.sources.add(_StationSource());
+    app.setSource('stations');
+    if (app.path != '/home') app.replace('/home');
+    await boot(t, app);
+    await _waitFor(t, find.byType(ModesSection));
+    await _enterContent(t);
+    expect(_focusIn<ModesSection>(), isTrue, reason: 'focus: ${_focusedKey()}');
+    // First hero is 每日推荐 (a playlist card), RIGHT moves to the 私人FM
+    // station hero.
+    await _press(t, LogicalKeyboardKey.arrowRight);
+    expect(_focusIn<ModesSection>(), isTrue, reason: 'focus: ${_focusedKey()}');
+    final card = FocusManager.instance.primaryFocus;
+    expect(card, isNotNull);
+    expect(app.station, isNull);
+
+    // OK (select) on the card starts the station: the queue fills with the
+    // station's preview tracks, the card is now the playing station.
+    await t.sendKeyEvent(LogicalKeyboardKey.select);
+    await _frames(t, 16);
+    expect(app.station, ('stations', 'fm'));
+    expect(app.queue, isNotEmpty);
+    expect(app.queueName, '私人FM');
+    expect(identical(FocusManager.instance.primaryFocus, card), isTrue);
+
+    // OK on the card of the current station toggles playback (like the Play
+    // pill, which the D-pad skips), it does not restart the station.
+    final before = app.index;
+    final wasPlaying = app.playing;
+    await t.sendKeyEvent(LogicalKeyboardKey.select);
+    await _frames(t, 8);
+    expect(app.playing, !wasPlaying);
+    expect(app.index, before);
+    await t.sendKeyEvent(LogicalKeyboardKey.select);
+    await _frames(t, 8);
+    expect(app.playing, wasPlaying);
+    expect(app.index, before);
+    await t.pump(const Duration(seconds: 3));
+    expect(t.takeException(), isNull);
+  });
 
   testWidgets('TV discover: category rows keep their edges and the grid moves row by row', (
     t,

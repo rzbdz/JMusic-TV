@@ -170,7 +170,9 @@ class ModesSection extends StatelessWidget {
       } else if (row >= 0) {
         rows.insert(row + 1, cont);
       } else {
-        heroes.add(cont);
+        // No Heartbeat card in this source: lead the small rows with it. A
+        // third 200-high card does not fit the hero row at TV widths.
+        rows.insert(0, cont);
       }
     }
     final perRow = _phone ? 1 : 3;
@@ -300,8 +302,12 @@ class _CoversHero extends StatelessWidget {
     final open = mode.playlist.isEmpty
         ? null
         : () => app.go(AppState.remoteRoute('playlist', src, mode.playlist));
+    // TV: OK on the card itself must do something (the Play pill is skipped
+    // by the D-pad). A playlist card opens the playlist; a tracks-only card
+    // plays its songs.
+    final activate = open ?? (playable.isNotEmpty ? play : null);
     return Tap(
-      onTap: open,
+      onTap: tvLayout ? activate : open,
       onMenu: mode.playlist.isEmpty
           ? null
           : (pos) => showMenu(
@@ -318,10 +324,12 @@ class _CoversHero extends StatelessWidget {
                     app.playPlaylist(src, mode.playlist, shuffled: true),
               ),
             ),
-      cursor: open == null ? MouseCursor.defer : SystemMouseCursors.click,
+      cursor: activate == null
+          ? MouseCursor.defer
+          : SystemMouseCursors.click,
       builder: (_, h, _) => AnimatedContainer(
         duration: fast,
-        decoration: squircle(20, color: h && open != null ? _cardHover : _card),
+        decoration: squircle(20, color: h && activate != null ? _cardHover : _card),
         clipBehavior: Clip.antiAlias,
         child: LayoutBuilder(
           builder: (context, c) => Stack(
@@ -461,7 +469,20 @@ class _StationHeroState extends State<_StationHero> {
 
     final playing = on && app.playing;
     return Tap(
-      cursor: SystemMouseCursors.basic,
+      cursor: tvLayout ? SystemMouseCursors.click : SystemMouseCursors.basic,
+      // TV: the remote has no pointer to hit the Play pill (it is skipped by
+      // the D-pad), so OK on the card itself does what Play does — start the
+      // station, or toggle playback when it is already the current station
+      // (same as the small _ModeRow). Desktop / phones keep the pill only.
+      onTap: tvLayout
+          ? () {
+              if (on) {
+                app.togglePlay();
+              } else {
+                start();
+              }
+            }
+          : null,
       onMenu: t == null
           ? null
           : (p) => showMenu(context, p, trackMenu(context, t)),
