@@ -4,15 +4,20 @@
 //
 // Layout & motion (adapted from am_atv's LyricViewport / PlayerScreen lyrics
 // and scaled from its 540-high reference to our 1280×720 logical screen):
-// - the active (anchor) line sits at 26 % of the view height from the top;
-//   sung lines scroll up above it, upcoming lines sit below;
+// - at rest the active (singing) line is TOP-ALIGNED: its top sits at
+//   [NpLyricsView.topInset] (the integrator passes the cover top), so the
+//   first visible line is the current line and past lines scroll up above
+//   the top edge (clipped; only the current and following lines show);
+// - in pick mode (UP/DOWN) the picked row is centred vertically in the view
+//   (its middle at 50 % of the view height), context lines above/below shown;
 // - rows are measured (wrapped, no ellipsis up to 4 lines) and placed in a
 //   Stack; only a window of ±8 rows around the anchor is built;
 // - when the anchor changes the rows FLIP from their old screen positions to
 //   the new ones over 750 ms with cubic(0.4, 0.1, 0, 1); rows below the new
 //   anchor start with the am_atv quadratic stagger (0, 65, 114, 146, 163 ms),
 //   rows above start immediately; jumps of more than two lines snap, and a
-//   pick change (UP/DOWN) runs a plain 240 ms tween with no stagger;
+//   pick / pick-clear transition slides between the top-aligned and centred
+//   offsets with a plain 240 ms tween and no stagger;
 // - the active line scales 0.98 → 1.0 when it becomes active;
 // - non-current rows are dimmed and blurred stepwise with their distance from
 //   the anchor (nearest neighbours keep our original blur sigma, further rows
@@ -128,6 +133,7 @@ class NpLyricsView extends StatefulWidget {
     required this.picked,
     this.controlsShown = false,
     this.blurSigmaFactor = 0.03,
+    this.topInset = 0,
   });
 
   /// Display rows (main + optional translation).
@@ -145,9 +151,16 @@ class NpLyricsView extends StatefulWidget {
   /// Blur factor of non-current lines (nearest neighbours); ours is 0.03.
   final double blurSigmaFactor;
 
+  /// Rest-mode top inset: at rest the active (singing) line's top is placed
+  /// at this offset from the view's top. The view spans the full height
+  /// (`Positioned(top: 0, bottom: 0)`), so the integrator passes the cover
+  /// top y relative to the view top; past lines scroll above it.
+  final double topInset;
+
   // ---- layout numbers (at h = 720) ----
-  /// Active line top = 26 % of the view height.
-  static const double focalFactor = 0.26;
+  /// Pick mode: the picked row's vertical centre sits at 50 % of the view
+  /// height (its top at `h * 0.5 - rowHeight / 2`).
+  static const double pickCenterFactor = 0.5;
 
   /// Top fade gradient length as a fraction of the view height.
   static const double topFadeFactor = 0.09;
@@ -213,7 +226,6 @@ typedef _Metrics = ({
   double activeSub,
   double neighbourSub,
   double rowGap,
-  double focalY,
 });
 
 TextStyle _lyricStyle(
@@ -379,23 +391,30 @@ class _NpLyricsViewState extends State<NpLyricsView>
     }
     final oldAnchor = _anchorFor(old.picked, old.singing, old.rows.length);
     final newAnchor = _anchorFor(widget.picked, widget.singing, widget.rows.length);
-    if (newAnchor != oldAnchor) {
+    if (newAnchor != oldAnchor || old.picked != widget.picked) {
       final oldGeo = _geom;
-      if (oldGeo == null || oldGeo.anchor >= oldGeo.rows.length) {
+      if (oldGeo == null ||
+          oldGeo.anchor >= oldGeo.rows.length ||
+          oldGeo.anchor >= old.rows.length) {
         _snapAll(resetEmphasis: false);
-        _emphCtrl.forward(from: 0);
+        if (newAnchor != oldAnchor) _emphCtrl.forward(from: 0);
         return;
       }
       final newGeo = _geomFor(widget, size);
-      final oldTopA = oldGeo.rows[oldGeo.anchor].top;
       final from = <int, double>{};
       for (var i = 0; i < newGeo.rows.length && i < oldGeo.rows.length; i++) {
-        from[i] = oldGeo.metrics.focalY + oldGeo.rows[i].top - oldTopA;
+        from[i] = _settledTop(
+          oldGeo,
+          i,
+          picked: old.picked,
+          topInset: old.topInset,
+        );
       }
       // Emphasis restarts whenever the anchor line changes.
-      _emphCtrl.forward(from: 0);
+      if (newAnchor != oldAnchor) _emphCtrl.forward(from: 0);
       if (widget.picked != old.picked) {
-        // Our pick mode: 240 ms tween, no stagger.
+        // Pick / pick-clear (or pick move): 240 ms tween between the
+        // top-aligned rest offset and the centred pick offset, no stagger.
         _startScroll(from, NpLyricsView.pickMs.toDouble(), stagger: false);
       } else if ((newAnchor - oldAnchor).abs() > 2) {
         // Seek / track jump: snap.
@@ -404,11 +423,39 @@ class _NpLyricsViewState extends State<NpLyricsView>
         _startScroll(from, NpLyricsView.scrollMs.toDouble(), stagger: true);
       }
     } else if (old.singing != widget.singing ||
-        old.picked != widget.picked ||
-        old.blurSigmaFactor != widget.blurSigmaFactor) {
-      // Roles changed without moving the anchor (heights may shift): snap.
+        old.blurSigmaFactor != widget.blurSigmaFactor ||
+        old.topInset != widget.topInset) {
+      // Roles/layout changed without moving the anchor: snap.
       _snapScroll();
     }
+  }
+
+  /// Screen y of the anchor line's top for the given mode: [topInset] at
+  /// rest (top-aligned with the cover), or the picked row centred at 50 % of
+  /// the view height in pick mode.
+  double _anchorLineTop(
+    _Geom g, {
+    required int? picked,
+    required double topInset,
+  }) {
+    if (picked != null) {
+      final rowH = g.rows[g.anchor].height;
+      return g.size.height * NpLyricsView.pickCenterFactor - rowH / 2;
+    }
+    return topInset;
+  }
+
+  /// Settled screen top of row [i] in [g] for the given mode.
+  double _settledTop(
+    _Geom g,
+    int i, {
+    required int? picked,
+    required double topInset,
+  }) {
+    final anchorTop = g.rows[g.anchor].top;
+    return _anchorLineTop(g, picked: picked, topInset: topInset) +
+        g.rows[i].top -
+        anchorTop;
   }
 
   void _startScroll(Map<int, double> from, double ms, {required bool stagger}) {
@@ -466,7 +513,6 @@ class _NpLyricsViewState extends State<NpLyricsView>
       activeSub: active * NpLyricsView.activeSubScale,
       neighbourSub: neighbour * NpLyricsView.neighbourSubScale,
       rowGap: (h * 0.0333).clamp(16.0, 32.0).toDouble(),
-      focalY: h * NpLyricsView.focalFactor,
     );
     final rows = w.rows;
     final geos = <_RowGeo>[];
@@ -565,15 +611,20 @@ class _NpLyricsViewState extends State<NpLyricsView>
 
   Widget _buildStack(_Geom g) {
     final rows = widget.rows;
-    final m = g.metrics;
     final size = g.size;
     final anchor = g.anchor;
     final anchorTop = g.rows[anchor].top;
     final picked = widget.picked;
     final emphScale =
         0.98 + 0.02 * Curves.easeOutCubic.transform(_emphCtrl.value);
+    final anchorLineTop = _anchorLineTop(
+      g,
+      picked: picked,
+      topInset: widget.topInset,
+    );
+    final animating = _scrollCtrl.isAnimating && _scrollMs > 0;
 
-    double screenTop(int i) => m.focalY + g.rows[i].top - anchorTop;
+    double screenTop(int i) => anchorLineTop + g.rows[i].top - anchorTop;
 
     double dyFor(int i) {
       final from = _fromScreenTop;
@@ -610,6 +661,10 @@ class _NpLyricsViewState extends State<NpLyricsView>
     }
     for (var i = 0; i < rows.length; i++) {
       if ((i - anchor).abs() > _kWindow) continue;
+      // At rest only the current line and the following lines are shown:
+      // past lines have scrolled above the top edge (they are kept only
+      // while a scroll/tween is still sliding them out).
+      if (picked == null && i < anchor && !animating) continue;
       final top = screenTop(i);
       if (top > size.height + _kOverscan ||
           top + g.rows[i].height < -_kOverscan) {

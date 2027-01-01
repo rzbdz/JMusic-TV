@@ -37,6 +37,9 @@ const _en = [
   NpLyricRow(main: 'We are almost home', startMs: 44000),
 ];
 
+// The cover top passed by the integrator at 1280×720 (topInset).
+const double _topInset = 117.65;
+
 const _viewKey = ValueKey('np-lyrics');
 const _fadeKey = ValueKey('np-lyrics-fade');
 const _pickedKey = ValueKey('np-lyrics-picked');
@@ -48,6 +51,7 @@ Widget _app({
   required int singing,
   int? picked,
   bool controlsShown = false,
+  double topInset = _topInset,
 }) {
   return Directionality(
     textDirection: TextDirection.ltr,
@@ -69,6 +73,7 @@ Widget _app({
                   singing: singing,
                   picked: picked,
                   controlsShown: controlsShown,
+                  topInset: topInset,
                 ),
               ),
             ],
@@ -94,6 +99,7 @@ Future<void> _start(
   required int singing,
   int? picked,
   bool controlsShown = false,
+  double topInset = _topInset,
 }) async {
   _setView(tester);
   await tester.pumpWidget(_app(
@@ -101,6 +107,7 @@ Future<void> _start(
     singing: singing,
     picked: picked,
     controlsShown: controlsShown,
+    topInset: topInset,
   ));
   await tester.pumpAndSettle();
 }
@@ -135,52 +142,74 @@ void main() {
     expect(find.byKey(_activeKey), findsNothing);
   });
 
-  testWidgets('active row sits at 26% of the view height', (tester) async {
-    await _start(tester, rows: _zh, singing: 3);
-    final viewTop = tester.getTopLeft(find.byKey(_viewKey)).dy;
-    final activeTop = tester.getTopLeft(find.byKey(_activeKey)).dy;
-    expect(activeTop - viewTop, closeTo(720 * 0.26, 2.0));
+  testWidgets('rest: the active line is top-aligned at topInset; first visible row', (tester) async {
+    for (final singing in [0, 1, 5]) {
+      await _start(tester, rows: _zh, singing: singing);
+      final viewTop = tester.getTopLeft(find.byKey(_viewKey)).dy;
+      final activeTop = tester.getTopLeft(find.byKey(_activeKey)).dy;
+      expect(activeTop - viewTop, closeTo(_topInset, 1.0), reason: 'singing=$singing');
+      // The active row is the first (topmost) visible row: nothing is built
+      // above it at rest.
+      expect(find.byKey(ValueKey('np-lyric-$singing')), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.byKey(ValueKey('np-lyric-$singing'))).dy - viewTop,
+        closeTo(_topInset, 1.0),
+      );
+      for (var i = 0; i < singing; i++) {
+        expect(find.byKey(ValueKey('np-lyric-$i')), findsNothing, reason: 'past row $i hidden');
+      }
+      if (singing + 1 < _zh.length) {
+        expect(
+          tester.getTopLeft(find.byKey(ValueKey('np-lyric-${singing + 1}'))).dy,
+          greaterThan(activeTop),
+        );
+      }
+    }
     // Active text is the big style, w800, bright.
+    await _start(tester, rows: _zh, singing: 3);
     final st = _mainStyle(tester, 3);
     expect(st.fontSize, closeTo((720 * 0.070).clamp(38, 60), 0.01));
     expect(st.fontWeight, FontWeight.w800);
     expect(st.color!.a, closeTo(0.96, 0.01));
     // Anchor = row 0 before the first timestamp.
+    final viewTop = tester.getTopLeft(find.byKey(_viewKey)).dy;
     await tester.pumpWidget(_app(rows: _zh, singing: -1));
     await tester.pumpAndSettle();
     expect(
       tester.getTopLeft(find.byKey(_activeKey)).dy - viewTop,
-      closeTo(720 * 0.26, 2.0),
+      closeTo(_topInset, 1.0),
     );
     expect(
       tester.getTopLeft(find.byKey(const ValueKey('np-lyric-0'))).dy - viewTop,
-      closeTo(720 * 0.26, 2.0),
+      closeTo(_topInset, 1.0),
     );
+    // A custom topInset is honoured.
+    await _start(tester, rows: _zh, singing: 2, topInset: 80);
+    final vt2 = tester.getTopLeft(find.byKey(_viewKey)).dy;
+    expect(tester.getTopLeft(find.byKey(_activeKey)).dy - vt2, closeTo(80, 1.0));
   });
 
-  testWidgets('rows above and below exist and are dimmer by distance', (tester) async {
+  testWidgets('rest: following rows dim by distance, past rows hidden; pick shows rows above', (tester) async {
     await _start(tester, rows: _zh, singing: 4);
-    expect(find.byKey(const ValueKey('np-lyric-3')), findsOneWidget);
+    // At rest only the current line and following lines exist.
+    expect(find.byKey(const ValueKey('np-lyric-3')), findsNothing);
+    expect(find.byKey(const ValueKey('np-lyric-0')), findsNothing);
+    expect(find.byKey(const ValueKey('np-lyric-4')), findsOneWidget);
     expect(find.byKey(const ValueKey('np-lyric-5')), findsOneWidget);
+    expect(find.byKey(const ValueKey('np-lyric-6')), findsOneWidget);
+    expect(find.byKey(const ValueKey('np-lyric-7')), findsOneWidget);
     final a4 = _mainStyle(tester, 4).color!.a;
-    final a3 = _mainStyle(tester, 3).color!.a;
-    final a2 = _mainStyle(tester, 2).color!.a;
     final a5 = _mainStyle(tester, 5).color!.a;
     final a6 = _mainStyle(tester, 6).color!.a;
     final a7 = _mainStyle(tester, 7).color!.a;
     expect(a4, closeTo(0.96, 0.01));
-    expect(a3, closeTo(0.42, 0.01));
     expect(a5, closeTo(0.42, 0.01));
-    expect(a2, closeTo(0.34, 0.01));
     expect(a6, closeTo(0.34, 0.01));
     expect(a7, closeTo(0.28, 0.01));
-    expect(a4 > a3 && a3 > a2 && a2 > a7, isTrue);
-    expect(a5 > a6 && a6 > a7, isTrue);
-    // Rows further away keep fading (distance 3 above the anchor is still on
-    // screen; row 0 at distance 4 is outside the build window).
-    expect(_mainStyle(tester, 1).color!.a, closeTo(0.28, 0.01));
+    expect(a4 > a5 && a5 > a6 && a6 > a7, isTrue);
     expect(npLyricRowAlpha(4), closeTo(0.25, 1e-9));
     expect(npLyricRowAlpha(8), lessThan(npLyricRowAlpha(4)));
+    expect(_mainStyle(tester, 8).color!.a, closeTo(0.25, 0.01));
     // Neighbour style: smaller, w700.
     final n = _mainStyle(tester, 5);
     expect(n.fontSize, closeTo(50.4 * 0.64, 0.05));
@@ -195,10 +224,24 @@ void main() {
     expect(s6.color!.a, closeTo(0.40 * 0.34 / 0.42, 0.02));
     expect(s5.fontSize, closeTo(50.4 * 0.64 * 0.70, 0.05));
     expect(s4.color!.a > s5.color!.a && s5.color!.a > s6.color!.a, isTrue);
+
+    // Pick mode: rows above the picked anchor are visible and dim by
+    // distance (picked 6, singing 4).
+    await _start(tester, rows: _zh, singing: 4, picked: 6);
+    expect(find.byKey(const ValueKey('np-lyric-5')), findsOneWidget);
+    expect(find.byKey(const ValueKey('np-lyric-3')), findsOneWidget);
+    expect(_mainStyle(tester, 5).color!.a, closeTo(0.42, 0.01));
+    expect(_mainStyle(tester, 4).color!.a, closeTo(0.96, 0.01)); // still singing
+    expect(_mainStyle(tester, 3).color!.a, closeTo(0.28, 0.01)); // distance 3
+    expect(_mainStyle(tester, 7).color!.a, closeTo(0.42, 0.01));
   });
 
   testWidgets('non-current rows are blurred, active is crisp, sigma steps by distance', (tester) async {
     await _start(tester, rows: _zh, singing: 4);
+    // At rest past rows are not built.
+    for (final i in [0, 1, 2, 3]) {
+      expect(find.byKey(ValueKey('np-lyric-$i')), findsNothing);
+    }
     // Active row: no ImageFiltered anywhere inside it.
     expect(
       find.descendant(
@@ -207,7 +250,7 @@ void main() {
       ),
       findsNothing,
     );
-    for (final i in [1, 2, 3, 5, 6, 7, 9]) {
+    for (final i in [5, 6, 7, 9]) {
       expect(
         find.descendant(
           of: find.byKey(ValueKey('np-lyric-$i')),
@@ -247,16 +290,21 @@ void main() {
     // Backdrop + marker exist.
     expect(find.byKey(_pickedKey), findsOneWidget);
     expect(find.byKey(_markerKey), findsOneWidget);
-    // Picked row is the anchor (top at the focal line).
+    // Picked row is the anchor and is vertically centred in the view.
     final pickedTop = _rowTop(tester, 6);
-    expect(pickedTop - viewTop, closeTo(720 * 0.26, 2.0));
+    final h = _rowHeight(tester, 6);
+    expect(pickedTop - viewTop, closeTo(720 * 0.5 - h / 2, 2.0));
+    expect(pickedTop + h / 2 - viewTop, closeTo(720 * 0.5, 2.0));
     expect(
       tester.getTopLeft(find.byKey(_activeKey)).dy - viewTop,
-      closeTo(720 * 0.26, 2.0),
+      closeTo(720 * 0.5 - h / 2, 2.0),
     );
+    // Rows above the picked line are visible in pick mode.
+    expect(find.byKey(const ValueKey('np-lyric-4')), findsOneWidget);
+    expect(find.byKey(const ValueKey('np-lyric-3')), findsOneWidget);
+    expect(find.byKey(const ValueKey('np-lyric-5')), findsOneWidget);
     // Backdrop sits behind the picked row with ±8 px vertical padding.
     final rect = tester.getRect(find.byKey(_pickedKey));
-    final h = _rowHeight(tester, 6);
     expect(rect.top, closeTo(pickedTop - 8, 0.5));
     expect(rect.bottom, closeTo(pickedTop + h + 8, 0.5));
     expect(rect.width, closeTo(680, 0.5));
@@ -303,59 +351,68 @@ void main() {
   testWidgets('singing change scrolls 750 ms with per-row stagger', (tester) async {
     await _start(tester, rows: _zh, singing: 2);
     final viewTop = tester.getTopLeft(find.byKey(_viewKey)).dy;
-    final old0 = _rowTop(tester, 0);
     final old3 = _rowTop(tester, 3);
+    final old4 = _rowTop(tester, 4);
     final old6 = _rowTop(tester, 6);
 
     await tester.pumpWidget(_app(rows: _zh, singing: 3));
     await tester.pump(const Duration(milliseconds: 300));
-    final mid0 = _rowTop(tester, 0);
     final mid3 = _rowTop(tester, 3);
+    final mid4 = _rowTop(tester, 4);
     final mid6 = _rowTop(tester, 6);
 
     await tester.pump(const Duration(milliseconds: 800));
-    final fin0 = _rowTop(tester, 0);
     final fin3 = _rowTop(tester, 3);
+    final fin4 = _rowTop(tester, 4);
     final fin6 = _rowTop(tester, 6);
 
-    // Settled: new anchor at focal line.
-    expect(fin3 - viewTop, closeTo(720 * 0.26, 2.0));
-    // Partway at 300 ms (row 0 starts immediately, 750 ms curve).
-    final p0mid = _progress(mid0, old0, fin0);
-    expect(p0mid, greaterThan(0.2));
-    expect(p0mid, lessThan(0.95));
+    // Settled: new anchor top-aligned at topInset (cover top).
+    expect(fin3 - viewTop, closeTo(_topInset, 2.0));
+    // Partway at 300 ms (new anchor starts immediately, 750 ms curve).
     final p3mid = _progress(mid3, old3, fin3);
     expect(p3mid, greaterThan(0.2));
     expect(p3mid, lessThan(0.95));
-    // Row +3 (delay 114 ms) lags row 0.
+    final p4mid = _progress(mid4, old4, fin4);
+    expect(p4mid, greaterThan(0.2));
+    expect(p4mid, lessThan(0.95));
+    // Row +3 (delay 114 ms) lags the anchor.
     final p6mid = _progress(mid6, old6, fin6);
     expect(p6mid, greaterThan(0.0));
-    expect(p6mid, lessThan(p0mid - 0.05));
+    expect(p6mid, lessThan(p3mid - 0.05));
+    expect(p4mid, lessThan(p3mid + 0.02));
     expect(NpLyricsView.staggerDelayMs(3), 114);
     expect(NpLyricsView.staggerDelayMs(2), 65);
     expect(NpLyricsView.staggerDelayMs(5), 163);
-    // Settled after 750 ms: no motion, exact final positions.
+    // Settled after 750 ms: no motion, exact final positions; the old anchor
+    // has scrolled out and is no longer built.
     await tester.pump(const Duration(milliseconds: 800));
-    expect(_rowTop(tester, 0), closeTo(fin0, 0.01));
     expect(_rowTop(tester, 3), closeTo(fin3, 0.01));
+    expect(_rowTop(tester, 4), closeTo(fin4, 0.01));
     expect(_rowTop(tester, 6), closeTo(fin6, 0.01));
+    expect(find.byKey(const ValueKey('np-lyric-2')), findsNothing);
   });
 
   testWidgets('row above the new anchor starts immediately (no stagger)', (tester) async {
     await _start(tester, rows: _en, singing: 2);
-    final old1 = _rowTop(tester, 1);
+    final old2 = _rowTop(tester, 2);
     final old7 = _rowTop(tester, 7);
     await tester.pumpWidget(_app(rows: _en, singing: 3));
     await tester.pump(const Duration(milliseconds: 300));
-    final mid1 = _rowTop(tester, 1);
+    final mid2 = _rowTop(tester, 2);
     final mid7 = _rowTop(tester, 7);
+    final h2 = _rowHeight(tester, 2); // new (neighbour) geometry
     await tester.pump(const Duration(milliseconds: 800));
-    final fin1 = _rowTop(tester, 1);
+    final fin3 = _rowTop(tester, 3);
     final fin7 = _rowTop(tester, 7);
-    final p1 = _progress(mid1, old1, fin1);
+    // Row 2 (old anchor) slides above the top edge: its settled top is the
+    // new anchor top minus the row gap and its (neighbour) height.
+    final target2 = fin3 - (720 * 0.0333) - h2;
+    final p2 = _progress(mid2, old2, target2);
     final p7 = _progress(mid7, old7, fin7); // row +4 → delay 146
-    expect(p1, greaterThan(0.2));
-    expect(p7, lessThan(p1 - 0.05));
+    expect(p2, greaterThan(0.2));
+    expect(p7, lessThan(p2 - 0.05));
+    // Once settled the past line is no longer built.
+    expect(find.byKey(const ValueKey('np-lyric-2')), findsNothing);
   });
 
   testWidgets('big jump (> 2 lines) snaps instantly', (tester) async {
@@ -365,21 +422,23 @@ void main() {
     final viewTop = tester.getTopLeft(find.byKey(_viewKey)).dy;
     final top6 = _rowTop(tester, 6);
     final top8 = _rowTop(tester, 8);
-    final top3 = _rowTop(tester, 3);
-    expect(top6 - viewTop, closeTo(720 * 0.26, 2.0));
+    final top7 = _rowTop(tester, 7);
+    expect(top6 - viewTop, closeTo(_topInset, 2.0));
     // No motion at all afterwards.
     await tester.pump(const Duration(milliseconds: 300));
     expect(_rowTop(tester, 6), closeTo(top6, 0.01));
     expect(_rowTop(tester, 8), closeTo(top8, 0.01));
-    expect(_rowTop(tester, 3), closeTo(top3, 0.01));
+    expect(_rowTop(tester, 7), closeTo(top7, 0.01));
+    // Past lines are not built at rest after the snap.
+    expect(find.byKey(const ValueKey('np-lyric-5')), findsNothing);
     // Rows below the new anchor are placed by measured height + gap.
     final h6 = _rowHeight(tester, 6);
-    final top7 = _rowTop(tester, 7);
-    expect(top7 - (top6 + h6 + 24), closeTo(0, 0.6));
-    expect(top8, greaterThan(top7));
+    final top7b = _rowTop(tester, 7);
+    expect(top7b - (top6 + h6 + 24), closeTo(0, 0.6));
+    expect(top8, greaterThan(top7b));
   });
 
-  testWidgets('pick change animates over 240 ms without stagger', (tester) async {
+  testWidgets('pick change animates over 240 ms without stagger; picked row centred', (tester) async {
     await _start(tester, rows: _zh, singing: 2);
     final viewTop = tester.getTopLeft(find.byKey(_viewKey)).dy;
     final old4 = _rowTop(tester, 4);
@@ -389,11 +448,18 @@ void main() {
     await tester.pump(const Duration(milliseconds: 120));
     final mid4 = _rowTop(tester, 4);
     final mid6 = _rowTop(tester, 6);
+    final h4 = _rowHeight(tester, 4);
     await tester.pump(const Duration(milliseconds: 150));
     final fin4 = _rowTop(tester, 4);
     final fin6 = _rowTop(tester, 6);
 
-    expect(fin4 - viewTop, closeTo(720 * 0.26, 2.0));
+    // Picked row is centred vertically in the view.
+    expect(fin4 - viewTop, closeTo(720 * 0.5 - h4 / 2, 2.0));
+    expect(fin4 + h4 / 2 - viewTop, closeTo(720 * 0.5, 2.0));
+    // Rows above the picked row are visible in pick mode.
+    expect(find.byKey(const ValueKey('np-lyric-3')), findsOneWidget);
+    expect(find.byKey(const ValueKey('np-lyric-2')), findsOneWidget);
+    expect(find.byKey(const ValueKey('np-lyric-0')), findsOneWidget);
     // 240 ms tween: at 120 ms it is partway (not settled yet).
     final p4 = _progress(mid4, old4, fin4);
     expect(p4, greaterThan(0.2));
@@ -408,8 +474,51 @@ void main() {
     expect(find.byKey(_pickedKey), findsOneWidget);
     expect(
       tester.getTopLeft(find.byKey(_activeKey)).dy - viewTop,
-      closeTo(720 * 0.26, 2.0),
+      closeTo(720 * 0.5 - h4 / 2, 2.0),
     );
+  });
+
+  testWidgets('pick clear slides back to top-aligned over 240 ms', (tester) async {
+    // Pick a non-singing line, then clear: the anchor moves to the singing
+    // line and the view tweens back from centred to top-aligned.
+    await _start(tester, rows: _zh, singing: 2, picked: 5);
+    final viewTop = tester.getTopLeft(find.byKey(_viewKey)).dy;
+    final centred5 = _rowTop(tester, 5);
+    final h5 = _rowHeight(tester, 5);
+    expect(centred5 - viewTop, closeTo(720 * 0.5 - h5 / 2, 2.0));
+    final pickTop2 = _rowTop(tester, 2);
+
+    await tester.pumpWidget(_app(rows: _zh, singing: 2));
+    await tester.pump(const Duration(milliseconds: 120));
+    final mid2 = _rowTop(tester, 2);
+    await tester.pump(const Duration(milliseconds: 150));
+    final fin2 = _rowTop(tester, 2);
+    expect(fin2 - viewTop, closeTo(_topInset, 2.0));
+    // At 120 ms the singing row is partway between its pick-state position
+    // and the top-aligned rest position.
+    final p = _progress(mid2, pickTop2, fin2);
+    expect(p, greaterThan(0.2));
+    expect(p, lessThan(0.99));
+    expect(find.byKey(_pickedKey), findsNothing);
+    // Settled: past lines are hidden again.
+    expect(find.byKey(const ValueKey('np-lyric-1')), findsNothing);
+    expect(find.byKey(const ValueKey('np-lyric-0')), findsNothing);
+
+    // Clearing a pick on the singing line itself (anchor unchanged) also
+    // tweens back to the top-aligned rest position.
+    await _start(tester, rows: _zh, singing: 2, picked: 2);
+    final centred2 = _rowTop(tester, 2);
+    final h2 = _rowHeight(tester, 2);
+    expect(centred2 - viewTop, closeTo(720 * 0.5 - h2 / 2, 2.0));
+    await tester.pumpWidget(_app(rows: _zh, singing: 2));
+    await tester.pump(const Duration(milliseconds: 120));
+    final mid2b = _rowTop(tester, 2);
+    await tester.pump(const Duration(milliseconds: 150));
+    final fin2b = _rowTop(tester, 2);
+    expect(fin2b - viewTop, closeTo(_topInset, 2.0));
+    final pb = _progress(mid2b, centred2, fin2b);
+    expect(pb, greaterThan(0.2));
+    expect(pb, lessThan(0.99));
   });
 
   testWidgets('fade mask stops reflect controlsShown (24% vs 14%, 420 ms)', (tester) async {
@@ -468,9 +577,9 @@ void main() {
     // The next row sits below the wrapped height + row gap.
     final gapLong = _rowTop(tester, 1) - (_rowTop(tester, 0) + longH);
     expect(gapLong, closeTo(gapShort, 0.6));
-    // Active top is still at the focal line; gap ≈ 24 px at 720.
+    // Active top is top-aligned at topInset; gap ≈ 24 px at 720.
     final viewTop = tester.getTopLeft(find.byKey(_viewKey)).dy;
-    expect(_rowTop(tester, 0) - viewTop, closeTo(720 * 0.26, 2.0));
+    expect(_rowTop(tester, 0) - viewTop, closeTo(_topInset, 2.0));
     expect(gapShort, closeTo(24, 0.6));
     // Neighbour rows also wrap when long.
     final wrapped2 = [
@@ -491,13 +600,13 @@ void main() {
     addTearDown(
       tester.binding.platformDispatcher.clearAccessibilityFeaturesTestValue,
     );
-    final old0 = _rowTop(tester, 0);
+    final old3 = _rowTop(tester, 3);
     await tester.pumpWidget(_app(rows: _zh, singing: 3));
     await tester.pump(const Duration(milliseconds: 300));
-    final mid0 = _rowTop(tester, 0);
+    final mid3 = _rowTop(tester, 3);
     await tester.pump(const Duration(milliseconds: 800));
-    final fin0 = _rowTop(tester, 0);
-    final p = _progress(mid0, old0, fin0);
+    final fin3 = _rowTop(tester, 3);
+    final p = _progress(mid3, old3, fin3);
     expect(p, greaterThan(0.2));
     expect(p, lessThan(0.95));
     // Fade also runs its real 420 ms.

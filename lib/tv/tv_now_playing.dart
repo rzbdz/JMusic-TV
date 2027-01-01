@@ -84,10 +84,11 @@
 // #F42850 outline, solid when liked, #FF2442 trace sweeping the edge while
 // the long-OK gesture fills) is flush with the column's right edge, centred
 // on the title line, 1.15× the title size. Lyrics fill the right half
-// (NpLyricsView): the active line sits at the focal anchor 26 % of the
-// height from the top, past lines scroll above it and upcoming lines below,
-// rows FLIP 750 ms with the am_atv stagger (240 ms for a pick, snap on jumps
-// > 2 lines), non-current rows are blurred stepwise (nearest σ = neighbour
+// (NpLyricsView): at rest the active line is top-aligned with the cover top
+// (its top at the cover's top y), upcoming lines below, past lines above the
+// top edge; a pick centres the picked row in the view (240 ms tween to and
+// from the top-aligned rest position), rows FLIP 750 ms with the am_atv
+// stagger (snap on jumps > 2 lines), non-current rows are blurred stepwise (nearest σ = neighbour
 // size × 0.03, then ×1.7 / ×2.4 / ×3, capped at 3 px), top 9 % / bottom
 // 24 %↔14 % fade masks, and the picked line gets a rounded backdrop and the
 // accent marker. The button row (NpChromeFade + NpControlButton) stays
@@ -1147,14 +1148,22 @@ class _TvNowPlayingState extends State<TvNowPlaying>
             child: _controlsRow(context, app, shownLayout),
           ),
         ),
-        // Lyric viewport: the full height of the right half, anchored at 26 %
-        // of its height; fixed — the lyrics never move or scale.
+        // Lyric viewport: the full height of the right half; at rest the
+        // singing line is top-aligned with the cover top (topInset =
+        // rest.lyricsTop). Fixed — the lyrics never move or scale.
         Positioned(
           left: lyricLeft,
           right: lyricRight,
           top: 0,
           bottom: 0,
-          child: _rightColumn(context, app, t, uiLang, showControls),
+          child: _rightColumn(
+            context,
+            app,
+            t,
+            uiLang,
+            showControls,
+            rest.lyricsTop,
+          ),
         ),
       ],
     );
@@ -1272,6 +1281,7 @@ class _TvNowPlayingState extends State<TvNowPlaying>
     Track t,
     String uiLang,
     bool controlsShown,
+    double topInset,
   ) {
     if (app.hasLyrics) {
       final lines = app.lyricLines;
@@ -1294,6 +1304,7 @@ class _TvNowPlayingState extends State<TvNowPlaying>
         picked: _sel,
         controlsShown: controlsShown,
         blurSigmaFactor: tvLyricBlurFactor,
+        topInset: topInset,
       );
     }
     if (app.lyricsLoading) return const Center(child: Spinner(size: 32));

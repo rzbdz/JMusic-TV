@@ -406,15 +406,16 @@ void main() {
       expect(find.byType(NpProgressLine), findsOneWidget);
       expect(_text('测试歌曲'), findsOneWidget);
       expect(_text('测试歌手'), findsOneWidget);
-      // Focal viewport: the sung line (index 1, "Line two") sits at the focal
-      // anchor; the previous line appears above it, the following lines below.
+      // Top-aligned rest: the sung line (index 1, "Line two") is the first
+      // visible line; past lines (index 0) scroll above the top edge and are
+      // not shown at rest; following lines sit below.
       expect(_text('Line two'), findsOneWidget);
       expect(_text('Line three'), findsOneWidget);
       expect(_text('Line four'), findsOneWidget);
-      expect(_text('Line one'), findsOneWidget);
+      expect(_text('Line one'), findsNothing);
       expect(
-        t.getRect(_text('Line one')).bottom,
-        lessThanOrEqualTo(t.getRect(_text('Line two')).top),
+        t.getRect(_text('Line three')).top,
+        greaterThan(t.getRect(_text('Line two')).bottom),
       );
 
       // The controls row stays mounted (NpChromeFade keeps its child so the
@@ -493,10 +494,10 @@ void main() {
       final neighbour = active * NpLyricsView.neighbourScale; // 32.256
       final sung = t.widget<CjkText>(_text('Line two'));
       final nextLine = t.widget<CjkText>(_text('Line three'));
-      final prevLine = t.widget<CjkText>(_text('Line one'));
       expect(sung.style!.fontSize, closeTo(active, 0.01));
       expect(nextLine.style!.fontSize, closeTo(neighbour, 0.01));
-      expect(prevLine.style!.fontSize, closeTo(neighbour, 0.01));
+      // The previous line is above the top edge and not built at rest.
+      expect(_text('Line one'), findsNothing);
       expect(sung.style!.height, closeTo(NpLyricsView.mainLineHeight, 0.01));
       expect(
         nextLine.style!.height,
@@ -542,14 +543,14 @@ void main() {
       expect(lyrics.bottom, h);
       expect(lyrics.left, greaterThan(cover.right));
 
-      // Focal anchor: the sung line's top sits at 26 % of the view height;
-      // the previous line is above it, the following lines follow below.
+      // Top-aligned rest: the sung line's top sits at the cover top
+      // (topInset = lyricsTop = 117.65 at 720); the previous line has
+      // scrolled above the top edge (not built), following lines below.
       final sungRect = t.getRect(_text('Line two'));
-      expect(sungRect.top, closeTo(NpLyricsView.focalFactor * h, 1.0)); // 187.2
+      expect(sungRect.top, closeTo(cover.top, 1.0)); // 117.65
+      expect(sungRect.top, closeTo(117.65, 1.0));
       expect(sungRect.left, greaterThanOrEqualTo(lyrics.left));
-      final prevRect = t.getRect(_text('Line one'));
-      expect(prevRect.top, greaterThan(0));
-      expect(prevRect.bottom, lessThanOrEqualTo(sungRect.top));
+      expect(_text('Line one'), findsNothing);
       final lineThree = t.getRect(_text('Line three'));
       final lineFour = t.getRect(_text('Line four'));
       expect(lineThree.top, greaterThan(sungRect.bottom));
@@ -1254,59 +1255,61 @@ void main() {
   );
 
   testWidgets(
-    'lyrics viewport: the sung line sits at the focal anchor with the previous line above; a pick moves the anchor and the backdrop to the picked line, then the 3 s timeout returns to following',
+    'lyrics viewport: at rest the sung line is top-aligned with the cover top; a pick centres the picked line with the backdrop, then the 3 s timeout slides back to top-aligned',
     (t) async {
       await open(t);
       const h = 720.0;
-      const focal = NpLyricsView.focalFactor * h; // 187.2
       final coverTop = t.getRect(find.byType(Cover)).top;
       expect(coverTop, closeTo(117.65, 0.5));
 
-      // Rest: singing line 1 is the anchor at 26 % of the view height; the
-      // previous line is above it and the following lines below.
+      // Rest: singing line 1 is top-aligned with the cover top (topInset);
+      // past lines are not shown, the following lines sit below.
       final sungTop = t.getRect(_text('Line two')).top;
-      expect(sungTop, closeTo(focal, 1.0));
-      expect(_text('Line one'), findsOneWidget);
-      expect(t.getRect(_text('Line one')).top, lessThan(sungTop));
+      expect(sungTop, closeTo(coverTop, 1.0));
+      expect(_text('Line one'), findsNothing);
       expect(t.getRect(_text('Line three')).top, greaterThan(sungTop));
       final active = t.widget<CjkText>(_text('Line two'));
-      final prev = t.widget<CjkText>(_text('Line one'));
+      final next = t.widget<CjkText>(_text('Line three'));
       final activeSize = NpLyricsView.activeMainSizeFor(h);
       expect(active.style!.fontSize, closeTo(activeSize, 0.01));
       expect(
-        prev.style!.fontSize,
+        next.style!.fontSize,
         closeTo(activeSize * NpLyricsView.neighbourScale, 0.01),
       );
       expect(find.byKey(const ValueKey('np-lyrics-active')), findsOneWidget);
       expect(find.byKey(const ValueKey('np-lyrics-picked')), findsNothing);
 
       // Pick DOWN from the anchor line 1 → line 2: the picked line becomes
-      // the anchor with the rounded backdrop + accent marker (240 ms tween).
+      // the anchor, centred vertically in the view, with the rounded
+      // backdrop + accent marker (240 ms tween).
       await press(t, LogicalKeyboardKey.arrowDown);
       expect(tvLyricSelection, 2);
       await t.pump(const Duration(milliseconds: 300));
       expect(find.byKey(const ValueKey('np-lyrics-picked')), findsOneWidget);
       expect(find.byKey(const ValueKey('tv-np-lyric-sel')), findsOneWidget);
-      final pickedRect = t.getRect(_text('Line three'));
-      expect(pickedRect.top, closeTo(focal, 1.0));
-      expect(t.getRect(_text('Line one')).top, lessThan(pickedRect.top));
+      final view = t.getRect(find.byKey(const ValueKey('tv-np-lyrics')));
+      final pickedRow = t.getRect(find.byKey(const ValueKey('np-lyric-2')));
+      expect(pickedRow.center.dy, closeTo(view.top + h * 0.5, 2.0));
+      // Context above the picked line is visible in pick mode.
+      expect(_text('Line one'), findsOneWidget);
+      expect(t.getRect(_text('Line one')).top, lessThan(pickedRow.top));
       final backdrop = t.getRect(
         find.byKey(const ValueKey('np-lyrics-picked')),
       );
-      expect(backdrop.top, lessThanOrEqualTo(pickedRect.top));
-      expect(backdrop.bottom, greaterThanOrEqualTo(pickedRect.bottom));
-      final view = t.getRect(find.byKey(const ValueKey('tv-np-lyrics')));
+      expect(backdrop.top, closeTo(pickedRow.top - 8, 0.5));
+      expect(backdrop.bottom, closeTo(pickedRow.bottom + 8, 0.5));
       expect(backdrop.left, closeTo(view.left, 0.5));
       expect(backdrop.right, closeTo(view.right, 0.5));
 
-      // Timeout (3 s without input): the pick clears and the viewport tweens
-      // back to following playback.
+      // Timeout (3 s without input): the pick clears and the viewport slides
+      // back to the top-aligned rest offset.
       await pumpFor(t, 3100, step: 100);
       expect(tvLyricSelection, isNull);
       await t.pump(const Duration(milliseconds: 300));
       expect(find.byKey(const ValueKey('tv-np-lyric-sel')), findsNothing);
       expect(find.byKey(const ValueKey('np-lyrics-picked')), findsNothing);
       expect(t.getRect(_text('Line two')).top, closeTo(sungTop, 0.01));
+      expect(_text('Line one'), findsNothing);
       expect(app.playing, isTrue);
       await t.pump(const Duration(seconds: 3));
     },
@@ -1345,8 +1348,8 @@ void main() {
       app.openNowPlaying(NpTab.lyrics);
       await settle(t);
       expect(app.lyricIndex, -1);
-      // Line 0 is the anchor at the focal anchor, rendered in the current
-      // (big) style; line 1 follows below.
+      // Line 0 is the anchor top-aligned at the cover top, rendered in the
+      // current (big) style; line 1 follows below.
       final first = t.widget<CjkText>(_text('First later'));
       expect(
         first.style!.fontSize,
@@ -1354,7 +1357,7 @@ void main() {
       );
       expect(
         t.getRect(_text('First later')).top,
-        closeTo(NpLyricsView.focalFactor * 720, 1.0),
+        closeTo(117.65, 1.0),
       );
       expect(_text('Second later'), findsOneWidget);
       expect(
@@ -2042,9 +2045,9 @@ void main() {
     expect(_text('第二行歌词'), findsOneWidget);
     expect(_text('Line two translated'), findsOneWidget);
     expect(_text('Line three translated'), findsOneWidget);
-    // Focal viewport: row 1 is the anchor; rows 2/3 follow below and row 0
-    // (with its translation) sits above it.
-    expect(_text('Line one translated'), findsOneWidget);
+    // Top-aligned rest: row 1 is the anchor; rows 2/3 follow below and row 0
+    // (with its translation) is above the top edge, not shown at rest.
+    expect(_text('Line one translated'), findsNothing);
     await t.pump(const Duration(seconds: 3));
   });
 
@@ -2347,13 +2350,14 @@ void main() {
     'lyrics: non-current rows are blurred stepwise by distance; the sung line and the picked line stay crisp',
     (t) async {
       await open(t);
-      // Anchor = line 1 (sung): rows 0 and 2 are distance 1, row 3 is
-      // distance 2 → all blurred; the sung line has no blur wrapper.
+      // Anchor = line 1 (sung): at rest line 0 is above the top edge and not
+      // built; rows 2 (distance 1) and 3 (distance 2) are blurred; the sung
+      // line has no blur wrapper.
       expect(find.byKey(const ValueKey('np-lyric-blur-1')), findsNothing);
-      expect(find.byKey(const ValueKey('np-lyric-blur-0')), findsOneWidget);
+      expect(find.byKey(const ValueKey('np-lyric-blur-0')), findsNothing);
       expect(find.byKey(const ValueKey('np-lyric-blur-2')), findsOneWidget);
       expect(find.byKey(const ValueKey('np-lyric-blur-3')), findsOneWidget);
-      expect(find.byType(ImageFiltered), findsNWidgets(3));
+      expect(find.byType(ImageFiltered), findsNWidgets(2));
       expect(find.byType(BackdropFilter), findsNothing);
       // Stepwise sigma: the nearest rows keep the base level (neighbour size
       // × tvLyricBlurFactor), further rows step ×1.7 / ×2.4 / ×3, capped at
