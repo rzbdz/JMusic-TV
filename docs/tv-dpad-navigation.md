@@ -93,8 +93,9 @@ ExcludeFocus'd.
 ```
 
 **Rail (left tool nav)** — the TV rail is, top to bottom: the ♫ logo badge
-(40×40 at a 16 px top inset, in the same 40 px column as the avatar — the
-desktop/phone rail keeps its original logo position), the Now Playing cover
+(48×48 at a 16 px top inset, the same tile as the tabs, centred in the 72 px
+rail column above the 40×40 avatar — the desktop/phone rail keeps its
+original logo position), the Now Playing cover
 (48×48, only while there is a queue), the tab list, and the avatar at the
 bottom (40×40, 24 px bottom inset).
 
@@ -117,7 +118,14 @@ bottom (40×40, 24 px bottom inset).
     top (the cover, or the bar without one). The ends never jump into the page.
 - LEFT from the first control of any content row → the rail's tab bar (the
   active tab), never the cover or avatar at the same height.
-- RIGHT from the rail → content (remembered child, or first real control).
+- RIGHT from the rail → content's remembered control (the one that held the
+  focus before LEFT went to the rail), or the first real control when the
+  page has none remembered yet — never a geometric jump to whatever sits to
+  the right of the rail bar.
+- Switching tabs on the rail starts a fresh back stack on TV: the rail tabs
+  are peers, not history. Previously visited tabs are not left behind Back,
+  so Back on Home always reaches the home rule (open Now Playing + the
+  "press Back again to exit" hint) instead of walking back to another tab.
 - RIGHT at the last control of a row → no-op (do not wrap, do not fall to a
   lower row).
 - LEFT at content edges of a row → rail (never a geometric jump to another shelf).
