@@ -818,9 +818,11 @@ class _AlbumTrackRow extends StatelessWidget {
         current
             ? app.togglePlay()
             : app.playAlbum(album.id, start: i, single: true);
+    // TV: OK on the playing row reopens Now Playing instead of pausing.
+    void activate() => tvLayout && current ? app.openNowPlaying() : play();
     return Tap(
       // Phones have no double tap: one tap plays
-      onTap: (mobileLayout || tvLayout) ? play : null,
+      onTap: (mobileLayout || tvLayout) ? activate : null,
       onDoubleTap: (mobileLayout || tvLayout) ? null : play,
       onMenu: (p) => showMenu(context, p, trackMenu(context, track)),
       builder: (_, h, _) => AnimatedContainer(

@@ -929,9 +929,16 @@ class _SongRow extends StatelessWidget {
       onPlay();
     }
 
+    // TV: OK on the playing row reopens Now Playing instead of pausing.
+    void activate() {
+      if (off) return;
+      if (current && tvLayout) return app.openNowPlaying();
+      play();
+    }
+
     return Tap(
       // Phones have no double tap: one tap plays
-      onTap: mobileLayout ? play : null,
+      onTap: mobileLayout ? activate : null,
       onDoubleTap: mobileLayout ? null : play,
       onMenu: (p) => showMenu(context, p, trackMenu(context, t)),
       builder: (_, h, _) => AnimatedContainer(

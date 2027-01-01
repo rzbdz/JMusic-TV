@@ -1897,10 +1897,14 @@ class _PlRowView extends StatelessWidget {
     final current = app.track.key == track.key;
     final liked = app.liked.contains(track.key);
     void play() => current ? app.togglePlay() : onPlay();
+    // TV: OK on the row that is already playing reopens Now Playing (with
+    // controls hidden) instead of pausing — the remote's way back to the
+    // player. Pointer taps on the index still toggle.
+    void tvOk() => current ? app.openNowPlaying() : play();
     // TV: large rows, one focus target each.
     if (tvLayout) {
       return Tap(
-        onTap: off ? null : play,
+        onTap: off ? null : tvOk,
         onMenu: (p) => showMenu(
           context,
           p,

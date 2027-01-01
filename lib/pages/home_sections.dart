@@ -1615,7 +1615,10 @@ class _SongGridState extends State<SongGrid> {
     // Height is based on the first (fullest) page; later partial pages align to the top
     final rows = (math.min(ts.length, _per) / _cols).ceil();
     void play(Track t) {
-      if (app.track.key == t.key) return app.togglePlay();
+      // TV: OK on the song that is already playing reopens Now Playing.
+      if (app.track.key == t.key) {
+        return tvLayout ? app.openNowPlaying() : app.togglePlay();
+      }
       app.playList(
         ok,
         start: math.max(0, ok.indexOf(t)),

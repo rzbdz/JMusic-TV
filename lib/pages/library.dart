@@ -2272,10 +2272,12 @@ class _SongRowView extends StatelessWidget {
     final playing = app.track.key == track.key;
     final liked = app.liked.contains(track.key);
     void play() => playing ? app.togglePlay() : onPlay();
+    // TV: OK on the playing row reopens Now Playing instead of pausing.
+    void activate() => tvLayout && playing ? app.openNowPlaying() : play();
     return Tap(
       key: ValueKey('song-row-${row.n}-${track.key}'),
       // Phones have no double tap: one tap plays
-      onTap: mobileLayout && !off ? play : null,
+      onTap: mobileLayout && !off ? activate : null,
       onDoubleTap: off || mobileLayout ? null : play,
       onMenu: (p) => showMenu(context, p, trackMenu(context, track)),
       builder: (_, h, _) => AnimatedContainer(

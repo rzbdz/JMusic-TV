@@ -726,6 +726,8 @@ class _HotRow extends StatelessWidget {
     final current = app.track.key == track.key;
     final liked = app.liked.contains(track.key);
     void play() => current ? app.togglePlay() : onPlay();
+    // TV: OK on the playing row reopens Now Playing instead of pausing.
+    void activate() => tvLayout && current ? app.openNowPlaying() : play();
     return LayoutBuilder(
       // Hover background extends 12 on each side, as in the design; the height must be fixed, or it's vertically unbounded in a scroll view
       builder: (context, box) => SizedBox(
@@ -736,7 +738,7 @@ class _HotRow extends StatelessWidget {
           minWidth: box.maxWidth + 24,
           child: Tap(
             // Phones have no double tap: one tap plays
-            onTap: (_m || tvLayout) ? play : null,
+            onTap: (_m || tvLayout) ? activate : null,
             onDoubleTap: (_m || tvLayout) ? null : play,
             onMenu: (p) => showMenu(context, p, trackMenu(context, track)),
             builder: (_, h, _) => AnimatedContainer(

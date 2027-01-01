@@ -28,6 +28,7 @@ import 'package:yesplaymusic/pages/artist.dart' show ArtistPage;
 import 'package:yesplaymusic/pages/library.dart';
 import 'package:yesplaymusic/pages/playlist.dart' show PlaylistPage;
 import 'package:yesplaymusic/shell.dart';
+import 'package:yesplaymusic/tv_input.dart' show installTvInput;
 import 'package:yesplaymusic/state.dart';
 import 'package:yesplaymusic/tv.dart';
 import 'package:yesplaymusic/ui.dart'
@@ -352,13 +353,26 @@ void main() {
 
   tearDown(() => tvLayout = false);
 
-  Future<void> boot(WidgetTester t, AppState app) async {
+  Future<void> boot(
+    WidgetTester t,
+    AppState app, {
+    bool tvInput = false,
+  }) async {
     t.view.physicalSize = const Size(1280, 800);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.reset);
     await t.pumpWidget(const SizedBox());
     tvLayout = true;
     debugSetReduceMotionPref(kReduceMotionAuto);
+    if (tvInput) {
+      // The real remote handler: replays a short OK press to the focus tree.
+      final input = installTvInput(
+        onPrev: app.prev,
+        onNext: app.next,
+        onTogglePlay: app.togglePlay,
+      );
+      addTearDown(input.dispose);
+    }
     await t.pumpWidget(appFor(app));
     await _frames(t);
   }
@@ -1159,6 +1173,55 @@ void main() {
     expect(_focusIn<Rail>(), isTrue, reason: 'focus: ${_focusedKey()}');
     await _frames(t, 12);
     await t.pump(const Duration(seconds: 1));
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('TV playlist: OK on the currently playing row reopens Now Playing', (
+    t,
+  ) async {
+    final app = AppState()..clearQueue();
+    addTearDown(app.dispose);
+    app.sources.add(_DemoSource());
+    app.setSource('demo');
+    await boot(t, app, tvInput: true);
+    // The first track of the demo playlist is already the current track (set
+    // after launch: a restored queue would open Now Playing right away).
+    app.queue = [
+      Track.of(
+        m.Track(
+          id: 'pt0',
+          name: 'Track 00',
+          source: 'demo',
+          duration: 180000,
+        ),
+      ),
+    ];
+    app.index = 0;
+    app.go(AppState.remoteRoute('playlist', 'demo', 'pl1'));
+    await _frames(t, 12);
+    await _waitFor(t, find.byType(PlaylistPage));
+    await _frames(t, 12);
+    expect(_focusIn<PlayPill>(), isTrue, reason: 'focus: ${_focusedKey()}');
+    // The playing row is marked (accent title) — the first song row.
+    expect(find.text('Track 00'), findsOneWidget);
+
+    // DOWN -> sort row, DOWN -> the first song row (the playing one).
+    await _press(t, LogicalKeyboardKey.arrowDown);
+    expect(_focusIn<TextTabs>(), isTrue, reason: 'focus: ${_focusedKey()}');
+    await _press(t, LogicalKeyboardKey.arrowDown);
+    expect(_inContent(), isTrue, reason: 'focus: ${_focusedKey()}');
+    expect(_focusIn<TextTabs>(), isFalse);
+    expect(_focusIn<PlayPill>(), isFalse);
+
+    // OK (select, through the real remote handler) on the playing row opens
+    // Now Playing instead of pausing; the playlist page stays underneath.
+    expect(app.npOpen, isFalse);
+    await t.sendKeyEvent(LogicalKeyboardKey.select);
+    await _frames(t, 16);
+    expect(app.npOpen, isTrue, reason: 'OK on the playing row reopens Now Playing');
+    expect(app.path, AppState.remoteRoute('playlist', 'demo', 'pl1'));
+    expect(app.index, 0);
+    await t.pump(const Duration(seconds: 3));
     expect(t.takeException(), isNull);
   });
 
