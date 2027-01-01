@@ -7,15 +7,27 @@
 // tone-mapped per channel:
 //
 //   gray = 0.2126·R + 0.7152·G + 0.0722·B
-//   out  = clamp((gray + (c - gray) · 0.45) · 0.28 + 45, 0, 255)
+//   out  = clamp(Lt + (c - gray) · npBackdropChroma, 0, 255)
 //
-// i.e. desaturate to 45 %, darken to 28 %, lift to ≥ 45 — a soft, dark-ish
-// but colourful blurred-cover wash. The 96×96 bitmap (36 KB) is drawn
+// (the am_atv formula desaturated to 45 %, darkened to 28 % and lifted to
+// ≥ 45, which flattened most covers into a grey-brown wash; ours keeps the
+// pipeline but auto-levels the cover's own luma so every cover keeps its
+// colour and contrast). Luma is normalised around the blurred cover's own
+// midpoint into [npBackdropLumaMin, npBackdropLumaMax], then chroma is
+// re-injected at npBackdropChroma:
+//
+//   center = (lo + hi) / 2,  span = max(hi - lo, npBackdropMinSpan)
+//   Lt     = lerp(npBackdropLumaMin, npBackdropLumaMax, clamp(0.5 + (gray - center) / span))
+//   out    = clamp(Lt + (c - gray) · npBackdropChroma, 0, 255)
+//
+// A soft, colourful, mid-dark blurred-cover wash (luma ≈ 30..150, so white
+// lyrics stay legible). The 96×96 bitmap (36 KB) is drawn
 // full-screen with `RawImage(fit: BoxFit.cover, filterQuality: low)`; there
 // is no live blur or BackdropFilter at runtime. Final images are cached per
 // coverId in a static LRU of 8.
 
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -32,6 +44,18 @@ const int npBackdropBlurRadius = 10;
 
 /// Number of cached backdrop bitmaps (static LRU).
 const int npBackdropCacheCapacity = 8;
+
+/// Darkest / brightest luma of a toned backdrop.
+const double npBackdropLumaMin = 30;
+const double npBackdropLumaMax = 150;
+
+/// Chroma gain re-injected after luma normalisation (1 = keep the cover's
+/// own saturation, > 1 = a little richer than the cover).
+const double npBackdropChroma = 1.15;
+
+/// Minimum luma span used for auto-levelling, so a flat / near-monochrome
+/// cover maps to the middle of the range instead of being blown out.
+const double npBackdropMinSpan = 56;
 
 /// Flat fallback shown until the first bitmap is ready (or on error / empty id).
 const Color npBackdropPlaceholder = Color(0xFF5B596C);
@@ -60,17 +84,46 @@ Uint8List npBlurBackdropRgba(Uint8List rgba, int size) {
   final blurred = src;
   final scratch = dst;
   for (var pass = 0; pass < 3; pass++) {
-    _boxBlur(blurred, scratch, size, horizontal: true, radius: radius, window: window);
-    _boxBlur(scratch, blurred, size, horizontal: false, radius: radius, window: window);
+    _boxBlur(
+      blurred,
+      scratch,
+      size,
+      horizontal: true,
+      radius: radius,
+      window: window,
+    );
+    _boxBlur(
+      scratch,
+      blurred,
+      size,
+      horizontal: false,
+      radius: radius,
+      window: window,
+    );
   }
+  // Auto-level on the blurred cover's own luma range.
+  var lo = 255.0;
+  var hi = 0.0;
+  for (var i = 0; i < pixels; i++) {
+    final l =
+        blurred[i * 3] * 0.2126 +
+        blurred[i * 3 + 1] * 0.7152 +
+        blurred[i * 3 + 2] * 0.0722;
+    if (l < lo) lo = l;
+    if (l > hi) hi = l;
+  }
+  final center = (lo + hi) / 2;
+  final span = math.max(hi - lo, npBackdropMinSpan);
   final out = Uint8List(pixels * 4);
   for (var i = 0; i < pixels; i++) {
     final r = blurred[i * 3].toDouble();
     final g = blurred[i * 3 + 1].toDouble();
     final b = blurred[i * 3 + 2].toDouble();
     final gray = r * 0.2126 + g * 0.7152 + b * 0.0722;
+    final nl = (0.5 + (gray - center) / span).clamp(0.0, 1.0);
+    final lt = npBackdropLumaMin + (npBackdropLumaMax - npBackdropLumaMin) * nl;
     int tone(double c) =>
-        ((gray + (c - gray) * 0.45) * 0.28 + 45).round().clamp(0, 255);
+        (lt + (c - gray) * npBackdropChroma).round().clamp(0, 255);
     final o = i * 4;
     out[o] = tone(r);
     out[o + 1] = tone(g);
@@ -191,7 +244,10 @@ Future<ui.Image?> _loadCoverBackdrop(String coverId) async {
   if (id.isEmpty) return null;
   final ImageStream stream;
   try {
-    stream = coverImage(id, px: npBackdropSize).resolve(ImageConfiguration.empty);
+    stream = coverImage(
+      id,
+      px: npBackdropSize,
+    ).resolve(ImageConfiguration.empty);
   } catch (_) {
     return null;
   }
@@ -210,11 +266,15 @@ Future<ui.Image?> _loadCoverBackdrop(String coverId) async {
         final image = info.image;
         final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
         if (data != null) {
-          final bytes = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
-          final pixels = await compute(
-            _prepareBackdropInIsolate,
-            (bytes, image.width, image.height),
+          final bytes = data.buffer.asUint8List(
+            data.offsetInBytes,
+            data.lengthInBytes,
           );
+          final pixels = await compute(_prepareBackdropInIsolate, (
+            bytes,
+            image.width,
+            image.height,
+          ));
           result = await _rgbaToImage(pixels);
         }
       } catch (_) {
@@ -343,7 +403,8 @@ class NpBackdrop extends StatefulWidget {
   State<NpBackdrop> createState() => _NpBackdropState();
 }
 
-class _NpBackdropState extends State<NpBackdrop> with SingleTickerProviderStateMixin {
+class _NpBackdropState extends State<NpBackdrop>
+    with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
   late final Animation<double> _opacity;
 
@@ -477,7 +538,9 @@ class _NpBackdropState extends State<NpBackdrop> with SingleTickerProviderStateM
       if (image != null && _custom && !_owned.contains(image)) image.dispose();
       return;
     }
-    if (image == null) return; // keep the last complete backdrop; placeholder if none yet
+    if (image == null) {
+      return; // keep the last complete backdrop; placeholder if none yet
+    }
     _accept(image);
   }
 
@@ -506,7 +569,9 @@ class _NpBackdropState extends State<NpBackdrop> with SingleTickerProviderStateM
   }
 
   void _onFadeStatus(AnimationStatus status) {
-    if (status == AnimationStatus.completed && _incoming != null && !_disposed) {
+    if (status == AnimationStatus.completed &&
+        _incoming != null &&
+        !_disposed) {
       _finishFade();
     }
   }
@@ -570,7 +635,12 @@ class _NpBackdropState extends State<NpBackdrop> with SingleTickerProviderStateM
           else ...[
             if (base != null)
               // During a crossfade the incoming (top) image owns the test key.
-              _image(base, key: incoming == null ? const ValueKey('np-backdrop-img') : null),
+              _image(
+                base,
+                key: incoming == null
+                    ? const ValueKey('np-backdrop-img')
+                    : null,
+              ),
             if (incoming != null)
               FadeTransition(
                 opacity: _opacity,

@@ -12,10 +12,12 @@ import 'package:yesplaymusic/motion.dart';
 import 'package:yesplaymusic/tv.dart' as tv;
 import 'package:yesplaymusic/tv/np/np_backdrop.dart';
 
-/// Reference tone-map for one channel, straight from the ported formula.
+/// Reference tone-map for a solid colour (lo == hi → luma maps to the middle
+/// of the range), mirroring npBlurBackdropRgba.
 int toned(int r, int g, int b, int channel) {
   final gray = r * 0.2126 + g * 0.7152 + b * 0.0722;
-  return ((gray + (channel - gray) * 0.45) * 0.28 + 45).round().clamp(0, 255);
+  const lt = (npBackdropLumaMin + npBackdropLumaMax) / 2;
+  return (lt + (channel - gray) * npBackdropChroma).round().clamp(0, 255);
 }
 
 Uint8List solidRgba(int size, int r, int g, int b, {int a = 255}) {
@@ -33,13 +35,13 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('npBlurBackdropRgba', () {
-    test('solid mid-grey stays uniform (blur is a no-op) and tone-maps to 81', () {
+    test('solid mid-grey stays uniform (blur is a no-op) and maps to mid-range', () {
       const size = npBackdropSize;
       final input = solidRgba(size, 128, 128, 128);
       final out = npBlurBackdropRgba(input, size);
       expect(out.length, size * size * 4);
-      final expected = (128 * 0.28 + 45).round(); // 80.84 → 81
-      expect(expected, 81);
+      final expected = ((npBackdropLumaMin + npBackdropLumaMax) / 2).round();
+      expect(expected, 90);
       for (var i = 0; i < size * size; i++) {
         expect(out[i * 4], expected, reason: 'pixel $i R');
         expect(out[i * 4 + 1], expected, reason: 'pixel $i G');
@@ -66,19 +68,19 @@ void main() {
       final out = npBlurBackdropRgba(input, size);
       int channelAt(int x, int y) => out[(y * size + x) * 4];
 
-      // 0 → 45, 255 → 116.4 → 116 on the neutral tone curve.
-      expect(channelAt(0, 0), 45);
-      expect(channelAt(0, 48), 45);
-      expect(channelAt(95, 95), 116);
-      expect(channelAt(95, 48), 116);
-
-      // The seam is pulled towards mid-grey: 128 * 0.28 + 45 ≈ 80.8.
+      // Auto-level: the darkest corner lands near LumaMin, the brightest near
+      // LumaMax (the blurred extremes are a little off 0 / 255).
+      expect(channelAt(0, 0), lessThan(60));
+      expect(channelAt(0, 48), lessThan(60));
+      expect(channelAt(95, 95), greaterThan(125));
+      expect(channelAt(95, 48), greaterThan(125));
+      // The seam sits around the middle of the range (~90).
       final seamL = channelAt(47, 48);
       final seamR = channelAt(48, 48);
       expect(seamL, greaterThan(70));
-      expect(seamL, lessThan(92));
+      expect(seamL, lessThan(112));
       expect(seamR, greaterThan(70));
-      expect(seamR, lessThan(92));
+      expect(seamR, lessThan(112));
       expect((seamL - seamR).abs(), lessThanOrEqualTo(6));
 
       // Blur spreads monotonically out from the seam.
@@ -95,19 +97,19 @@ void main() {
       }
     });
 
-    test('vivid red is desaturated to 45% and darkened', () {
+    test('vivid red keeps its chroma (no grey wash)', () {
       const size = npBackdropSize;
       final input = solidRgba(size, 255, 0, 0);
       final out = npBlurBackdropRgba(input, size);
       final r = toned(255, 0, 0, 255);
       final g = toned(255, 0, 0, 0);
       final b = toned(255, 0, 0, 0);
-      expect(r, closeTo(85, 1));
-      expect(g, closeTo(53, 1));
-      expect(b, closeTo(53, 1));
+      expect(r, 255);
+      expect(g, closeTo(28, 1));
+      expect(b, closeTo(28, 1));
       expect(r, greaterThan(g));
-      // 255-wide channel spread collapses to ~32.
-      expect(r - g, lessThan(40));
+      // The cover's chroma survives: red stays strongly red.
+      expect(r - g, greaterThan(180));
       for (var i = 0; i < size * size; i++) {
         expect(out[i * 4], r);
         expect(out[i * 4 + 1], g);
@@ -116,16 +118,42 @@ void main() {
       }
     });
 
-    test('neutral white and black map to 116 and 45', () {
+    test('neutral white and black (flat luma) both map to the mid-range', () {
       const size = npBackdropSize;
       final white = npBlurBackdropRgba(solidRgba(size, 255, 255, 255), size);
       final black = npBlurBackdropRgba(solidRgba(size, 0, 0, 0), size);
-      expect(white[0], 116);
-      expect(white[1], 116);
-      expect(white[2], 116);
-      expect(black[0], 45);
-      expect(black[1], 45);
-      expect(black[2], 45);
+      expect(white[0], 90);
+      expect(white[1], 90);
+      expect(white[2], 90);
+      expect(black[0], 90);
+      expect(black[1], 90);
+      expect(black[2], 90);
+    });
+
+    test('a dim, low-contrast cover with colour gets lifted and saturated', () {
+      const size = npBackdropSize;
+      // 60..100 luma, slightly orange (r 100 → g 80 → b 60 across the row).
+      final input = Uint8List(size * size * 4);
+      for (var y = 0; y < size; y++) {
+        for (var x = 0; x < size; x++) {
+          final k = x / (size - 1); // 0 → 1 left to right
+          final o = (y * size + x) * 4;
+          input[o] = (60 + 40 * k).round();
+          input[o + 1] = (48 + 32 * k).round();
+          input[o + 2] = (36 + 24 * k).round();
+          input[o + 3] = 255;
+        }
+      }
+      final out = npBlurBackdropRgba(input, size);
+      int ch(int x, int y, int c) => out[(y * size + x) * 4 + c];
+      // Left and right extremes spread across the full output range.
+      expect(ch(0, 48, 0), lessThan(80));
+      expect(ch(95, 48, 0), greaterThan(120));
+      // R > G > B everywhere (warm hue preserved).
+      for (final x in [0, 48, 95]) {
+        expect(ch(x, 48, 0), greaterThan(ch(x, 48, 1)));
+        expect(ch(x, 48, 1), greaterThan(ch(x, 48, 2)));
+      }
     });
   });
 
@@ -167,9 +195,9 @@ void main() {
       }
       final out = npPrepareBackdropRgba(srcTall, 96, 48);
       expect(out.length, 96 * 96 * 4);
-      expect(out[0], 116);
-      expect(out[1], 116);
-      expect(out[2], 116);
+      expect(out[0], 90);
+      expect(out[1], 90);
+      expect(out[2], 90);
       expect(out[3], 255);
     });
   });
