@@ -1,56 +1,67 @@
 // Apple TV–style Now Playing for the 10-foot layout.
 //
 // Full-screen ambient gradient derived from the cover, large artwork with the
-// track info on the left, large lyrics on the right, a thin progress line at
-// the bottom edge, and a controls overlay that stays hidden until the remote
-// asks for it. On the TV (reduceMotion) everything is static: no blur, no
-// tickers, no per-frame animation — only the cover-colour crossfade runs when
-// motion is enabled.
+// track info on the left, large lyrics on the right, a thin persistent
+// progress line at the bottom edge, and plain round controls that stay hidden
+// until the remote asks for them. On the TV (reduceMotion) everything is
+// static: no blur, no tickers, no per-frame animation — only the cover-colour
+// crossfade runs when motion is enabled.
 //
-// Remote contract (the page decodes the remote itself and the app-wide
-// long-press handler in tv_input.dart steps aside while this page is open):
+// Remote state machine (docs/tv-now-playing-state-machine.md is the source of
+// truth; the page decodes the remote itself and the app-wide long-press
+// handler in tv_input.dart steps aside while this page is open):
 //
-// At rest (controls hidden)
-// - short OK: toggle play/pause and raise the overlay; when a lyric line was
-//   picked with UP/DOWN, seek to that line instead and clear the pick;
-// - long OK: toggle play/pause (no overlay);
-// - LEFT / RIGHT: previous / next track directly;
+// Hidden (no controls — "listening mode")
+// - short OK, no lyric pick: togglePlay(), then reveal the controls focused on
+//   Play/Pause. Paused → they stay; playing → they auto-hide after 5 s.
+// - short OK with a lyric pick: seek to the picked line, clear the pick
+//   (controls stay hidden);
+// - long OK: togglePlay() without pulling up the controls; drops a pick;
+// - LEFT / RIGHT (short or long): previous / next track, once per press;
 // - UP / DOWN: move a lyric pick through the lyrics without touching
-//   playback; the lyric window follows the pick;
-// - Back: clears the lyric pick when there is one (hideTvControls).
+//   playback (repeats walk);
+// - Back: clears the pick, otherwise leaves the page (see main.dart).
 //
-// Overlay shown (pill of buttons + progress scrubber above it)
-// Focus zones, cycled with UP / DOWN:
-//   Play/Pause row → progress scrubber → Like → Translate → Play/Pause row
-// (UP moves forward through that ring, DOWN backward; Translate is only in
-// the ring while the song has translated lyrics).
-// - LEFT / RIGHT: previous / next track in every zone except the scrubber;
-//   on the scrubber a short press seeks ±5 s and a hold past [tvLongOk]
-//   still steps tracks;
-// - short OK: Play/Pause on the Play/Pause row; nothing on the scrubber;
-//   toggles translation on the Translate zone; on the Like zone OK is the
-//   hold-to-like gesture below;
-// - long OK: toggles play/pause without activating anything — except on the
-//   Like zone, where holding OK fills the like ring;
-// - Like zone: hold OK for [tvLikeHold] — a ring around the heart fills
-//   clockwise while the heart fills bottom-up red (or drains when already
-//   liked); releasing early cancels; completing toggles like / unlike, and
-//   liking fires a short heart burst;
-// - Back / Escape: hide the overlay;
-// - while playing the overlay hides itself after [tvControlsAutoHide]
-//   without input; while paused it stays up until playback resumes or Back
-//   hides it.
+// ControlsRow(i) (controls visible — "operating mode")
+// Buttons left → right: shuffle · prev · play/pause · next · like · 译? ·
+// queue?. Focus starts on play/pause; it never wraps.
+// - LEFT / RIGHT short: move focus between buttons (never skips a track);
+//   long (≥ [tvLongOk]): prev(restart:false) / next(), focus stays put;
+// - UP: focus the persistent bottom progress line → ControlsScrubber;
+//   DOWN: no-op;
+// - short OK: activate the focused button;
+// - long OK (anywhere while controls are shown): the like gesture — the ring
+//   around the heart fills clockwise while the heart fills bottom-up over
+//   [tvLikeHold]; releasing early cancels; reaching 1.0 toggles like (burst
+//   when liking) and clears the hold. On a liked track the heart drains;
+// - Back / Escape: hide the controls (stay on the page).
+//
+// ControlsScrubber (controls visible, progress line focused)
+// - LEFT / RIGHT short: seek ∓ / ± 5 s (on key-up, so a hold never seeks
+//   first); long: prev(restart:false) / next();
+// - UP: no-op; DOWN: back to ControlsRow (remembers the focused button);
+// - short OK: no-op; long OK: the same global like gesture;
+// - Back / Escape: hide the controls.
+//
+// Auto-hide: armed only while playing and restarted by every key / pointer
+// interaction; paused never auto-hides.
 //
 // Exit hint: the app can raise a small gray "press back again to exit" line
 // under the artist via [showTvExitHint] (used when Back from the home page
 // opens Now Playing). It is cleared as soon as the user does anything else:
 // showing the controls, picking a lyric, skipping, changing track, hiding the
-// overlay or leaving the page.
+// controls or leaving the page.
 //
 // Visuals: the cover is a square (no rounding) with a soft drop shadow, and
 // every piece of text carries a subtle drop shadow for legibility over the
 // ambient gradient. Both are requested on TV, so they are applied directly
-// rather than through motionShadows().
+// rather than through motionShadows(). While paused the cover shrinks to 0.92
+// (top-left anchored, animated ~300 ms; instant under reduceMotion). When the
+// controls are shown the cover + lyrics shift up and shrink to ~0.93 to make
+// room, the buttons are plain round discs (focused = filled white circle with
+// a dark glyph, unfocused = translucent bare) with no tray or mask behind
+// them, and the one persistent progress line at the bottom edge becomes
+// focusable with elapsed / remaining labels above its ends.
 //
 // Translation: shown under the original lyric lines (smaller, dimmer) when
 // on. Default: off for English lyrics, on for other languages, falling back
@@ -73,29 +84,31 @@ import '../ui.dart';
 
 // ───────────── Controls overlay hooks ─────────────
 
-/// How long the controls overlay stays up without a remote key or a click
-/// while playing. While paused the overlay never hides itself.
+/// How long the controls stay up without a remote key or a click while
+/// playing. While paused the controls never hide themselves.
 const Duration tvControlsAutoHide = Duration(seconds: 5);
 
-/// Hold time of OK that counts as a long press (play/pause) instead of a
-/// short OK. Matches the app-wide long-press duration in tv_input.dart.
+/// Hold time of a D-pad key that counts as a long press: long OK (play/pause
+/// at rest, the like gesture with the controls shown) and long LEFT/RIGHT
+/// (previous / next track). Matches the app-wide long-press duration in
+/// tv_input.dart.
 const Duration tvLongOk = Duration(milliseconds: 550);
 
-/// Hold time of OK on the Like zone: the like ring fills from 0 to 1 over
-/// this duration and toggles like / unlike when it completes.
+/// Hold time of the like gesture: the ring fills from 0 to 1 over this
+/// duration and toggles like / unlike when it completes.
 const Duration tvLikeHold = Duration(milliseconds: 700);
 
-/// Whether the TV Now Playing controls overlay is visible.
+/// Whether the TV Now Playing controls are visible.
 ///
 /// Shared with the app-wide remote key handling:
 /// - Back: `if (hideTvControls()) return true;` before closing Now Playing
-///   (it hides the overlay, or clears a lyric pick, whichever is present);
+///   (it hides the controls, or clears a lyric pick, whichever is present);
 /// - the app-wide long-press handler in tv_input.dart bypasses itself while
 ///   [tvNowPlayingActive] is true, because this page decodes the remote
 ///   itself.
 final ValueNotifier<bool> tvControlsVisible = ValueNotifier<bool>(false);
 
-/// Whether the TV Now Playing controls overlay is currently visible.
+/// Whether the TV Now Playing controls are currently visible.
 bool get tvControlsShown => tvControlsVisible.value;
 
 _TvNowPlayingState? _active;
@@ -106,17 +119,23 @@ bool get tvNowPlayingActive => _active != null && _active!._open;
 /// Lyric line picked with UP/DOWN while the controls are hidden, or null.
 int? get tvLyricSelection => _active?._sel;
 
-/// Whether the overlay's progress scrubber holds the focus zone.
-bool get tvScrubberFocused => _active?._zone == _Zone.scrubber;
+/// Whether the bottom persistent progress line holds the focus (scrubber).
+bool get tvScrubberFocused =>
+    _active != null && _active!._shown && _active!._zone == _Zone.scrubber;
 
-/// Whether the overlay's Like button holds the focus zone (hold OK to like).
-bool get tvLikeFocused => _active?._zone == _Zone.like;
+/// Whether the Like button is the focused button of the row.
+bool get tvLikeFocused => _active?._focusedControl == 'tv-np-like';
 
-/// Whether the overlay's Translate button holds the focus zone.
-bool get tvTransFocused => _active?._zone == _Zone.trans;
+/// Whether the Translate button is the focused button of the row.
+bool get tvTransFocused => _active?._focusedControl == 'tv-np-trans';
 
-/// Shows the controls overlay on the Play/Pause row. Returns false when TV
-/// Now Playing is not on screen.
+/// The focused control while the controls are shown: a button id such as
+/// `tv-np-play` / `tv-np-like`, `scrubber` for the progress line, or null
+/// when the controls are hidden.
+String? get tvFocusedControl => _active?._focusedControl;
+
+/// Shows the controls on the Play/Pause button. Returns false when TV Now
+/// Playing is not on screen.
 bool showTvControls() {
   final s = _active;
   if (s == null) return false;
@@ -124,9 +143,9 @@ bool showTvControls() {
   return true;
 }
 
-/// Hides the controls overlay when it is visible, otherwise drops a lyric
-/// pick. Returns true when it consumed something (so Back can stop before the
-/// page closes), false otherwise.
+/// Hides the controls when they are visible, otherwise drops a lyric pick.
+/// Returns true when it consumed something (so Back can stop before the page
+/// closes), false otherwise.
 ///
 /// A visible [tvExitHint] is cleared as a side effect but does not count as
 /// consumed: the 3-second second-Back-to-exit rule should check
@@ -146,8 +165,7 @@ bool hideTvControls() {
   return false;
 }
 
-/// Toggles the controls overlay. Returns false when TV Now Playing is not on
-/// screen.
+/// Toggles the controls. Returns false when TV Now Playing is not on screen.
 bool toggleTvControls() {
   final s = _active;
   if (s == null) return false;
@@ -160,15 +178,15 @@ bool toggleTvControls() {
 /// The app raises it with [showTvExitHint] when Back from the home page opens
 /// Now Playing, and uses [tvExitHintShown] for its 3-second second-Back exit
 /// rule. The page drops the hint by itself as soon as the user does anything
-/// else (controls overlay, lyric pick, skip, track change, leaving).
+/// else (controls shown, lyric pick, skip, track change, leaving).
 final ValueNotifier<bool> tvExitHint = ValueNotifier<bool>(false);
 
 /// Whether the exit hint is currently requested.
 bool get tvExitHintShown => tvExitHint.value;
 
 /// Shows the exit hint under the artist line. Works whether or not the page
-/// is mounted yet (call it around opening Now Playing); a visible overlay or
-/// lyric pick is dismissed so the page is at rest.
+/// is mounted yet (call it around opening Now Playing); visible controls or
+/// a lyric pick are dismissed so the page is at rest.
 void showTvExitHint() {
   final s = _active;
   if (s != null) {
@@ -182,7 +200,6 @@ void showTvExitHint() {
 void hideTvExitHint() {
   if (tvExitHint.value) tvExitHint.value = false;
 }
-
 // ───────────── Page ─────────────
 
 class TvNowPlaying extends StatefulWidget {
@@ -196,28 +213,37 @@ class TvNowPlaying extends StatefulWidget {
   State<TvNowPlaying> createState() => _TvNowPlayingState();
 }
 
-/// Overlay focus zones, cycled with UP / DOWN (see the header comment).
-enum _Zone { row, scrubber, like, trans }
+/// Focus of the shown controls (see docs/tv-now-playing-state-machine.md).
+enum _Zone { row, scrubber }
+
+/// Index of Play/Pause in the button row: shuffle · prev · **play** · next ·
+/// like · 译? · queue?.
+const int _playButtonIndex = 2;
 
 class _TvNowPlayingState extends State<TvNowPlaying>
     with TickerProviderStateMixin {
-  /// Holds the focus for the whole page. The buttons and the scrubber are
-  /// drawn, not focused: the remote's keys are decoded here so the same arrow
-  /// keys can mean prev/next (or lyric scrolling) at rest and switch zones
-  /// while the overlay is up.
+  /// Holds the focus for the whole page. The buttons and the progress line
+  /// are drawn, not focused: the remote's keys are decoded here so the same
+  /// arrow keys can mean prev/next (or lyric walking) at rest, move the focus
+  /// between buttons while the controls are shown, or seek on the scrubber.
   final FocusNode _pageNode = FocusNode(debugLabel: 'tv-np-page');
 
+  /// Whether the controls are shown (ControlsRow / ControlsScrubber).
   bool _shown = false;
 
   /// Whether the page was open on the last build.
   bool _open = false;
 
   /// [AppState.playing] as last seen, to re-arm the idle timer when playback
-  /// resumes or to keep the overlay up when it pauses.
+  /// resumes or to keep the controls up when it pauses.
   bool _wasPlaying = false;
 
-  /// Overlay focus zone (see [_Zone]).
+  /// Controls focus: the button row or the persistent progress line.
   _Zone _zone = _Zone.row;
+
+  /// Focused button inside the row (index into [_rowIds]). Kept while the
+  /// scrubber holds the focus so DOWN returns to the last focused button.
+  int _rowIndex = _playButtonIndex;
 
   /// Lyric line picked with UP/DOWN while the controls are hidden; OK seeks
   /// to it. Null while the lyrics follow playback.
@@ -225,27 +251,29 @@ class _TvNowPlayingState extends State<TvNowPlaying>
 
   String? _trackKey;
 
-  // Short vs long OK: holding past [tvLongOk] toggles play/pause and never
-  // activates anything.
+  // Short vs long OK. At rest the long press toggles play/pause. While the
+  // controls are shown, long OK is the like gesture: the fill runs from the
+  // moment OK goes down (it only toggles like if held for [tvLikeHold]).
   Timer? _okTimer;
   bool _okHeld = false;
   bool _okLong = false;
 
   Timer? _hideTimer;
 
-  // On the scrubber a short LEFT/RIGHT seeks ±5 s; holding the same key past
-  // [tvLongOk] steps to the previous / next track instead.
+  // LEFT/RIGHT while the controls are shown: a short press moves the focus
+  // (button row) or seeks ±5 s (scrubber) on key-up; holding past [tvLongOk]
+  // steps to the previous / next track instead.
   Timer? _arrowTimer;
   bool _arrowHeld = false;
   bool _arrowLong = false;
 
-  // Like zone: holding OK fills the ring (0 → 1 over [tvLikeHold]) and the
-  // heart fills bottom-up; completing toggles like, releasing early cancels.
+  // Like gesture: holding OK anywhere while the controls are shown fills the
+  // ring (0 → 1 over [tvLikeHold]) and the heart bottom-up; completing
+  // toggles like, releasing early (or changing focus / backing out) cancels.
   late final AnimationController _likeFill = AnimationController(
     vsync: this,
     duration: tvLikeHold,
   )..addStatusListener(_onLikeFillStatus);
-  bool _likeDone = false;
 
   // Short heart burst played when a like lands.
   late final AnimationController _burst = AnimationController(
@@ -290,9 +318,7 @@ class _TvNowPlayingState extends State<TvNowPlaying>
     final singing = app.lyricIndex;
     final anchor = app.lyricAnchorIndex;
     final lines = app.lyricLines;
-    if (singing == _singing &&
-        anchor == _anchor &&
-        identical(lines, _lines)) {
+    if (singing == _singing && anchor == _anchor && identical(lines, _lines)) {
       return;
     }
     setState(() {
@@ -322,19 +348,46 @@ class _TvNowPlayingState extends State<TvNowPlaying>
     super.dispose();
   }
 
+  /// Button row for the current state, left → right:
+  /// shuffle · prev · play/pause · next · like · 译? · queue?.
+  List<String> _rowIds(AppState app) {
+    final hasTrans = app.lyricLines.any((l) => l.trans.isNotEmpty);
+    return [
+      'tv-np-mode',
+      'tv-np-prev',
+      'tv-np-play',
+      'tv-np-next',
+      'tv-np-like',
+      if (hasTrans) 'tv-np-trans',
+      if (widget.onShowQueue != null) 'tv-np-queue',
+    ];
+  }
+
+  /// Id of the focused button, `scrubber` for the progress line, or null
+  /// while the controls are hidden.
+  String? get _focusedControl {
+    if (!_shown) return null;
+    if (_zone == _Zone.scrubber) return 'scrubber';
+    final app = _posApp;
+    if (app == null) return null;
+    final ids = _rowIds(app);
+    return ids[_rowIndex.clamp(0, ids.length - 1)];
+  }
+
   void _setShown(bool v) {
     if (!mounted || _shown == v) return;
-    _cancelLikeFill();
+    _cancelOkHold();
+    _clearArrow();
     setState(() {
       _shown = v;
       if (v) {
         _zone = _Zone.row;
+        _rowIndex = _playButtonIndex;
         _sel = null;
       }
     });
     tvControlsVisible.value = v;
     if (v) hideTvExitHint();
-    _clearArrow();
     _wasPlaying = _posApp?.playing ?? false;
     if (v) {
       _pokeIdle();
@@ -351,47 +404,45 @@ class _TvNowPlayingState extends State<TvNowPlaying>
     _arrowLong = false;
   }
 
-  /// Zones the overlay cycles through for the current lyrics.
-  List<_Zone> _zonesFor(List<LyricLine> lines) => [
-    _Zone.row,
-    _Zone.scrubber,
-    _Zone.like,
-    if (lines.any((l) => l.trans.isNotEmpty)) _Zone.trans,
-  ];
-
   void _setZone(_Zone z) {
     if (_zone == z || !mounted) return;
     _clearArrow();
-    _cancelLikeFill();
+    _cancelOkHold();
     setState(() => _zone = z);
   }
 
-  void _cycleZone(AppState app, {required bool forward}) {
-    final zones = _zonesFor(app.lyricLines);
-    var i = zones.indexOf(_zone);
-    if (i < 0) i = 0;
-    final n = zones.length;
-    _setZone(zones[(i + (forward ? 1 : n - 1)) % n]);
+  /// Drops an OK press in progress (early release, focus change, Back, skip):
+  /// the pending short-press action is forgotten and the like ring resets.
+  void _cancelOkHold() {
+    _okTimer?.cancel();
+    _okTimer = null;
+    _okHeld = false;
+    _okLong = false;
+    _cancelLikeFill();
   }
 
   void _cancelLikeFill() {
     _likeFill.stop();
     if (_likeFill.value != 0) _likeFill.value = 0;
-    _likeDone = false;
   }
 
-  /// The like ring reached 1.0 while OK is still held on the Like zone:
-  /// toggle like (firing the burst when liking) and clear the ring.
+  /// The like ring reached 1.0 while OK is still held with the controls
+  /// shown: toggle like (firing the burst when liking) and clear the ring.
   void _onLikeFillStatus(AnimationStatus status) {
     if (status != AnimationStatus.completed) return;
     final app = _posApp;
-    if (app == null || !_okHeld || !_shown || _zone != _Zone.like) return;
-    _likeDone = true;
+    if (app == null || !_okHeld || !_shown) return;
     final wasLiked = app.isLiked;
     app.toggleLike();
     _likeFill.value = 0;
     if (!wasLiked) _burst.forward(from: 0);
     _pokeIdle();
+  }
+
+  void _toggleLike(AppState app) {
+    final wasLiked = app.isLiked;
+    app.toggleLike();
+    if (!wasLiked) _burst.forward(from: 0);
   }
 
   void _setSel(int? i) {
@@ -400,9 +451,9 @@ class _TvNowPlayingState extends State<TvNowPlaying>
     setState(() => _sel = i);
   }
 
-  /// Restarts the overlay's idle timer (any remote key or click). The
-  /// overlay only hides itself while playing: paused it stays up until OK
-  /// resumes playback or Back hides it.
+  /// Restarts the controls' idle timer (any remote key or click). They only
+  /// hide themselves while playing: paused they stay up until OK resumes
+  /// playback or Back hides them.
   void _pokeIdle() {
     if (!_shown) return;
     _hideTimer?.cancel();
@@ -454,57 +505,68 @@ class _TvNowPlayingState extends State<TvNowPlaying>
     return KeyEventResult.ignored;
   }
 
-  /// LEFT/RIGHT: prev/next track at rest and on the button row. While the
-  /// scrubber holds the focus zone a short press seeks ±5 s and a hold past
-  /// [tvLongOk] steps tracks.
+  /// LEFT/RIGHT.
+  /// Hidden: prev/next track, once per press.
+  /// Controls shown: short = move button focus (row) / seek ±5 s (scrubber)
+  /// on key-up; long = prev/next track, focus stays put.
   KeyEventResult _onHorizontal(
     AppState app,
     LogicalKeyboardKey key,
     KeyEvent e,
   ) {
     final left = key == LogicalKeyboardKey.arrowLeft;
-    if (_shown && _zone == _Zone.scrubber) {
-      if (e is KeyDownEvent) {
-        if (!_arrowHeld) {
-          _arrowHeld = true;
-          _arrowLong = false;
-          _arrowTimer?.cancel();
-          _arrowTimer = Timer(tvLongOk, () {
-            _arrowTimer = null;
-            if (!_arrowHeld || _arrowLong) return;
-            _arrowLong = true;
-            _skip(app, left);
-            _pokeIdle();
-          });
-        }
-        return KeyEventResult.handled;
+    if (!_shown) {
+      if (e is KeyDownEvent) _skip(app, left);
+      return KeyEventResult.handled;
+    }
+    if (e is KeyUpEvent) {
+      _arrowTimer?.cancel();
+      _arrowTimer = null;
+      final held = _arrowHeld;
+      final long = _arrowLong;
+      _arrowHeld = false;
+      _arrowLong = false;
+      if (!held || long) return KeyEventResult.handled;
+      if (_zone == _Zone.scrubber) {
+        app.seekBy(left ? -5 : 5);
+      } else {
+        _moveFocus(app, left ? -1 : 1);
       }
-      if (e is KeyRepeatEvent) return KeyEventResult.handled;
-      if (e is KeyUpEvent) {
-        _arrowTimer?.cancel();
-        _arrowTimer = null;
-        final held = _arrowHeld;
-        _arrowHeld = false;
-        final long = _arrowLong;
+      _pokeIdle();
+      return KeyEventResult.handled;
+    }
+    if (e is KeyRepeatEvent) return KeyEventResult.handled;
+    if (e is KeyDownEvent) {
+      if (!_arrowHeld) {
+        _arrowHeld = true;
         _arrowLong = false;
-        if (held && !long) {
-          app.seekBy(left ? -5 : 5);
+        _arrowTimer?.cancel();
+        _arrowTimer = Timer(tvLongOk, () {
+          _arrowTimer = null;
+          if (!_arrowHeld || _arrowLong || !_shown) return;
+          _arrowLong = true;
+          _skip(app, left);
           _pokeIdle();
-        }
-        return KeyEventResult.handled;
+        });
       }
       return KeyEventResult.handled;
     }
-    if (e is KeyDownEvent) {
-      _skip(app, left);
-    }
-    _pokeIdle();
     return KeyEventResult.handled;
+  }
+
+  void _moveFocus(AppState app, int delta) {
+    final ids = _rowIds(app);
+    final next = (_rowIndex + delta).clamp(0, ids.length - 1);
+    if (next == _rowIndex) return;
+    _cancelOkHold();
+    setState(() => _rowIndex = next);
   }
 
   void _skip(AppState app, bool left) {
     hideTvExitHint();
     if (_sel != null) _setSel(null);
+    _cancelOkHold();
+    _clearArrow();
     if (left) {
       app.prev(restart: false);
     } else {
@@ -512,19 +574,22 @@ class _TvNowPlayingState extends State<TvNowPlaying>
     }
   }
 
-  /// UP/DOWN: move the lyric pick at rest; toggle the overlay's focus zone
-  /// between the button row and the scrubber when the overlay is shown.
-  KeyEventResult _onVertical(
-    AppState app,
-    LogicalKeyboardKey key,
-    KeyEvent e,
-  ) {
+  /// UP/DOWN.
+  /// Hidden: walk the lyric pick (repeats allowed).
+  /// Controls shown: UP from the row focuses the progress line; DOWN from
+  /// the line returns to the last focused button; the other edges are no-ops.
+  KeyEventResult _onVertical(AppState app, LogicalKeyboardKey key, KeyEvent e) {
     if (e is KeyUpEvent) return KeyEventResult.handled;
     if (_shown) {
       if (e is KeyDownEvent) {
-        _cycleZone(app, forward: key == LogicalKeyboardKey.arrowUp);
+        if (_zone == _Zone.row && key == LogicalKeyboardKey.arrowUp) {
+          _setZone(_Zone.scrubber);
+        } else if (_zone == _Zone.scrubber &&
+            key == LogicalKeyboardKey.arrowDown) {
+          _setZone(_Zone.row);
+        }
+        _pokeIdle();
       }
-      _pokeIdle();
       return KeyEventResult.handled;
     }
     final lines = app.lyricLines;
@@ -542,22 +607,26 @@ class _TvNowPlayingState extends State<TvNowPlaying>
     return KeyEventResult.handled;
   }
 
-  /// OK: short confirms, long toggles play/pause without activating anything.
-  /// On the Like zone OK is the hold-to-like gesture instead.
+  /// OK.
+  /// Hidden: short on a lyric pick seeks there; short otherwise toggles
+  /// play/pause and reveals the controls; long toggles play/pause only.
+  /// Shown: short activates the focused button (no-op on the scrubber); long
+  /// (anywhere) is the like gesture (see [_onLikeFillStatus]).
   KeyEventResult _onOk(AppState app, KeyEvent e) {
-    if (_shown && _zone == _Zone.like) return _onLikeOk(app, e);
     if (e is KeyDownEvent) {
       if (!_okHeld) {
         _okHeld = true;
         _okLong = false;
         _okTimer?.cancel();
+        if (_shown) _likeFill.forward(from: 0);
         _okTimer = Timer(tvLongOk, () {
           _okTimer = null;
           if (!_okHeld || _okLong) return;
           _okLong = true;
+          if (_shown) return; // like gesture: completes at [tvLikeHold]
+          // Quick pause/play without pulling up the controls.
           if (_sel != null) _setSel(null);
           app.togglePlay();
-          _pokeIdle();
         });
       }
       return KeyEventResult.handled;
@@ -567,11 +636,12 @@ class _TvNowPlayingState extends State<TvNowPlaying>
       _okTimer?.cancel();
       _okTimer = null;
       final held = _okHeld;
-      _okHeld = false;
       final long = _okLong;
+      _okHeld = false;
       _okLong = false;
-      if (!held || long) return KeyEventResult.handled;
+      if (!held) return KeyEventResult.handled;
       if (!_shown) {
+        if (long) return KeyEventResult.handled;
         final sel = _sel;
         final lines = app.lyricLines;
         if (sel != null && sel >= 0 && sel < lines.length) {
@@ -585,43 +655,35 @@ class _TvNowPlayingState extends State<TvNowPlaying>
         }
         return KeyEventResult.handled;
       }
-      switch (_zone) {
-        case _Zone.row:
-          app.togglePlay();
-        case _Zone.trans:
-          _toggleTranslation(app);
-        case _Zone.scrubber:
-        case _Zone.like:
-          break;
-      }
+      _cancelLikeFill();
+      if (!long && _zone == _Zone.row) _activateFocused(app);
       _pokeIdle();
       return KeyEventResult.handled;
     }
     return KeyEventResult.handled;
   }
 
-  /// Like zone: OK down starts filling the ring; reaching 1.0 toggles like
-  /// (see [_onLikeFillStatus]); releasing early cancels without toggling.
-  KeyEventResult _onLikeOk(AppState app, KeyEvent e) {
-    if (e is KeyDownEvent) {
-      if (!_okHeld) {
-        _okHeld = true;
-        _likeDone = false;
-        _likeFill.forward(from: 0);
-      }
-      return KeyEventResult.handled;
+  /// Activates the focused button of the row (short OK while shown).
+  void _activateFocused(AppState app) {
+    final id = _focusedControl;
+    if (id == null || id == 'scrubber') return;
+    switch (id) {
+      case 'tv-np-mode':
+        _cycleMode(app);
+        showToast(_playMode(app, context.l10n).tip);
+      case 'tv-np-prev':
+        app.prev(restart: false);
+      case 'tv-np-play':
+        app.togglePlay();
+      case 'tv-np-next':
+        app.next();
+      case 'tv-np-like':
+        _toggleLike(app);
+      case 'tv-np-trans':
+        _toggleTranslation(app);
+      case 'tv-np-queue':
+        widget.onShowQueue?.call();
     }
-    if (e is KeyRepeatEvent) return KeyEventResult.handled;
-    if (e is KeyUpEvent) {
-      final held = _okHeld;
-      final done = _likeDone;
-      _okHeld = false;
-      _likeDone = false;
-      if (held && !done) _cancelLikeFill();
-      _pokeIdle();
-      return KeyEventResult.handled;
-    }
-    return KeyEventResult.handled;
   }
 
   /// Flips translation on/off for the current song and remembers the choice.
@@ -644,6 +706,7 @@ class _TvNowPlayingState extends State<TvNowPlaying>
     if (_open && !wasOpen) {
       _sel = null;
       _zone = _Zone.row;
+      _rowIndex = _playButtonIndex;
     }
     if (!_open) _sel = null;
     if (_trackKey != t.key) {
@@ -665,24 +728,26 @@ class _TvNowPlayingState extends State<TvNowPlaying>
       _lines = lines;
       _sel = null;
     }
-    if (_zone == _Zone.trans && !lines.any((l) => l.trans.isNotEmpty)) {
-      _zone = _Zone.row;
-    }
+    // Keep the row focus inside the current button list (译 / queue can come
+    // and go with the lyrics and the host).
+    final ids = _rowIds(app);
+    if (_rowIndex >= ids.length) _rowIndex = ids.length - 1;
     if (!_open && (_shown || tvControlsVisible.value)) {
       // The host keeps the page mounted while it slides away; drop the
-      // overlay so the next open starts hidden again.
+      // controls so the next open starts hidden again.
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _setShown(false);
       });
     }
     final playing = app.playing;
     if (_shown && playing != _wasPlaying) {
-      // Playback resumed → arm the idle hide; paused → keep the overlay up.
+      // Playback resumed → arm the idle hide; paused → keep the controls up.
       _wasPlaying = playing;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _pokeIdle();
       });
     }
+    final shown = _shown && _open;
     return CoverTone(
       coverId: t.cover,
       // CoverTone itself switches instantly when motion is reduced.
@@ -699,9 +764,11 @@ class _TvNowPlayingState extends State<TvNowPlaying>
             return Stack(
               fit: StackFit.expand,
               children: [
-                DecoratedBox(decoration: BoxDecoration(gradient: _ambient(pal))),
-                // A static vignette toward the bottom edge: the progress line
-                // and the controls stay legible over bright covers.
+                DecoratedBox(
+                  decoration: BoxDecoration(gradient: _ambient(pal)),
+                ),
+                // A static vignette toward the bottom edge keeps the progress
+                // line and the lyrics legible over bright covers.
                 const DecoratedBox(
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
@@ -711,14 +778,28 @@ class _TvNowPlayingState extends State<TvNowPlaying>
                       colors: [
                         Color(0x00000000),
                         Color(0x00000000),
-                        Color(0x66000000),
+                        Color(0x55000000),
                       ],
                     ),
                   ),
                 ),
-                _body(context, app, t, w, h, uiLang),
-                _progress(app),
-                if (_shown && _open) _controls(context, app, w, h),
+                // Rest (k = 0) ↔ controls shown (k = 1): the cover and lyrics
+                // shift up and shrink a little to free the bottom area. Instant
+                // under reduceMotion, ~300 ms otherwise.
+                TweenAnimationBuilder<double>(
+                  tween: Tween<double>(begin: 0, end: shown ? 1 : 0),
+                  duration: motionMs(300),
+                  curve: Curves.easeOutCubic,
+                  builder: (context, k, _) =>
+                      _body(context, app, t, w, h, uiLang, k),
+                ),
+                _progressLine(
+                  app,
+                  w,
+                  shown: shown,
+                  focused: shown && _zone == _Zone.scrubber,
+                ),
+                if (shown) _controlsRow(context, app, w, h),
               ],
             );
           },
@@ -734,39 +815,25 @@ class _TvNowPlayingState extends State<TvNowPlaying>
     double w,
     double h,
     String uiLang,
+    double k,
   ) {
-    // Generous left inset (about 7% of the width): the artwork and lyrics
-    // read as a centred composition instead of hugging the edge.
-    final edgeX = (w * 0.072).clamp(64.0, 140.0).toDouble();
-    final edgeY = (h * 0.075).clamp(40.0, 72.0).toDouble();
-    final metrics = _lyricMetrics(h);
-    // Top of the five-row lyric window. The artwork's top edge aligns with
-    // it so cover and lyrics share one baseline.
-    final lyricsTop = math.max(edgeY, (h - metrics.slot * 5) / 2);
-    final gap = (w * 0.045).clamp(36.0, 96.0).toDouble();
-    // Leave room under the cover for the title/artist block and the exit
-    // hint line.
-    final maxCover = h - lyricsTop - edgeY - 150;
-    final cover = math
-        .min(h * 0.52, math.min(w * 0.30, maxCover))
-        .clamp(180.0, 420.0)
-        .toDouble();
+    final l = _layoutFor(w, h, k);
     return Stack(
       fit: StackFit.expand,
       children: [
         Positioned(
-          left: edgeX,
-          top: lyricsTop,
-          bottom: edgeY,
-          width: cover,
-          child: _leftColumn(t, cover, app.playing),
+          left: l.edgeX,
+          top: l.lyricsTop,
+          bottom: l.edgeY,
+          width: l.cover,
+          child: _leftColumn(t, l, app.playing),
         ),
         Positioned(
-          left: edgeX + cover + gap,
-          right: edgeX,
-          top: app.hasLyrics ? lyricsTop : edgeY,
-          bottom: edgeY,
-          child: _rightColumn(context, app, t, h, uiLang),
+          left: l.edgeX + l.cover + l.gap,
+          right: l.edgeX,
+          top: app.hasLyrics ? l.lyricsTop : l.edgeY,
+          bottom: l.edgeY,
+          child: _rightColumn(context, app, t, l, uiLang),
         ),
       ],
     );
@@ -797,26 +864,43 @@ class _TvNowPlayingState extends State<TvNowPlaying>
   }
 
   /// Artwork with the now-playing indicator, title and artist beneath it.
-  Widget _leftColumn(Track t, double cover, bool playing) {
+  /// The artwork shrinks to 0.92 while paused (top-left anchored, so its top
+  /// stays on the lyric baseline), animated ~300 ms unless reduceMotion.
+  Widget _leftColumn(Track t, _NpLayout l, bool playing) {
+    final cover = l.cover;
     final titleSize = (cover * 0.074).clamp(22.0, 34.0).toDouble();
     final artistSize = (cover * 0.048).clamp(15.0, 22.0).toDouble();
     return Column(
       mainAxisAlignment: MainAxisAlignment.start,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Container(
-          // Square artwork with a soft drop shadow over the ambient gradient.
-          // Applied directly on TV as requested (not through motionShadows).
-          decoration: BoxDecoration(
-            boxShadow: [
-              BoxShadow(
-                color: ba(0.35),
-                blurRadius: 28,
-                offset: const Offset(0, 12),
+        SizedBox(
+          width: cover,
+          height: cover,
+          child: TweenAnimationBuilder<double>(
+            tween: Tween<double>(begin: 1.0, end: playing ? 1.0 : 0.92),
+            duration: motionMs(300),
+            curve: Curves.easeOutCubic,
+            builder: (context, s, child) => Transform.scale(
+              scale: s,
+              alignment: Alignment.topLeft,
+              child: child,
+            ),
+            child: Container(
+              // Square artwork with a soft drop shadow over the ambient
+              // gradient. Applied directly on TV (not through motionShadows).
+              decoration: BoxDecoration(
+                boxShadow: [
+                  BoxShadow(
+                    color: ba(0.35),
+                    blurRadius: 28,
+                    offset: const Offset(0, 12),
+                  ),
+                ],
               ),
-            ],
+              child: Cover(t.cover, w: cover, h: cover, r: 0),
+            ),
           ),
-          child: Cover(t.cover, w: cover, h: cover, r: 0),
         ),
         SizedBox(height: cover * 0.06),
         Row(
@@ -861,10 +945,10 @@ class _TvNowPlayingState extends State<TvNowPlaying>
     BuildContext context,
     AppState app,
     Track t,
-    double h,
+    _NpLayout l,
     String uiLang,
   ) {
-    if (app.hasLyrics) return _lyrics(app, h, uiLang);
+    if (app.hasLyrics) return _lyrics(app, l, uiLang);
     if (app.lyricsLoading) return const Center(child: Spinner(size: 32));
     return Center(
       child: Column(
@@ -887,7 +971,7 @@ class _TvNowPlayingState extends State<TvNowPlaying>
     );
   }
 
-  Widget _lyrics(AppState app, double h, String uiLang) {
+  Widget _lyrics(AppState app, _NpLayout l, String uiLang) {
     final lines = app.lyricLines;
     // Translation on → original lines with the translation beneath; off →
     // the original lines only.
@@ -898,11 +982,10 @@ class _TvNowPlayingState extends State<TvNowPlaying>
     final anchor = app.lyricAnchorIndex;
     final picked = _sel;
     final center = picked ?? (anchor < 0 ? 0 : anchor);
-    final m = _lyricMetrics(h);
-    final big = m.big;
-    final small = m.small;
-    final sub = m.sub;
-    final slot = m.slot;
+    final big = l.big;
+    final small = l.small;
+    final sub = l.sub;
+    final slot = l.slot;
     const markerKey = ValueKey('tv-np-lyric-sel');
 
     Widget marker(double height) => Container(
@@ -1053,7 +1136,24 @@ class _TvNowPlayingState extends State<TvNowPlaying>
     );
   }
 
-  Widget _progress(AppState app) {
+  void _seekAt(AppState app, double dx, double width) {
+    if (width <= 0) return;
+    _pokeIdle();
+    app.seek((dx / width).clamp(0.0, 1.0));
+  }
+
+  /// The one persistent progress line at the bottom edge (no separate overlay
+  /// scrubber). At rest it is a thin 3 px line. With the controls shown it
+  /// gains elapsed / remaining labels above its ends, accepts pointer
+  /// seek/drag, and while focused (ControlsScrubber) grows taller, turns
+  /// white with a thumb at the playhead.
+  Widget _progressLine(
+    AppState app,
+    double w, {
+    required bool shown,
+    required bool focused,
+  }) {
+    final edgeX = (w * 0.072).clamp(64.0, 140.0).toDouble();
     return Positioned(
       left: 0,
       right: 0,
@@ -1063,23 +1163,98 @@ class _TvNowPlayingState extends State<TvNowPlaying>
         child: ValueListenableBuilder<double>(
           valueListenable: app.pos,
           builder: (context, _, _) {
+            final total = app.playbackDuration;
+            final elapsed = app.position.clamp(0.0, total);
+            final remaining = math.max(0.0, total - elapsed);
             final f = app.progress.clamp(0.0, 1.0).toDouble();
-            return SizedBox(
-              height: 3,
+            final lineH = focused ? 6.0 : 3.0;
+            final line = SizedBox(
+              height: shown ? 18 : lineH,
               child: Stack(
-                fit: StackFit.expand,
+                clipBehavior: Clip.none,
                 children: [
-                  const ColoredBox(color: Color(0x24FFFFFF)),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: FractionallySizedBox(
-                      widthFactor: f,
-                      heightFactor: 1,
-                      child: const ColoredBox(color: Color(0xE6FFFFFF)),
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    height: lineH,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        ColoredBox(color: wa(focused ? 0.30 : 0.15)),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: FractionallySizedBox(
+                            widthFactor: f,
+                            heightFactor: 1,
+                            child: ColoredBox(
+                              color: focused ? white : const Color(0xE6FFFFFF),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
+                  if (focused)
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      height: lineH,
+                      child: Align(
+                        alignment: Alignment(f * 2 - 1, 0),
+                        child: Container(
+                          key: const ValueKey('tv-np-scrub-thumb'),
+                          width: 14,
+                          height: 14,
+                          decoration: const BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: white,
+                          ),
+                        ),
+                      ),
+                    ),
                 ],
               ),
+            );
+            if (!shown) return line;
+            final timeStyle = focused ? white : wa(0.62);
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: EdgeInsets.fromLTRB(edgeX, 0, edgeX, 6),
+                  child: Row(
+                    children: [
+                      _tx(
+                        _fmtTime(elapsed),
+                        15,
+                        w: w700,
+                        c: timeStyle,
+                        tnum: true,
+                        key: const ValueKey('tv-np-elapsed'),
+                      ),
+                      const Spacer(),
+                      _tx(
+                        '-${_fmtTime(remaining)}',
+                        15,
+                        w: w700,
+                        c: timeStyle,
+                        tnum: true,
+                        align: TextAlign.right,
+                        key: const ValueKey('tv-np-remaining'),
+                      ),
+                    ],
+                  ),
+                ),
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTapDown: (d) => _seekAt(app, d.localPosition.dx, w),
+                  onHorizontalDragUpdate: (d) =>
+                      _seekAt(app, d.localPosition.dx, w),
+                  child: line,
+                ),
+              ],
             );
           },
         ),
@@ -1087,26 +1262,29 @@ class _TvNowPlayingState extends State<TvNowPlaying>
     );
   }
 
-  Widget _controls(BuildContext context, AppState app, double w, double h) {
+  /// Plain round button row in the bottom free area — no tray, no mask, no
+  /// overlay progress bar. Focused = filled white disc with a dark glyph;
+  /// unfocused = translucent bare disc.
+  Widget _controlsRow(BuildContext context, AppState app, double w, double h) {
     final l = context.l10n;
     final size = (h * 0.082).clamp(48.0, 62.0).toDouble();
     final playSize = size * 1.26;
-    final gap = SizedBox(width: size * 0.28);
-    final mode = _playMode(app, l);
-    final edgeX = (w * 0.072).clamp(64.0, 140.0).toDouble();
     final bottom = (h * 0.07).clamp(30.0, 56.0).toDouble();
+    final gap = SizedBox(width: size * 0.30);
+    final mode = _playMode(app, l);
+    final ids = _rowIds(app);
+    final focusedId = _zone == _Zone.row ? ids[_rowIndex] : null;
     final lines = app.lyricLines;
     final hasTrans = lines.any((e) => e.trans.isNotEmpty);
-    final transOn = hasTrans &&
+    final transOn =
+        hasTrans &&
         _translationOn(
           app,
           lines,
           Localizations.maybeLocaleOf(context)?.languageCode ?? 'en',
         );
-    final rowActive = _zone == _Zone.row;
+
     void tap(VoidCallback fn) {
-      _burst.stop();
-      _burst.value = 0;
       fn();
       _pokeIdle();
     }
@@ -1117,152 +1295,165 @@ class _TvNowPlayingState extends State<TvNowPlaying>
         final burst = _burst.value;
         return _TvLikeButton(
           liked: app.isLiked,
-          active: _zone == _Zone.like,
+          active: focusedId == 'tv-np-like',
           fill: app.isLiked ? 1.0 - _likeFill.value : _likeFill.value,
           burst: burst >= 1.0 ? 0.0 : burst,
           size: size,
           iconSize: 22,
-          onTap: () => tap(() {
-            final was = app.isLiked;
-            app.toggleLike();
-            if (!was) _burst.forward(from: 0);
-          }),
+          onTap: () => tap(() => _toggleLike(app)),
         );
       },
     );
 
-    final pill = Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: size * 0.5,
-        vertical: size * 0.28,
+    Widget buttonFor(String id) => switch (id) {
+      'tv-np-mode' => _TvControlButton(
+        id: id,
+        icon: mode.icon,
+        onTap: () => tap(() {
+          _cycleMode(app);
+          showToast(_playMode(app, l).tip);
+        }),
+        size: size,
+        iconSize: 22,
+        color: app.shuffle ? accent : null,
+        active: focusedId == id,
       ),
-      decoration: squircle(
-        size,
-        color: ba(0.32),
-        side: BorderSide(color: wa(0.10)),
+      'tv-np-prev' => _TvControlButton(
+        id: id,
+        icon: 'previous',
+        onTap: () => tap(() => app.prev(restart: false)),
+        size: size,
+        iconSize: 24,
+        active: focusedId == id,
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          _TvControlButton(
-            id: 'tv-np-mode',
-            icon: mode.icon,
-            onTap: () => tap(() {
-              _cycleMode(app);
-              showToast(_playMode(app, l).tip);
-            }),
-            size: size,
-            iconSize: 22,
-            color: app.shuffle ? accent : null,
-          ),
-          gap,
-          _TvControlButton(
-            id: 'tv-np-prev',
-            icon: 'previous',
-            onTap: () => tap(() => app.prev(restart: false)),
-            size: size,
-            iconSize: 24,
-          ),
-          gap,
-          _TvControlButton(
-            id: 'tv-np-play',
-            icon: app.playing ? 'pause' : 'play',
-            onTap: () => tap(app.togglePlay),
-            size: playSize,
-            iconSize: 32,
-            primary: true,
-            active: rowActive,
-          ),
-          gap,
-          _TvControlButton(
-            id: 'tv-np-next',
-            icon: 'next',
-            onTap: () => tap(app.next),
-            size: size,
-            iconSize: 24,
-          ),
-          gap,
-          likeButton,
-          if (hasTrans) ...[
-            gap,
-            _TvControlButton(
-              id: 'tv-np-trans',
-              icon: '',
-              label: '译',
-              onTap: () => tap(() => _toggleTranslation(app)),
-              size: size,
-              iconSize: 20,
-              active: _zone == _Zone.trans,
-              color: transOn ? white : wa(0.5),
-            ),
-          ],
-          if (widget.onShowQueue != null) ...[
-            gap,
-            _TvControlButton(
-              id: 'tv-np-queue',
-              icon: 'queue',
-              onTap: () => tap(() => widget.onShowQueue!()),
-              size: size,
-              iconSize: 22,
-            ),
-          ],
-        ],
+      'tv-np-play' => _TvControlButton(
+        id: id,
+        icon: app.playing ? 'pause' : 'play',
+        onTap: () => tap(app.togglePlay),
+        size: playSize,
+        iconSize: 32,
+        active: focusedId == id,
       ),
-    );
-    return Stack(
-      key: const ValueKey('tv-np-controls'),
-      fit: StackFit.expand,
-      children: [
-        Positioned(
-          left: 0,
-          right: 0,
-          bottom: 0,
-          height: 320,
-          child: IgnorePointer(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [ba(0), ba(0.72)],
-                ),
-              ),
-            ),
-          ),
-        ),
-        Positioned(
-          left: 0,
-          right: 0,
-          bottom: bottom,
-          child: Column(
+      'tv-np-next' => _TvControlButton(
+        id: id,
+        icon: 'next',
+        onTap: () => tap(app.next),
+        size: size,
+        iconSize: 24,
+        active: focusedId == id,
+      ),
+      'tv-np-like' => likeButton,
+      'tv-np-trans' => _TvControlButton(
+        id: id,
+        icon: '',
+        label: '译',
+        onTap: () => tap(() => _toggleTranslation(app)),
+        size: size,
+        iconSize: 20,
+        color: transOn ? white : wa(0.5),
+        active: focusedId == id,
+      ),
+      'tv-np-queue' => _TvControlButton(
+        id: id,
+        icon: 'queue',
+        onTap: () => tap(() => widget.onShowQueue?.call()),
+        size: size,
+        iconSize: 22,
+        active: focusedId == id,
+      ),
+      _ => const SizedBox.shrink(),
+    };
+
+    return Positioned(
+      left: 0,
+      right: 0,
+      bottom: bottom,
+      child: Center(
+        child: TweenAnimationBuilder<double>(
+          tween: Tween(begin: 0.0, end: 1.0),
+          duration: motionMs(180),
+          curve: Curves.easeOut,
+          builder: (context, t, child) => Opacity(opacity: t, child: child),
+          child: Row(
+            key: const ValueKey('tv-np-controls'),
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Padding(
-                padding: EdgeInsets.symmetric(horizontal: edgeX),
-                child: _TvScrubber(
-                  app: app,
-                  focused: _zone == _Zone.scrubber,
-                  onPoke: _pokeIdle,
-                ),
-              ),
-              const SizedBox(height: 22),
-              Center(
-                child: TweenAnimationBuilder<double>(
-                  tween: Tween(begin: 0, end: 1),
-                  duration: motionMs(180),
-                  curve: Curves.easeOut,
-                  builder: (context, t, child) =>
-                      Opacity(opacity: t, child: child),
-                  child: pill,
-                ),
-              ),
+              for (var i = 0; i < ids.length; i++) ...[
+                if (i > 0) gap,
+                buttonFor(ids[i]),
+              ],
             ],
           ),
         ),
-      ],
+      ),
     );
   }
+}
+
+/// Layout of the cover + lyrics composition for a given controls blend
+/// [k] ∈ [0, 1]: 0 = at rest, 1 = controls shown (content lifted and 0.93×).
+class _NpLayout {
+  const _NpLayout({
+    required this.edgeX,
+    required this.edgeY,
+    required this.lyricsTop,
+    required this.cover,
+    required this.gap,
+    required this.big,
+    required this.small,
+    required this.sub,
+    required this.slot,
+  });
+
+  final double edgeX;
+  final double edgeY;
+  final double lyricsTop;
+  final double cover;
+  final double gap;
+  final double big;
+  final double small;
+  final double sub;
+  final double slot;
+}
+
+/// Height the controls need at the bottom (button row + breathing room), on
+/// top of the progress line and its time labels that hug the bottom edge.
+double _controlsReserve(double h) {
+  final size = (h * 0.082).clamp(48.0, 62.0).toDouble();
+  final playSize = size * 1.26;
+  final bottom = (h * 0.07).clamp(30.0, 56.0).toDouble();
+  return bottom + playSize + (h * 0.03).clamp(14.0, 28.0);
+}
+
+_NpLayout _layoutFor(double w, double h, double k) {
+  final edgeX = (w * 0.072).clamp(64.0, 140.0).toDouble();
+  final edgeY = (h * 0.075).clamp(40.0, 72.0).toDouble();
+  final base = _lyricMetrics(h);
+  final baseTop = math.max(edgeY, (h - base.slot * 5) / 2);
+  final baseCover = math
+      .min(h * 0.52, math.min(w * 0.30, h - baseTop - edgeY - 150))
+      .clamp(180.0, 420.0)
+      .toDouble();
+  final gap = (w * 0.045).clamp(36.0, 96.0).toDouble();
+  final scale = 1.0 - 0.07 * k;
+  final big = base.big * scale;
+  final small = base.small * scale;
+  final sub = base.sub * scale;
+  final slot = base.slot * scale;
+  final reserve = _controlsReserve(h) * k;
+  final lyricsTop = math.max(edgeY, (h - reserve - slot * 5) / 2);
+  return _NpLayout(
+    edgeX: edgeX,
+    edgeY: edgeY,
+    lyricsTop: lyricsTop,
+    cover: baseCover * scale,
+    gap: gap,
+    big: big,
+    small: small,
+    sub: sub,
+    slot: slot,
+  );
 }
 
 // ───────────── Pieces ─────────────
@@ -1297,9 +1488,7 @@ Gradient _ambient(CoverPalette pal) {
 
 /// Type and row metrics of the lyric window, shared by the page layout (to
 /// align the cover top with the window top) and the lyric column.
-({double big, double small, double sub, double slot}) _lyricMetrics(
-  double h,
-) {
+({double big, double small, double sub, double slot}) _lyricMetrics(double h) {
   final big = (h * 0.064).clamp(34.0, 56.0).toDouble();
   return (
     big: big,
@@ -1477,124 +1666,6 @@ class _NowPlayingBadge extends StatelessWidget {
   }
 }
 
-/// The overlay's progress scrubber. Unfocused it is a quiet line with the
-/// times beside it; while the scrubber holds the focus zone it grows taller,
-/// turns accent and shows a thumb. Tapping or dragging seeks with the pointer.
-/// LEFT/RIGHT seeking is decoded by the page's key handler.
-class _TvScrubber extends StatelessWidget {
-  const _TvScrubber({
-    required this.app,
-    required this.focused,
-    required this.onPoke,
-  });
-
-  final AppState app;
-  final bool focused;
-  final VoidCallback onPoke;
-
-  @override
-  Widget build(BuildContext context) {
-    return RepaintBoundary(
-      key: const ValueKey('tv-np-scrubber'),
-      child: ValueListenableBuilder<double>(
-        valueListenable: app.pos,
-        builder: (context, _, _) {
-          final f = app.progress.clamp(0.0, 1.0).toDouble();
-          final total = app.playbackDuration;
-          final elapsed = app.position.clamp(0.0, total);
-          final trackH = focused ? 8.0 : 4.0;
-          return LayoutBuilder(
-            builder: (context, box) {
-              void seekAt(double dx) {
-                if (box.maxWidth <= 0) return;
-                onPoke();
-                app.seek((dx / box.maxWidth).clamp(0.0, 1.0));
-              }
-
-              return GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTapDown: (d) => seekAt(d.localPosition.dx),
-                onHorizontalDragUpdate: (d) => seekAt(d.localPosition.dx),
-                child: SizedBox(
-                  height: 44,
-                  child: Row(
-                    children: [
-                      SizedBox(
-                        width: 52,
-                        child: _tx(
-                          _fmtTime(elapsed),
-                          15,
-                          w: w700,
-                          c: focused ? white : wa(0.55),
-                          tnum: true,
-                        ),
-                      ),
-                      Expanded(
-                        child: SizedBox(
-                          height: 20,
-                          child: Stack(
-                            clipBehavior: Clip.none,
-                            alignment: Alignment.centerLeft,
-                            children: [
-                              Container(
-                                height: trackH,
-                                decoration: squircle(
-                                  trackH / 2,
-                                  color: wa(focused ? 0.28 : 0.20),
-                                ),
-                              ),
-                              FractionallySizedBox(
-                                widthFactor: f,
-                                child: Container(
-                                  height: trackH,
-                                  decoration: squircle(
-                                    trackH / 2,
-                                    color: focused ? accent : wa(0.92),
-                                  ),
-                                ),
-                              ),
-                              if (focused)
-                                Positioned.fill(
-                                  child: Align(
-                                    alignment: Alignment(f * 2 - 1, 0),
-                                    child: Container(
-                                      key: const ValueKey('tv-np-scrub-thumb'),
-                                      width: 18,
-                                      height: 18,
-                                      decoration: BoxDecoration(
-                                        shape: BoxShape.circle,
-                                        color: white,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      SizedBox(
-                        width: 52,
-                        child: _tx(
-                          _fmtTime(total),
-                          15,
-                          w: w700,
-                          c: focused ? white : wa(0.55),
-                          tnum: true,
-                          align: TextAlign.right,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            },
-          );
-        },
-      ),
-    );
-  }
-}
-
 String _fmtTime(double s) {
   final t = s.isFinite && s > 0 ? s.round() : 0;
   final m = t ~/ 60;
@@ -1602,9 +1673,10 @@ String _fmtTime(double s) {
   return '$m:$sec';
 }
 
-/// Round button on the overlay. Pointer hover and press scale it a little;
-/// [active] lights it up because it is the control the remote's OK will
-/// trigger (Play/Pause while the button row holds the focus zone).
+/// Plain round button on the Now Playing page (no tray behind the row).
+/// Focused ([active]) = filled white disc with a dark glyph; unfocused =
+/// translucent bare disc. Pointer hover lifts the translucency a little and
+/// press scales it down.
 class _TvControlButton extends StatefulWidget {
   const _TvControlButton({
     required this.id,
@@ -1613,7 +1685,6 @@ class _TvControlButton extends StatefulWidget {
     required this.size,
     required this.iconSize,
     this.label,
-    this.primary = false,
     this.color,
     this.active = false,
   });
@@ -1624,8 +1695,11 @@ class _TvControlButton extends StatefulWidget {
 
   /// Glyph shown instead of [icon] (e.g. the Translate button's 译).
   final String? label;
-  final bool primary;
+
+  /// Unfocused glyph colour (defaults to white).
   final Color? color;
+
+  /// Whether this button currently holds the row focus.
   final bool active;
 
   @override
@@ -1638,10 +1712,8 @@ class _TvControlButtonState extends State<_TvControlButton> {
 
   @override
   Widget build(BuildContext context) {
-    final primary = widget.primary;
-    final color = widget.color;
-    final lit = _hover || widget.active;
-    final iconColor = primary ? (lit ? darkInk : white) : (color ?? white);
+    final active = widget.active;
+    final iconColor = active ? darkInk : (widget.color ?? white);
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
@@ -1654,7 +1726,7 @@ class _TvControlButtonState extends State<_TvControlButton> {
         onTapCancel: () => setState(() => _pressed = false),
         onTap: widget.onTap,
         child: AnimatedScale(
-          scale: lit ? 1.08 : (_pressed ? 0.94 : 1.0),
+          scale: _pressed ? 0.94 : 1.0,
           duration: motionMs(160),
           curve: Curves.easeOutCubic,
           child: AnimatedContainer(
@@ -1665,25 +1737,12 @@ class _TvControlButtonState extends State<_TvControlButton> {
             alignment: Alignment.center,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: primary
-                  ? (lit ? white : wa(0.14))
-                  : (lit ? wa(0.28) : wa(0.10)),
-              border: Border.all(
-                color: primary
-                    ? (lit ? white : wa(0.32))
-                    : (lit ? accent : wa(0.18)),
-                width: lit ? 3 : 1,
-              ),
+              color: active ? white : wa(_hover ? 0.22 : 0.12),
             ),
             child: widget.label != null
                 ? CjkText(
                     widget.label!,
-                    style: _ts(
-                      widget.iconSize,
-                      w: w800,
-                      c: iconColor,
-                      h: 1.0,
-                    ),
+                    style: _ts(widget.iconSize, w: w800, c: iconColor, h: 1.0),
                   )
                 : Ico(widget.icon, size: widget.iconSize, color: iconColor),
           ),
@@ -1693,11 +1752,12 @@ class _TvControlButtonState extends State<_TvControlButton> {
   }
 }
 
-/// The Like button on the overlay. Always drawn; when the Like zone is
-/// focused it grows like the other controls and shows a faint ring track.
-/// [fill] (0–1) fills the heart from the bottom up in red together with a
-/// clockwise ring around it while OK is held; [burst] (0–1) plays the short
-/// heart pop and particle burst after a like lands.
+/// The Like button. Focused = filled white disc with a dark heart; unfocused
+/// = translucent bare disc (red heart once liked). [fill] (0–1) fills the
+/// heart from the bottom up in red together with a clockwise ring around it
+/// while OK is held anywhere with the controls shown (on a liked track it
+/// drains); [burst] (0–1) plays the short heart pop and particle burst after
+/// a like lands.
 class _TvLikeButton extends StatefulWidget {
   const _TvLikeButton({
     required this.liked,
@@ -1730,9 +1790,10 @@ class _TvLikeButtonState extends State<_TvLikeButton> {
     final fill = widget.fill.clamp(0.0, 1.0).toDouble();
     final burst = widget.burst.clamp(0.0, 1.0).toDouble();
     final active = widget.active;
-    final lit = active || _hover;
     final liked = widget.liked;
-    final iconColor = active ? white : (liked ? heart : white);
+    final iconColor = active
+        ? (liked ? heart : darkInk)
+        : (liked ? heart : white);
     final pop = burst > 0 && burst < 1
         ? 1.0 + 0.4 * math.sin(math.pi * burst)
         : 1.0;
@@ -1756,7 +1817,7 @@ class _TvLikeButtonState extends State<_TvLikeButton> {
             alignment: Alignment.center,
             children: [
               AnimatedScale(
-                scale: lit ? 1.08 : (_pressed ? 0.94 : 1.0),
+                scale: _pressed ? 0.94 : 1.0,
                 duration: motionMs(160),
                 curve: Curves.easeOutCubic,
                 child: AnimatedContainer(
@@ -1767,11 +1828,7 @@ class _TvLikeButtonState extends State<_TvLikeButton> {
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: lit ? wa(0.28) : wa(0.10),
-                    border: Border.all(
-                      color: lit ? accent : wa(0.18),
-                      width: lit ? 3 : 1,
-                    ),
+                    color: active ? white : wa(_hover ? 0.22 : 0.12),
                   ),
                   child: Transform.scale(
                     scale: pop,
@@ -1823,10 +1880,7 @@ class _TvLikeButtonState extends State<_TvLikeButton> {
                   child: IgnorePointer(
                     child: CustomPaint(
                       key: const ValueKey('tv-np-like-burst'),
-                      painter: _LikeBurstPainter(
-                        t: burst,
-                        button: widget.size,
-                      ),
+                      painter: _LikeBurstPainter(t: burst, button: widget.size),
                     ),
                   ),
                 ),
@@ -1838,8 +1892,6 @@ class _TvLikeButtonState extends State<_TvLikeButton> {
   }
 }
 
-/// Clips to the bottom [fraction] of its bounds: the heart fill rises from
-/// the bottom as the hold progresses.
 class _BottomClip extends CustomClipper<Rect> {
   const _BottomClip(this.fraction);
   final double fraction;
@@ -1937,5 +1989,6 @@ class _LikeBurstPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_LikeBurstPainter old) => old.t != t || old.button != button;
+  bool shouldRepaint(_LikeBurstPainter old) =>
+      old.t != t || old.button != button;
 }

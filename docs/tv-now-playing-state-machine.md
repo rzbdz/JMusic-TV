@@ -61,7 +61,7 @@ Plus orthogonal flags: `sel` (lyric pick, only non-null in `Hidden`),
 | :--- | :--- | :--- |
 | `OK` short, `sel == null` | `ControlsRow(play)` | `togglePlay()` then show controls. If the result is paused, controls stay; if playing, controls auto-hide after 5 s. User's "stop and operate" gesture. |
 | `OK` short, `sel == k` | `Hidden` | `seek(lines[k].start)`, clear `sel`. OK confirms the chosen lyric line. |
-| `OK` long | `Hidden` | `togglePlay()`. Quick pause without pulling up the UI. |
+| `OK` long | `Hidden` | `togglePlay()`, drop a lyric pick. Quick pause without pulling up the UI. |
 | `LEFT` short/long | `Hidden` | `prev(restart: false)` once per press (repeats swallowed). |
 | `RIGHT` short/long | `Hidden` | `next()` once per press. |
 | `UP` | `Hidden` | Move `sel` to `max(sel-1, 0)` starting from `lyricAnchorIndex` when `sel == null`; no playback change. If no lyrics: ignored (swallowed). |

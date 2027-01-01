@@ -27,9 +27,11 @@
 //
 // While the TV Now Playing page is open ([tvNowPlayingActive]) this handler
 // steps aside completely: that page decodes the remote itself (at rest OK is
-// play/pause + overlay, LEFT/RIGHT skip tracks, UP/DOWN scroll the lyrics;
-// with the overlay up UP/DOWN switch between the buttons and the scrubber),
-// so the global long-press state machine must not consume or replay keys.
+// play/pause + controls, LEFT/RIGHT skip tracks, UP/DOWN walk the lyrics;
+// with the controls shown LEFT/RIGHT move between buttons — hold to skip —
+// and UP/DOWN switch between the button row and the progress line, hold OK
+// to like), so the global long-press state machine must not consume or
+// replay keys.
 
 import 'dart:async';
 
