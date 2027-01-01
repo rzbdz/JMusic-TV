@@ -673,22 +673,23 @@ class _SearchResultsState extends State<SearchResults> {
         },
         onMenu: (pos) =>
             showMenu(context, pos, remoteAlbumMenu(context, widget.source, a)),
+        // TV focus is the card scaling up + the accent title.
+        focusRing: false,
         builder: (_, h, _) => SizedBox(
           width: 124,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              ClipRSuperellipse(
-                borderRadius: BorderRadius.circular(12),
-                child: AnimatedScale(
-                  scale: h ? 1.06 : 1,
-                  duration: const Duration(milliseconds: 400),
-                  curve: smooth,
+              TvCardScale(
+                focused: h,
+                hover: 1.06,
+                child: ClipRSuperellipse(
+                  borderRadius: BorderRadius.circular(12),
                   child: Cover(a.imageUrl, w: 124, h: 124, r: 0),
                 ),
               ),
               const SizedBox(height: 8),
-              tx(a.name, 13, w: w700, f: F.semi),
+              tx(a.name, 13, w: w700, f: F.semi, c: h ? accent : null),
               if (a.year != null) ...[
                 const SizedBox(height: 2),
                 tx('${a.year}', 12, w: w600, c: P.faint, tnum: true),

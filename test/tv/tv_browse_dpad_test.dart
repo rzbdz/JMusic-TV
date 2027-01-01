@@ -28,7 +28,8 @@ import 'package:yesplaymusic/pages/playlist.dart' show PlaylistPage;
 import 'package:yesplaymusic/shell.dart';
 import 'package:yesplaymusic/state.dart';
 import 'package:yesplaymusic/tv.dart';
-import 'package:yesplaymusic/ui.dart' show PlayPill, Tap, TextTabs;
+import 'package:yesplaymusic/ui.dart'
+    show PlayPill, Tap, TextTabs, TvFocusSelectHighlight;
 
 import '../pages/pages_smoke_test.dart' show appFor, prepareEnv;
 
@@ -316,6 +317,31 @@ void main() {
     expect(sort.bottom, lessThanOrEqualTo(172));
     final page = t.getRect(find.byType(LibraryPage));
     expect(sort.bottom, lessThan(page.bottom));
+    // Both bars' focus blocks (which wrap the bar with padding) fit the
+    // header: the tabs' block clears the top edge, the two blocks keep a
+    // visible gap between them, and the sort block clears the content.
+    final tabBlock = t.getRect(
+      find.descendant(
+        of: find.byType(LineTabs),
+        matching: find.byType(TvFocusSelectHighlight),
+      ),
+    );
+    final sortBlock = t.getRect(
+      find.descendant(
+        of: find.byType(TextTabs),
+        matching: find.byType(TvFocusSelectHighlight),
+      ),
+    );
+    expect(tabBlock.top, greaterThanOrEqualTo(0));
+    expect(tabBlock.left, lessThan(tabs.left));
+    expect(tabBlock.bottom, greaterThan(tabs.bottom));
+    expect(sortBlock.left, lessThan(sort.left));
+    expect(
+      sortBlock.top - tabBlock.bottom,
+      greaterThanOrEqualTo(4),
+      reason: 'focus blocks of tabs and sort must not touch',
+    );
+    expect(sortBlock.bottom, lessThanOrEqualTo(172));
 
     // Launch focus sits on the rail; RIGHT enters the page content.
     expect(_focusIn<Rail>(), isTrue);
@@ -522,6 +548,93 @@ void main() {
     await _press(t, LogicalKeyboardKey.arrowLeft);
     expect(_focusIn<Rail>(), isTrue, reason: 'focus: ${_focusedKey()}');
     await _frames(t, 12);
+    await t.pump(const Duration(seconds: 1));
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('TV library albums: DOWN from the sort row lands on the shelf and the shelf scales up', (
+    t,
+  ) async {
+    final app = libraryApp();
+    addTearDown(app.dispose);
+    app.replace('/library/albums');
+    await boot(t, app);
+    double shelfScale() => t
+        .widget<Transform>(
+          find.byKey(const ValueKey('library-shelf-scale')),
+        )
+        .transform
+        .entry(0, 0);
+    Future<void> settle() => _frames(t, 8);
+
+    // Launch: the rail holds the focus, so the shelf sits slightly smaller.
+    expect(_focusIn<Rail>(), isTrue);
+    expect(shelfScale(), closeTo(0.94, 0.001));
+
+    // RIGHT from the rail enters the shelf: it grows to full size.
+    await _press(t, LogicalKeyboardKey.arrowRight);
+    expect(_inContent(), isTrue, reason: 'focus: ${_focusedKey()}');
+    expect(_focusIn<LineTabs>(), isFalse);
+    expect(_focusIn<TextTabs>(), isFalse);
+    await settle();
+    expect(shelfScale(), closeTo(1.0, 0.001));
+
+    // UP -> the sort/filter row directly above the content: the shelf relaxes.
+    await _press(t, LogicalKeyboardKey.arrowUp);
+    expect(_focusIn<TextTabs>(), isTrue, reason: 'focus: ${_focusedKey()}');
+    await settle();
+    expect(shelfScale(), closeTo(0.94, 0.001));
+    // Albums sort bar: 标题 A-Z | 发行时间, and OK does not flip anything
+    // (only the Songs and playlist sort bars flip).
+    final bar = t.widget<TextTabs>(find.byType(TextTabs));
+    expect(bar.labels, ['标题 A-Z', '发行时间']);
+    expect(bar.selected, 1);
+    final node = FocusManager.instance.primaryFocus;
+    await _press(t, LogicalKeyboardKey.select);
+    expect(t.widget<TextTabs>(find.byType(TextTabs)).labels, ['标题 A-Z', '发行时间']);
+    expect(identical(FocusManager.instance.primaryFocus, node), isTrue);
+    // LEFT / RIGHT pick the other sort key at once, no OK; LEFT at the first
+    // key goes to the rail.
+    await _press(t, LogicalKeyboardKey.arrowLeft);
+    expect(t.widget<TextTabs>(find.byType(TextTabs)).selected, 0);
+    expect(identical(FocusManager.instance.primaryFocus, node), isTrue);
+    await _press(t, LogicalKeyboardKey.arrowLeft);
+    expect(_focusIn<Rail>(), isTrue, reason: 'focus: ${_focusedKey()}');
+
+    // RIGHT returns to the remembered sort bar; UP to the tab row; DOWN twice
+    // lands on the shelf again and it grows back to full size.
+    await _press(t, LogicalKeyboardKey.arrowRight);
+    expect(_focusIn<TextTabs>(), isTrue, reason: 'focus: ${_focusedKey()}');
+    await _press(t, LogicalKeyboardKey.arrowUp);
+    expect(_focusIn<LineTabs>(), isTrue, reason: 'focus: ${_focusedKey()}');
+    await _press(t, LogicalKeyboardKey.arrowDown);
+    expect(_focusIn<TextTabs>(), isTrue, reason: 'focus: ${_focusedKey()}');
+    await _press(t, LogicalKeyboardKey.arrowDown);
+    expect(_inContent(), isTrue, reason: 'focus: ${_focusedKey()}');
+    expect(_focusIn<TextTabs>(), isFalse);
+    expect(_focusIn<LineTabs>(), isFalse);
+    await settle();
+    expect(shelfScale(), closeTo(1.0, 0.001));
+
+    // The shelf is one focus target: RIGHT walks its records, LEFT back to the
+    // first record and one more LEFT goes to the rail; RIGHT at the last
+    // record stays put.
+    for (var i = 0; i < 14; i++) {
+      await _press(t, LogicalKeyboardKey.arrowRight);
+      expect(_inContent(), isTrue, reason: 'after right $i: ${_focusedKey()}');
+    }
+    final last = FocusManager.instance.primaryFocus;
+    await _press(t, LogicalKeyboardKey.arrowRight);
+    expect(identical(FocusManager.instance.primaryFocus, last), isTrue);
+    await _pressUntil(
+      t,
+      LogicalKeyboardKey.arrowLeft,
+      () => _focusIn<Rail>(),
+      max: 16,
+    );
+    expect(_focusIn<Rail>(), isTrue, reason: 'focus: ${_focusedKey()}');
+    await settle();
+    expect(shelfScale(), closeTo(0.94, 0.001));
     await t.pump(const Duration(seconds: 1));
     expect(t.takeException(), isNull);
   });

@@ -30,6 +30,46 @@ PS5 / Switch / Xbox UIs the pattern is:
 | **Action** | hero cards, mode rows, song rows, album / playlist covers, Play/Shuffle buttons, playlist filter button, settings rows | Focus ring / scale / brighten (existing `Tap` ring) | Activates |
 | **Overlay** | menus, dialogs, queue sheet, now playing controls | Own modal focus scope | Activates / closes |
 
+## Focus visuals (console style)
+
+**Navigation bar focus block** — `TvFocusSelectHighlight`
+(`lib/ui/focus_select.dart`), shared by `LineTabs`, `TextTabs` and
+`Segmented`: the focused bar is wrapped by a tinted superellipse block that
+is *larger* than the bar (it extends `inset` beyond the bar's layout box:
+14/9 for `LineTabs`, 12/8 for `TextTabs`, 10 all round for `Segmented`), so
+there is comfortable padding around the labels and underline — the block never
+sits inside the text. On top of the accent tint (16 %) sits a crisp 2 px
+accent border (95 %) and a flat 3 px outer halo (14 %, no blur). Together this
+reads clearly stronger than the 3 px `Tap` action ring, so "the remote is on
+this bar" is unambiguous. Selected label: accent; other labels brighten from
+faint to full ink inside the block. `Segmented` keeps its white sliding knob
+(the knob slides over 220 ms ease-out).
+
+**Action cards (cover cards)** — `TvCardScale` (`lib/ui/tap.dart`): on TV
+cover cards sit slightly smaller while unfocused (scale 0.94) and the focused
+card grows to its full layout size (scale 1.0) — the same "paused cover is
+smaller" idea as Now Playing. Only the artwork (cover / avatar, and the disc
+cover + title on the artist page) is transformed around its top centre, so the
+card never paints outside its layout slot, rows never jump and nothing clips.
+Cover cards draw no focus ring around their labels: focus is the scale-up plus
+the accent title. Applied to home shelves and grids (`_ShelfCard`), discover
+and search cards (`_Card`), search album cards, artist disc cards, and the
+library playlist cards. The library album shelf has its own focus scale: the
+whole record shelf sits at 0.94 while the D-pad is elsewhere and grows to 1.0
+when the focus lands on it (`ValueKey('library-shelf-scale')`). Round header
+buttons (`RoundBtn`) ring their circle (`Tap.focusRingCircle`) instead of a
+rounded square. Song rows and list rows keep the tinted fill + ring.
+
+**Focus motion** — `TvTween` / `kTvFocusAnim` (`lib/ui/tap.dart`): the TV
+reports `transition_animation_scale` 0 (`disableAnimations`), which shrinks
+every implicit animation (`AnimatedContainer`, `AnimatedScale`,
+`TweenAnimationBuilder`…) to 5 % of its duration. Focus feedback is state,
+not decoration, so the highlight fade, the card scale, the segmented knob and
+the playlist-card lift use `TvTween` — a short 180 ms ease-out tween built on
+`AnimationController(animationBehavior: AnimationBehavior.preserve)` that
+keeps its real duration on TV. Only cheap painted properties (opacity, scale,
+offset) are tweened; no blur and no springs on the TV.
+
 ## Regions
 
 ```
@@ -120,4 +160,8 @@ the direction of the active sort key.
 - If the focused control is rebuilt away, focus is restored to the page's real
   first control (focus watchdog in `lib/shell.dart`), never to a scope node.
 - Focus is never left on a removed widget or on a focus-scope node.
-- `reduceMotion` (TV default): selection animations are zero-duration.
+- `reduceMotion` (TV default): decorative animation (fades, slides, page
+  transitions, scroll animations) is zero-duration — but the short focus
+  feedback tweens (`TvTween`: highlight fade, card focus scale, knob slide)
+  keep their ~180 ms duration on TV, because under the TV's
+  `transition_animation_scale` 0 they would otherwise be invisible cuts.

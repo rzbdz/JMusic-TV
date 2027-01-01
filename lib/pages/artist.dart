@@ -839,7 +839,12 @@ class _DiscCard extends StatelessWidget {
       onMenu: d.menu == null
           ? null
           : (p) => showMenu(context, p, d.menu!(context)),
-      builder: (_, h, _) => Column(
+      // TV focus is the card scaling up + the accent title, not a ring.
+      focusRing: false,
+      builder: (_, h, _) => TvCardScale(
+        focused: h,
+        hover: 1.05,
+        child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           AspectRatio(
@@ -849,12 +854,7 @@ class _DiscCard extends StatelessWidget {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  AnimatedScale(
-                    scale: h ? 1.05 : 1,
-                    duration: const Duration(milliseconds: 400),
-                    curve: smooth,
-                    child: Cover(d.cover, w: 400, h: 400, r: 0),
-                  ),
+                  Cover(d.cover, w: 400, h: 400, r: 0),
                   if (d.play != null)
                     Positioned(
                       right: 12,
@@ -902,10 +902,11 @@ class _DiscCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 10),
-          tx(d.title, 14, w: w700, f: F.semi),
+          tx(d.title, 14, w: w700, f: F.semi, c: h ? accent : null),
           const SizedBox(height: 6),
           tx(d.year, 12, w: w600, c: P.faint),
         ],
+        ),
       ),
     );
   }

@@ -31,11 +31,16 @@ const _headerH = 122.0;
 const _headerMobileH = 92.0;
 
 /// TV header: two separate rows in hierarchy order — the primary tab bar
-/// (歌曲 | 专辑 | 歌单 | 艺人) on top (y 72), the sort/filter controls
+/// (歌曲 | 专辑 | 歌单 | 艺人) on top (y 66), the sort/filter controls
 /// (标题 A-Z · 发行时间 | 全部 · 我创建的 · 收藏的) on their own row below it
-/// (y 110), directly above the content. UP from the content lands on the
+/// (y 118), directly above the content. UP from the content lands on the
 /// sort/filter row, then the tab row; DOWN reverses (two presses from the
 /// tabs to the content, the accepted cost of the correct hierarchy).
+///
+/// The tops leave room for the focus block, which wraps each bar with
+/// padding (Tab row: 9 px above / below; sort row: 8 px): tab block
+/// 57–103, sort block 110–~151 — a 7 px gap between them and 21 px to the
+/// content at 172.
 const _headerTvH = 172.0;
 
 /// Header height for the current layout.
@@ -214,13 +219,13 @@ class _LibraryHeader extends StatelessWidget {
           children: [
             Positioned(
               left: 40,
-              top: 72,
+              top: 66,
               child: s != null ? s.row(0, tabRow) : tabRow,
             ),
             if (right != null)
               Positioned(
                 left: 40,
-                top: 110,
+                top: 118,
                 child: s != null ? s.row(1, right!) : right!,
               ),
           ],
@@ -707,6 +712,10 @@ class _AlbumsBodyState extends State<_AlbumsBody>
       // page's TvPageFocus route the D-pad to it. Autofocus here would steal
       // the focus from the tab row the moment LEFT/RIGHT switches to 专辑.
       autofocus: !tvLayout,
+      // Rebuild on focus change so the TV shelf scale can follow it.
+      onFocusChange: (_) {
+        if (tvLayout && mounted) setState(() {});
+      },
       onKeyEvent: (_, e) {
         if (e is! KeyDownEvent && e is! KeyRepeatEvent) {
           return KeyEventResult.ignored;
@@ -786,7 +795,8 @@ class _AlbumsBodyState extends State<_AlbumsBody>
                             }
                           }
                         },
-                        child: Stack(
+                        child: _shelfFocusScale(
+                          Stack(
                           children: [
                             Positioned.fill(
                               child: AnimatedBuilder(
@@ -852,6 +862,7 @@ class _AlbumsBodyState extends State<_AlbumsBody>
                               ),
                           ],
                         ),
+                        ),
                       ),
                     ),
                   ),
@@ -864,6 +875,24 @@ class _AlbumsBodyState extends State<_AlbumsBody>
           );
         },
         ),
+      ),
+    );
+  }
+
+  /// TV focus feel for the record shelf: the shelf sits slightly smaller
+  /// (0.94) while the D-pad is elsewhere and grows to full size (1.0) in a
+  /// short ease-out when the focus lands on it — the same "paused cover is
+  /// smaller" idea as Now Playing, so DOWN from the sort row visibly lands on
+  /// the albums. Desktop / phones keep the shelf as is.
+  Widget _shelfFocusScale(Widget child) {
+    if (!tvLayout) return child;
+    return TvTween(
+      value: _focus.hasFocus ? 1 : 0,
+      builder: (context, t) => Transform.scale(
+        key: const ValueKey('library-shelf-scale'),
+        scale: 0.94 + 0.06 * t,
+        alignment: Alignment.bottomCenter,
+        child: child,
       ),
     );
   }
@@ -2786,11 +2815,11 @@ class _PlaylistCardView extends StatelessWidget {
             pos,
             remotePlaylistMenu(context, source, playlist, meta: p.meta),
           ),
-          builder: (_, h, _) => AnimatedSlide(
-            duration: const Duration(milliseconds: 240),
-            curve: Curves.easeOutCubic,
-            offset: Offset(0, h ? -6 / 314 : 0),
-            child: AnimatedContainer(
+          // TV focus is the cover scaling up + the card lifting, not a ring
+          // around the labels.
+          focusRing: false,
+          builder: (_, h, _) {
+            final card = AnimatedContainer(
               duration: const Duration(milliseconds: 240),
               width: width,
               height: _phone ? 250 : 314,
@@ -2810,15 +2839,14 @@ class _PlaylistCardView extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  ClipRSuperellipse(
-                    borderRadius: BorderRadius.circular(18),
-                    child: SizedBox(
-                      height: _phone ? 148 : 206,
-                      width: double.infinity,
-                      child: AnimatedScale(
-                        scale: h ? 1.04 : 1,
-                        duration: const Duration(milliseconds: 400),
-                        curve: Curves.easeOutCubic,
+                  TvCardScale(
+                    focused: h,
+                    hover: 1.04,
+                    child: ClipRSuperellipse(
+                      borderRadius: BorderRadius.circular(18),
+                      child: SizedBox(
+                        height: _phone ? 148 : 206,
+                        width: double.infinity,
                         child: _art(p.cover, 48),
                       ),
                     ),
@@ -2895,8 +2923,24 @@ class _PlaylistCardView extends StatelessWidget {
                   ),
                 ],
               ),
-            ),
-          ),
+            );
+            if (!tvLayout) {
+              return AnimatedSlide(
+                duration: const Duration(milliseconds: 240),
+                curve: Curves.easeOutCubic,
+                offset: Offset(0, h ? -6 / 314 : 0),
+                child: card,
+              );
+            }
+            // TV: a short lift that keeps its duration on TV.
+            return TvTween(
+              value: h ? 1 : 0,
+              builder: (context, t) => Transform.translate(
+                offset: Offset(0, -6 * t),
+                child: card,
+              ),
+            );
+          },
         );
       },
     );

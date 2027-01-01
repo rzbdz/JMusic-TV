@@ -144,8 +144,9 @@ class CoverPill extends StatelessWidget {
 ///
 /// On a TV it is a gamepad-style Navigation control: the whole row is one
 /// focus stop, LEFT / RIGHT move the underline immediately (no OK), and the
-/// focused bar gets an accent pill, accent selected label and accent
-/// underline while the other labels brighten. Pointer taps still pick a tab
+/// focused bar gets the shared [TvFocusSelectHighlight] block wrapping it
+/// with padding, an accent selected label and accent underline while the
+/// other labels brighten to full ink. Pointer taps still pick a tab
 /// directly. Desktop and phone keep the per-tab [Tap].
 class TextTabs extends StatelessWidget {
   const TextTabs({
@@ -207,8 +208,8 @@ class TextTabs extends StatelessWidget {
           children: [
             TvFocusSelectHighlight(
               focused: focused,
-              radius: 10,
-              inset: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              radius: TvFocusSelectHighlight.radiusFor(25, 8),
+              inset: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             ),
             Row(
               mainAxisSize: MainAxisSize.min,
@@ -251,7 +252,7 @@ class TextTabs extends StatelessWidget {
     final active = i == sel;
     final labelColor = active
         ? (focused ? accent : (selectedColor ?? P.ink))
-        : (color ?? (focused || hover ? P.muted : P.faint));
+        : (color ?? (focused ? P.ink : (hover ? P.muted : P.faint)));
     final underlineColor = focused ? accent : (indicatorColor ?? P.ink);
     return IntrinsicWidth(
       child: Column(

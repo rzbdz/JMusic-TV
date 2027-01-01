@@ -7,45 +7,105 @@
 // is the single focus stop all of those bars share; it never draws the
 // generic [Tap] focus ring — each bar paints its own whole-bar highlight.
 
+import 'dart:math' as math;
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../motion.dart';
 import '../theme.dart';
+import 'tap.dart' show TvTween;
 
-/// Soft accent pill painted behind a whole underline-tab bar while the bar
-/// holds D-pad focus (see [TvFocusSelectBar]). It extends [inset] beyond the
-/// bar's layout box, so it must be placed in a [Stack] with `Clip.none` and
-/// never shifts the page layout.
+/// The console-style look of a focused Navigation bar — shared by [LineTabs],
+/// [TextTabs] and [Segmented] (see docs/tv-dpad-navigation.md).
+///
+/// It is a tinted rounded block (superellipse) that WRAPS the whole bar with
+/// padding on every side: the bar lays it out behind its labels / underline
+/// and it extends [inset] beyond the bar's layout box, so it never cuts
+/// through the text. On top: a crisp 2 px accent border and a flat 3 px outer
+/// halo (a plain tint, no blur — cheap on TV GPUs and much stronger than the
+/// generic [Tap] action ring, so a focused Navigation bar reads as the
+/// current "mode" at a glance).
+///
+/// The fade in / out is a [TvTween], which keeps its ~180 ms duration on TV
+/// where the system reports animations disabled. Place it as a child of a
+/// [Stack] with `clipBehavior: Clip.none`; it never shifts the page layout.
 class TvFocusSelectHighlight extends StatelessWidget {
   const TvFocusSelectHighlight({
     super.key,
     required this.focused,
     required this.radius,
-    this.inset = const EdgeInsets.all(8),
+    this.inset = const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
   });
 
   final bool focused;
+
+  /// Corner radius of the tinted block (the outer halo is [halo] larger).
   final double radius;
+
+  /// How far the highlight extends beyond the bar's layout box on each side:
+  /// the visible padding between the labels and the border is `inset - halo`.
   final EdgeInsets inset;
+
+  /// Width of the flat outer halo ring.
+  static const double halo = 3;
+
+  /// Width of the accent border.
+  static const double borderWidth = 2;
+
+  /// Accent opacity of the tinted block, border and halo while focused.
+  static const double fillAlpha = 0.16;
+  static const double borderAlpha = 0.95;
+  static const double haloAlpha = 0.14;
+
+  /// Radius that makes the block a soft capsule / rounded block around a bar
+  /// [barHeight] high: concentric with a capsule of that height, capped at
+  /// [maxRadius] so wide bars read as rounded blocks (never a full pill).
+  static double radiusFor(
+    double barHeight,
+    double verticalInset, {
+    double maxRadius = 18,
+  }) => math.min(barHeight / 2 + verticalInset, maxRadius);
 
   @override
   Widget build(BuildContext context) {
     return Positioned(
-      left: inset.left,
-      right: inset.right,
-      top: inset.top,
-      bottom: inset.bottom,
+      // Negative insets on purpose: the highlight is BIGGER than the bar and
+      // wraps it with padding (a positive inset shrank it inside the labels).
+      left: -inset.left,
+      right: -inset.right,
+      top: -inset.top,
+      bottom: -inset.bottom,
       child: IgnorePointer(
-        child: AnimatedContainer(
-          duration: motion(fast),
-          decoration: squircle(
-            radius,
-            color: accent.withValues(alpha: focused ? 0.14 : 0),
-            side: BorderSide(
-              color: accent.withValues(alpha: focused ? 0.55 : 0),
-              width: 1.5,
-            ),
+        child: TvTween(
+          value: focused ? 1 : 0,
+          builder: (context, t) => Stack(
+            fit: StackFit.expand,
+            children: [
+              // Flat outer halo: a lighter 3 px ring around the border.
+              DecoratedBox(
+                decoration: squircle(
+                  radius + halo,
+                  color: accent.withValues(alpha: haloAlpha * t),
+                ),
+              ),
+              // The tinted block with the accent border, inset by the halo so
+              // the ring shows around it. The block's fill composites over the
+              // halo, giving the interior a touch more accent than the rim.
+              Padding(
+                padding: const EdgeInsets.all(halo),
+                child: DecoratedBox(
+                  decoration: squircle(
+                    radius,
+                    color: accent.withValues(alpha: fillAlpha * t),
+                    side: BorderSide(
+                      color: accent.withValues(alpha: borderAlpha * t),
+                      width: borderWidth,
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ),

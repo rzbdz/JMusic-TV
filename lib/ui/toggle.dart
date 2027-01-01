@@ -167,11 +167,18 @@ class Segmented extends StatelessWidget {
   }
 
   /// TV: focus = select. One focus stop for the pill; LEFT / RIGHT move the
-  /// knob right away, OK is a no-op, and the whole pill shows the focus.
+  /// knob right away, OK is a no-op, and the whole control shows the focus
+  /// through the shared [TvFocusSelectHighlight] block wrapping it with
+  /// padding. The knob slide is a [TvTween], so it keeps its duration on TV
+  /// (implicit animations collapse to 5 % when the system reports animations
+  /// disabled).
   Widget _tv(BuildContext context) {
     final n = labels.length;
     final cw = (width - 8) / n;
     final sel = n == 0 ? 0 : selected.clamp(0, n - 1);
+    // Capsule ring concentric with the pill: pill radius + padding.
+    const inset = EdgeInsets.all(10);
+    final ringRadius = height / 2 + inset.top;
     return TvFocusSelectBar(
       focusNode: focusNode,
       semanticLabel: n == 0 ? null : labels[sel],
@@ -181,79 +188,95 @@ class Segmented extends StatelessWidget {
         onChanged(next);
         return true;
       },
-      builder: (context, focused) => AnimatedContainer(
-        duration: motion(fast),
-        width: width,
-        height: height,
-        decoration: squircle(height / 2, color: focused ? P.hover : P.raised),
-        // Accent ring around the whole pill while focused (drawn in the
-        // foreground so the border never insets the segments).
-        foregroundDecoration: squircle(
-          height / 2,
-          side: BorderSide(
-            color: focused ? accent : accent.withValues(alpha: 0),
-            width: 2,
+      builder: (context, focused) => Stack(
+        clipBehavior: Clip.none,
+        children: [
+          TvFocusSelectHighlight(
+            focused: focused,
+            radius: ringRadius,
+            inset: inset,
           ),
-        ),
-        child: Stack(
-          children: [
-            AnimatedPositioned(
-              duration: motion(const Duration(milliseconds: 360)),
-              curve: motionCurve(const SpringCurve(bounce: 0.12)),
-              left: 4 + sel * cw,
-              top: 4,
-              width: cw,
-              height: height - 8,
-              child: Container(
-                decoration: squircle(
-                  (height - 8) / 2,
-                  color: P.thumb,
-                  shadows: motionShadows([
-                    BoxShadow(
-                      color: ba(0.25),
-                      blurRadius: 6,
-                      offset: const Offset(0, 2),
-                    ),
-                  ]),
+          SizedBox(
+            width: width,
+            height: height,
+            child: Stack(
+              children: [
+                AnimatedContainer(
+                  duration: motion(fast),
+                  decoration: squircle(
+                    height / 2,
+                    color: focused ? P.hover : P.raised,
+                  ),
                 ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.all(4),
-              child: Row(
-                children: [
-                  for (var i = 0; i < n; i++)
-                    SizedBox(
-                      width: cw,
-                      child: MouseRegion(
-                        cursor: SystemMouseCursors.click,
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () {
-                            if (i != sel) onChanged(i);
-                          },
-                          child: Center(
-                            child: AnimatedDefaultTextStyle(
-                              duration: motion(fast),
-                              style: ts(
-                                13,
-                                w: w700,
-                                f: F.semi,
-                                c: i == sel
-                                    ? darkInk
-                                    : (focused ? P.ink : P.muted),
-                              ),
-                              child: CjkText(labels[i]),
+                // Sliding knob: preserved tween, short ease-out (no spring).
+                Padding(
+                  padding: const EdgeInsets.all(4),
+                  child: TvTween(
+                    value: sel.toDouble(),
+                    duration: const Duration(milliseconds: 220),
+                    builder: (context, v) => Align(
+                      alignment: Alignment.centerLeft,
+                      child: Transform.translate(
+                        offset: Offset(v * cw, 0),
+                        child: SizedBox(
+                          width: cw,
+                          height: height - 8,
+                          child: DecoratedBox(
+                            decoration: squircle(
+                              (height - 8) / 2,
+                              color: P.thumb,
+                              shadows: motionShadows([
+                                BoxShadow(
+                                  color: ba(0.25),
+                                  blurRadius: 6,
+                                  offset: const Offset(0, 2),
+                                ),
+                              ]),
                             ),
                           ),
                         ),
                       ),
                     ),
-                ],
-              ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.all(4),
+                  child: Row(
+                    children: [
+                      for (var i = 0; i < n; i++)
+                        SizedBox(
+                          width: cw,
+                          child: MouseRegion(
+                            cursor: SystemMouseCursors.click,
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () {
+                                if (i != sel) onChanged(i);
+                              },
+                              child: Center(
+                                child: AnimatedDefaultTextStyle(
+                                  duration: motion(fast),
+                                  style: ts(
+                                    13,
+                                    w: w700,
+                                    f: F.semi,
+                                    c: i == sel
+                                        ? darkInk
+                                        : (focused ? P.ink : P.muted),
+                                  ),
+                                  child: CjkText(labels[i]),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

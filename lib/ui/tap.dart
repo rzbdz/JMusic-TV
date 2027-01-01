@@ -57,6 +57,7 @@ class Tap extends StatefulWidget {
     this.canRequestFocus = true,
     this.focusRing = true,
     this.focusRadius = 14,
+    this.focusRingCircle = false,
   });
 
   final HoverBuilder builder;
@@ -92,6 +93,9 @@ class Tap extends StatefulWidget {
 
   /// Corner radius of the focus ring.
   final double focusRadius;
+
+  /// Draw the focus ring as a circle (round buttons) instead of a rounded square.
+  final bool focusRingCircle;
 
   @override
   State<Tap> createState() => _TapState();
@@ -221,10 +225,15 @@ class _TapState extends State<Tap> {
       // A clear ring so the remote user always sees where the focus is.
       child = DecoratedBox(
         position: DecorationPosition.foreground,
-        decoration: BoxDecoration(
-          border: Border.all(color: accent, width: 3),
-          borderRadius: BorderRadius.circular(widget.focusRadius),
-        ),
+        decoration: widget.focusRingCircle
+            ? BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(color: accent, width: 2.5),
+              )
+            : BoxDecoration(
+                border: Border.all(color: accent, width: 3),
+                borderRadius: BorderRadius.circular(widget.focusRadius),
+              ),
         child: child,
       );
     }
@@ -312,6 +321,119 @@ class PressScale extends StatelessWidget {
       duration: const Duration(milliseconds: 220),
       curve: pressed ? Curves.easeOut : bouncy,
       child: child,
+    );
+  }
+}
+
+/// Duration of the TV focus feedback tweens (nav-bar highlight fade, card
+/// focus scale, segmented knob slide). They keep this duration on the TV even
+/// when the platform reports animations disabled — see [TvTween].
+const kTvFocusAnim = Duration(milliseconds: 180);
+
+/// Eases a [double] toward [value] over [duration], keeping the duration even
+/// when the platform reports animations disabled.
+///
+/// On the TV the system reports `transition_animation_scale` 0, i.e.
+/// `disableAnimations`. Every implicit animation ([AnimatedContainer],
+/// [AnimatedScale], [TweenAnimationBuilder]…) runs at 5 % of its duration
+/// then, which makes focus changes look like hard cuts. Focus feedback is
+/// state, not decoration: these short opacity / scale / offset tweens use
+/// [AnimationBehavior.preserve] so they stay visible on the TV. Keep them to
+/// cheap painted properties (no blur, no layout).
+class TvTween extends StatefulWidget {
+  const TvTween({
+    super.key,
+    required this.value,
+    required this.builder,
+    this.duration = kTvFocusAnim,
+    this.curve = Curves.easeOutCubic,
+  });
+
+  /// Target value; the first build starts at it without animating.
+  final double value;
+  final Duration duration;
+  final Curve curve;
+  final Widget Function(BuildContext context, double value) builder;
+
+  @override
+  State<TvTween> createState() => _TvTweenState();
+}
+
+class _TvTweenState extends State<TvTween> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    value: widget.value,
+    animationBehavior: AnimationBehavior.preserve,
+  );
+
+  @override
+  void didUpdateWidget(TvTween old) {
+    super.didUpdateWidget(old);
+    if (widget.value != old.value || widget.duration != old.duration) {
+      _c.animateTo(widget.value, duration: widget.duration, curve: widget.curve);
+    }
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: _c,
+    builder: (context, _) => widget.builder(context, _c.value),
+  );
+}
+
+/// The TV card focus feel, game-console style: every cover card sits slightly
+/// smaller while it is not focused ([idle], 0.94) and the focused card grows
+/// to its full layout size ([active], 1.0) in a short ease-out — the same
+/// "paused cover is smaller" idea as Now Playing.
+///
+/// Only the artwork is transformed, around its top centre: the card never
+/// paints outside its layout slot (so rows never jump and nothing needs extra
+/// padding to avoid clipping) and the focused cover is visibly larger than
+/// its neighbours. Desktop and phones keep the old hover zoom (1 → [hover]).
+class TvCardScale extends StatelessWidget {
+  const TvCardScale({
+    super.key,
+    required this.focused,
+    required this.child,
+    this.hover = 1.03,
+    this.idle = 0.94,
+    this.active = 1.0,
+    this.alignment = Alignment.topCenter,
+  });
+
+  final bool focused;
+  final Widget child;
+
+  /// Desktop / phone hover zoom factor.
+  final double hover;
+
+  /// TV: scale while unfocused / focused.
+  final double idle, active;
+  final Alignment alignment;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!tvLayout) {
+      return AnimatedScale(
+        scale: focused ? hover : 1,
+        duration: fast,
+        curve: Curves.easeOut,
+        child: child,
+      );
+    }
+    return TvTween(
+      value: focused ? 1 : 0,
+      builder: (context, t) => Transform.scale(
+        scale: idle + (active - idle) * t,
+        alignment: alignment,
+        child: child,
+      ),
     );
   }
 }

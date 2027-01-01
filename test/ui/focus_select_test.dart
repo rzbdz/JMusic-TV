@@ -409,31 +409,27 @@ void main() {
       findsNothing,
       reason: 'no per-segment focus rings on TV',
     );
-    Color? ringColor() {
-      final box = tester.widget<AnimatedContainer>(
-        find
-            .descendant(
-              of: find.byType(Segmented),
-              matching: find.byType(AnimatedContainer),
-            )
-            .first,
-      );
-      final shape = (box.foregroundDecoration as ShapeDecoration?)?.shape;
-      return shape is OutlinedBorder ? shape.side.color : null;
-    }
+    bool highlighted() => tester
+        .widget<TvFocusSelectHighlight>(
+          find.descendant(
+            of: find.byType(Segmented),
+            matching: find.byType(TvFocusSelectHighlight),
+          ),
+        )
+        .focused;
 
-    expect(ringColor(), isNot(accent));
+    expect(highlighted(), isFalse);
 
     await _press(tester, LogicalKeyboardKey.arrowDown);
     expect(_focusIn<Segmented>(), isTrue);
     expect(_focusIn<Tap>(), isFalse);
-    expect(ringColor(), accent, reason: 'whole pill outlined in accent');
+    expect(highlighted(), isTrue, reason: 'whole pill wrapped by the focus block');
 
     await _press(tester, LogicalKeyboardKey.arrowRight);
     expect(selected, 1);
     expect(changes, [1]);
     expect(_focusIn<Segmented>(), isTrue);
-    expect(ringColor(), accent);
+    expect(highlighted(), isTrue);
 
     await _press(tester, LogicalKeyboardKey.arrowRight);
     expect(selected, 2);
@@ -592,6 +588,246 @@ void main() {
   );
 
   testWidgets(
+    'TV focus block wraps the whole bar with padding — never cuts through the labels',
+    (tester) async {
+      tvLayout = true;
+      await tester.pumpWidget(
+        _app(
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _neighbour('above', autofocus: true),
+              LineTabs(
+                key: const Key('linetabs'),
+                items: const [('歌曲', '10'), ('专辑', '20'), ('歌单', '30')],
+                selected: 0,
+                showLine: false,
+                onChanged: (_) {},
+              ),
+              const SizedBox(height: 24),
+              LineTabs(
+                key: const Key('linetabs-line'),
+                items: const [('单曲', '1'), ('歌单', '2')],
+                selected: 0,
+                onChanged: (_) {},
+              ),
+              const SizedBox(height: 24),
+              TextTabs(
+                key: const Key('texttabs'),
+                labels: const ['标题 A-Z', '发行时间', '加入时间'],
+                selected: 0,
+                onChanged: (_) {},
+              ),
+              const SizedBox(height: 24),
+              Segmented(
+                key: const Key('segmented'),
+                labels: const ['自动', '开启', '关闭'],
+                selected: 0,
+                width: 216,
+                onChanged: (_) {},
+              ),
+              _neighbour('below'),
+            ],
+          ),
+        ),
+      );
+      await _frames(tester);
+
+      void expectWraps(Key barKey, EdgeInsets inset) {
+        final bar = tester.getRect(find.byKey(barKey));
+        final hlFinder = find.descendant(
+          of: find.byKey(barKey),
+          matching: find.byType(TvFocusSelectHighlight),
+        );
+        expect(hlFinder, findsOneWidget);
+        final hl = tester.getRect(hlFinder);
+        // The block is the bar's rect inflated by the inset on every side:
+        // it WRAPS the bar with padding instead of sitting inside it.
+        expect(hl.left, closeTo(bar.left - inset.left, 0.01));
+        expect(hl.right, closeTo(bar.right + inset.right, 0.01));
+        expect(hl.top, closeTo(bar.top - inset.top, 0.01));
+        expect(hl.bottom, closeTo(bar.bottom + inset.bottom, 0.01));
+        expect(hl.left, lessThan(bar.left));
+        expect(hl.top, lessThan(bar.top));
+        expect(hl.right, greaterThan(bar.right));
+        expect(hl.bottom, greaterThan(bar.bottom));
+        // Comfortable padding around the bar: at least the 3 px halo ring
+        // on top of the inset.
+        expect(hl.width - bar.width, greaterThanOrEqualTo(2 * TvFocusSelectHighlight.halo));
+      }
+
+      const lineInset = EdgeInsets.symmetric(horizontal: 14, vertical: 9);
+      expectWraps(const Key('linetabs'), lineInset);
+      expectWraps(const Key('linetabs-line'), lineInset);
+      expectWraps(
+        const Key('texttabs'),
+        const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      );
+      expectWraps(const Key('segmented'), const EdgeInsets.all(10));
+    },
+  );
+
+  /// The pill decoration of the focus block (the layer that carries the
+  /// accent border); the halo layer has no border.
+  ShapeDecoration? focusPill(WidgetTester t) {
+    for (final b in t.widgetList<DecoratedBox>(
+      find.descendant(
+        of: find.descendant(
+          of: find.byType(LineTabs),
+          matching: find.byType(TvFocusSelectHighlight),
+        ),
+        matching: find.byType(DecoratedBox),
+      ),
+    )) {
+      final d = b.decoration;
+      if (d is ShapeDecoration &&
+          d.shape is RoundedSuperellipseBorder &&
+          (d.shape as RoundedSuperellipseBorder).side.width >=
+              TvFocusSelectHighlight.borderWidth) {
+        return d;
+      }
+    }
+    return null;
+  }
+
+  double cardScale(WidgetTester t) => t
+      .widget<Transform>(
+        find.descendant(
+          of: find.byType(TvCardScale),
+          matching: find.byType(Transform),
+        ),
+      )
+      .transform
+      .entry(0, 0);
+
+  testWidgets(
+    'TV focus feedback keeps its duration when the system disables animations',
+    (tester) async {
+      // The TV reports transition_animation_scale 0: implicit animations
+      // collapse to 5 %; the focus tweens must not.
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+      tvLayout = true;
+      var selected = 0;
+      var mode = 0;
+      var cardOn = false;
+      late StateSetter setOuter;
+      await tester.pumpWidget(
+        _app(
+          StatefulBuilder(
+            builder: (context, setState) {
+              setOuter = setState;
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _neighbour('above', autofocus: true),
+                  LineTabs(
+                    items: const [('歌曲', '10'), ('专辑', '20')],
+                    selected: selected,
+                    onChanged: (i) => setState(() => selected = i),
+                  ),
+                  const SizedBox(height: 24),
+                  Segmented(
+                    labels: const ['自动', '开启', '关闭'],
+                    selected: mode,
+                    width: 216,
+                    onChanged: (i) => setState(() => mode = i),
+                  ),
+                  const SizedBox(height: 24),
+                  TVCardScaleProbe(
+                    focused: cardOn,
+                    onToggle: () => setState(() => cardOn = !cardOn),
+                  ),
+                  _neighbour('below'),
+                ],
+              );
+            },
+          ),
+        ),
+      );
+      await _frames(tester);
+
+      // LineTabs: the block fades in over ~180 ms.
+      expect(focusPill(tester)!.color!.a, 0);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      final mid = focusPill(tester)!;
+      final midBorder = (mid.shape as RoundedSuperellipseBorder).side;
+      expect(
+        midBorder.color.a,
+        greaterThan(0),
+        reason: 'focus block is already fading in',
+      );
+      expect(
+        midBorder.color.a,
+        lessThan(TvFocusSelectHighlight.borderAlpha - 0.01),
+        reason: 'still mid-fade after 60 ms (not a hard cut)',
+      );
+      await tester.pump(const Duration(milliseconds: 250));
+      final done = focusPill(tester)!;
+      final doneBorder = (done.shape as RoundedSuperellipseBorder).side;
+      // The finished look: accent border 2 px at 95 %, accent tint fill,
+      // plus a halo layer (2 DecoratedBoxes: halo + pill).
+      expect(doneBorder.width, TvFocusSelectHighlight.borderWidth);
+      expect(doneBorder.color.a, closeTo(TvFocusSelectHighlight.borderAlpha, 0.001));
+      expect(done.color!.a, closeTo(TvFocusSelectHighlight.fillAlpha, 0.001));
+      expect(
+        find.descendant(
+          of: find.descendant(
+            of: find.byType(LineTabs),
+            matching: find.byType(TvFocusSelectHighlight),
+          ),
+          matching: find.byType(DecoratedBox),
+        ),
+        findsNWidgets(2),
+        reason: 'halo ring + tinted block',
+      );
+
+      // Segmented: DOWN to the pill, then RIGHT: the knob slides instead of
+      // jumping (offset between the two segments after 60 ms).
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      await _frames(tester, 6);
+      expect(_focusIn<Segmented>(), isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      final cw = (216 - 8) / 3;
+      double knobX() => tester
+          .widget<Transform>(
+            find.descendant(
+              of: find.byType(Segmented),
+              matching: find.byType(Transform),
+            ),
+          )
+          .transform
+          .getTranslation()
+          .x;
+      expect(mode, 1);
+      expect(knobX(), greaterThan(0));
+      expect(knobX(), lessThan(cw));
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(knobX(), closeTo(cw, 0.01));
+
+      // Card focus scale: 0.94 unfocused -> 1.0 focused, animated over ~180 ms.
+      expect(cardScale(tester), closeTo(0.94, 0.001));
+      setOuter(() => cardOn = true);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(cardScale(tester), greaterThan(0.94));
+      expect(cardScale(tester), lessThan(1.0));
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(cardScale(tester), closeTo(1.0, 0.001));
+      setOuter(() => cardOn = false);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(cardScale(tester), closeTo(0.94, 0.001));
+    },
+  );
+
+  testWidgets(
     'desktop unchanged: per-item Taps, pointer taps and OK-to-select; no TV bar',
     (tester) async {
       tvLayout = false;
@@ -686,5 +922,35 @@ void main() {
       expect(tabChanges, isNotEmpty, reason: 'OK activates the focused tab');
       expect(tabChanges.last, tab);
     },
+  );
+}
+
+
+/// A [TvCardScale] card for the motion tests: a plain tappable artwork box
+/// that reports its focus state (no real page needed).
+class TVCardScaleProbe extends StatelessWidget {
+  const TVCardScaleProbe({super.key, required this.focused, this.onToggle});
+
+  final bool focused;
+  final VoidCallback? onToggle;
+
+  @override
+  Widget build(BuildContext context) => Tap(
+    onTap: onToggle ?? () {},
+    focusRing: false,
+    builder: (_, h, _) => SizedBox(
+      width: 100,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TvCardScale(
+            focused: focused || h,
+            child: const SizedBox(width: 100, height: 100),
+          ),
+          const SizedBox(height: 8),
+          const Text('Card'),
+        ],
+      ),
+    ),
   );
 }

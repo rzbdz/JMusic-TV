@@ -1083,6 +1083,9 @@ class _ShelfCard extends StatelessWidget {
   Widget build(BuildContext context) => Tap(
     onTap: onTap,
     onMenu: onMenu,
+    // TV focus is the card scaling up + the accent title (TvCardScale), not a
+    // ring around the cover and labels.
+    focusRing: false,
     builder: (_, h, _) => SizedBox(
       width: w,
       child: Column(
@@ -1090,9 +1093,9 @@ class _ShelfCard extends StatelessWidget {
             ? CrossAxisAlignment.center
             : CrossAxisAlignment.start,
         children: [
-          AnimatedScale(
-            duration: fast,
-            scale: h ? 1.03 : 1,
+          // TV: 0.94 while unfocused, grows to full size when focused.
+          TvCardScale(
+            focused: h,
             child: Stack(
               children: [
                 image.isEmpty

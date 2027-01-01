@@ -425,6 +425,9 @@ class _Card extends StatelessWidget {
   Widget build(BuildContext context) => Tap(
     onTap: onTap,
     onMenu: onMenu,
+    // TV focus is the card scaling up + the accent title, not a ring around
+    // the cover and labels.
+    focusRing: false,
     builder: (_, h, _) => SizedBox(
       width: width,
       child: Column(
@@ -432,9 +435,8 @@ class _Card extends StatelessWidget {
             ? CrossAxisAlignment.center
             : CrossAxisAlignment.start,
         children: [
-          AnimatedScale(
-            duration: fast,
-            scale: h ? 1.03 : 1,
+          TvCardScale(
+            focused: h,
             child: Art(image, size: width, round: round),
           ),
           const SizedBox(height: 10),

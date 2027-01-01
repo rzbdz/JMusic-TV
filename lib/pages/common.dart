@@ -86,6 +86,8 @@ class RoundBtn extends StatelessWidget {
         tip: tip,
         tipOnCover: onCover,
         onTap: () => onTap?.call(ctx),
+        // The generic ring is a rounded square; a round button rings its circle.
+        focusRingCircle: true,
         builder: (_, h, p) {
           final fill = p ? press : (h ? hover : bg);
           Widget circle = AnimatedContainer(
@@ -387,8 +389,9 @@ class SearchFieldBar extends StatelessWidget {
 ///
 /// On a TV it is a gamepad-style Navigation control: the whole row is one
 /// focus stop, LEFT / RIGHT switch the tab immediately (no OK), and the
-/// focused bar gets an accent pill, accent underline and accent selected
-/// label while the other labels brighten. Pointer taps still pick a tab
+/// focused bar gets the shared [TvFocusSelectHighlight] block wrapping it
+/// with padding, an accent underline and accent selected label while the
+/// other labels brighten to full ink. Pointer taps still pick a tab
 /// directly. Desktop and phone keep the per-tab [Tap].
 class LineTabs extends StatelessWidget {
   const LineTabs({
@@ -440,7 +443,7 @@ class LineTabs extends StatelessWidget {
                 f: F.semi,
                 c: active
                     ? (focused ? accent : P.ink)
-                    : (focused || hover ? P.muted : P.faint),
+                    : (focused ? P.ink : (hover ? P.muted : P.faint)),
               ),
               child: CjkText(it.$1),
             ),
@@ -489,6 +492,9 @@ class LineTabs extends StatelessWidget {
           child: tabAt(i, it, hover: false, focused: focused),
         ),
       );
+      // The focus block wraps the whole bar with padding (14 / 9) around the
+      // labels and underline: a soft rounded block, radius capped at 18.
+      const inset = EdgeInsets.symmetric(horizontal: 14, vertical: 9);
       final bar = TvFocusSelectBar(
         focusNode: focusNode,
         semanticLabel: n == 0 ? null : items[sel].$1,
@@ -503,8 +509,11 @@ class LineTabs extends StatelessWidget {
           children: [
             TvFocusSelectHighlight(
               focused: focused,
-              radius: 14,
-              inset: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              radius: TvFocusSelectHighlight.radiusFor(
+                showLine ? 36 : 28,
+                inset.top,
+              ),
+              inset: inset,
             ),
             Row(
               mainAxisSize: showLine || spread
