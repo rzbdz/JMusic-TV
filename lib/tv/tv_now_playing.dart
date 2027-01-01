@@ -1,18 +1,18 @@
-// Apple TV–style Now Playing for the 10-foot layout.
+// Apple TV–style Now Playing for the 10-foot layout, with the player visuals
+// fused from am_atv (MIT — see THIRD_PARTY_NOTICES.md): the blurred-cover
+// backdrop, the focal-anchor lyric viewport with FLIP scrolling, the thin
+// vector heart and the Apple Music controls chrome. The remote state machine
+// below is ours, unchanged.
 //
-// Full-screen ambient background derived from the cover: for colour covers a
-// bright vertical colour wash (top → mid → deeper bottom, slight hue drift)
-// with a lighter radial glow behind the top-left artwork; neutral dark for
-// black & white covers. No diagonal gradients, so no seams.
-// rounded-rectangle artwork with the track info on the left, large lyrics on
-// the right, a thin persistent progress line at the bottom edge, and Apple
-// Music–style rounded-square controls that fade into a permanent slot under
-// the track info when the remote asks for them. The left column scales
-// between three close levels, centred on the artwork: 1.0 at rest, 0.95
-// while controls are shown and playing, 0.91 while controls are shown and
-// paused. Under reduceMotion (TV default) the page is static: no blur of the
-// background, no tickers, transitions instant; only the cover-colour
-// crossfade runs when motion is enabled.
+// Layout: rounded-rectangle artwork with the track info on the left, the lyric
+// viewport filling the right half of the screen to the right edge, a thin
+// persistent progress line at the bottom edge, and rounded-square controls
+// that fade into a permanent slot under the track info when the remote asks
+// for them. The left column scales between three close levels, centred on
+// the artwork: 1.0 at rest, 0.95 while controls are shown and playing, 0.91
+// while controls are shown and paused. Under reduceMotion (TV default) the
+// page is static: no tickers, no blur animation, transitions instant; the
+// preserved controllers only run when motion is enabled.
 //
 // Remote state machine (docs/tv-now-playing-state-machine.md is the source of
 // truth; the page decodes the remote itself and the app-wide long-press
@@ -70,26 +70,34 @@
 // showing the controls, picking a lyric, skipping, changing track, hiding the
 // controls or leaving the page.
 //
-// Visuals: the artwork is a rounded rectangle with a small radius
-// (cover × 0.04, 10–16 px) and a soft drop shadow, and every piece of text
-// carries a subtle drop shadow for legibility over the ambient background.
-// The artwork is drawn centred in a fixed slot anchored at the lyric
-// baseline, so its centre never moves; it scales between 1.0 (rest), 0.95
-// (controls shown + playing) and 0.91 (controls shown + paused) over ~300 ms
-// easeOutCubic, and the title row scales and shifts with it (calibrated on
-// 0.95). The like heart is flush with the column's right edge, centred on
-// the title line, 1.15× the title size. The lyrics never move or scale: rows
-// hang from the lyric baseline with golden-ratio sizing
-// (big : small : sub ≈ 1 : 1/1.5 : 1/2.25), generous line height and letter
-// spacing, and a slight gaussian blur on the non-current rows (Apple Music
-// feel). The button row fades into a permanent slot under the title/artist
-// and spans the scaled column; the buttons are rounded squares (radius
-// 0.22 × size, tighter than the cover's, focused = solid white with a dark
-// glyph and a slight scale-up, unfocused = translucent white) with no tray or
-// mask behind them. The one persistent progress line at the bottom edge gains
-// elapsed / remaining labels flush with the screen edges (16 px) when the
-// controls are shown and becomes focusable (thumb + white line) while the
-// scrubber holds the focus.
+// Visuals: the background is the cover sampled at 96 px, box-blurred and
+// tone-mapped (NpBackdrop) with a subtle bottom vignette. The artwork
+// (NpCoverArt) is a rounded rectangle (radius = slot × 0.04) with a soft drop
+// shadow and a white inner hairline, drawn centred in a fixed slot anchored at
+// the lyric baseline so its centre never moves; it crossfades 360 ms between
+// tracks and scales from the centre between 1.0 (rest), 0.95 (controls shown
+// + playing) and 0.91 (controls shown + paused) over 300 ms decelerate
+// (1 − (1 − t)^2.4, am_atv); the title row scales and shifts with it (boxes
+// calibrated on 0.95). The title, artist and exit hint start flush with the
+// cover's left edge; the now-playing mark beside the artist is the animated
+// NpBandIndicator (static under reduceMotion). The like heart (NpHeart: thin
+// #F42850 outline, solid when liked, #FF2442 trace sweeping the edge while
+// the long-OK gesture fills) is flush with the column's right edge, centred
+// on the title line, 1.15× the title size. Lyrics fill the right half
+// (NpLyricsView): the active line sits at the focal anchor 26 % of the
+// height from the top, past lines scroll above it and upcoming lines below,
+// rows FLIP 750 ms with the am_atv stagger (240 ms for a pick, snap on jumps
+// > 2 lines), non-current rows are blurred stepwise (nearest σ = neighbour
+// size × 0.03, then ×1.7 / ×2.4 / ×3, capped at 3 px), top 9 % / bottom
+// 24 %↔14 % fade masks, and the picked line gets a rounded backdrop and the
+// accent marker. The button row (NpChromeFade + NpControlButton) stays
+// mounted in a permanent slot under the title/artist and spans the scaled
+// column; the buttons are rounded squares (radius 0.22 × size, tighter than
+// the cover's; focused = solid white with a dark glyph and a 1.07 scale-up;
+// unfocused = translucent white) with no tray or mask. The bottom progress
+// line (NpProgressLine) is edge-to-edge, gains elapsed / remaining labels
+// 16 px from the screen edges 6 px above the line when the controls show,
+// and becomes a lifted capsule with a thumb while the scrubber is focused.
 //
 // Translation: shown under the original lyric lines (smaller, dimmer) when
 // on. Default: off for English lyrics, on for other languages, falling back
@@ -98,12 +106,10 @@
 
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-import '../cover_color.dart';
 import '../data.dart';
 import '../l10n/l10n.dart';
 import '../motion.dart';
@@ -111,6 +117,11 @@ import '../state.dart';
 import '../theme.dart';
 import '../ui.dart';
 import '../ui/modal_depth.dart' show appModalDepth;
+import 'np/np_backdrop.dart';
+import 'np/np_controls.dart';
+import 'np/np_cover.dart';
+import 'np/np_heart.dart';
+import 'np/np_lyrics.dart';
 
 // ───────────── Controls overlay hooks ─────────────
 
@@ -139,8 +150,10 @@ const Duration tvLikeHold = Duration(seconds: 2);
 /// return to following playback.
 const Duration tvLyricPickTimeout = Duration(seconds: 3);
 
-/// Blur sigma of the non-current lyric rows, as a fraction of their font size
-/// (picked line: half of it; the sung line stays crisp).
+/// Blur sigma of the non-current lyric rows, as a fraction of the
+/// neighbour font size: the nearest rows keep σ = size × factor, further
+/// rows step up ×1.7 / ×2.4 / ×3 (capped at 3 px); the current and picked
+/// rows stay crisp.
 const double tvLyricBlurFactor = 0.03;
 
 /// Whether the TV Now Playing controls are visible.
@@ -177,8 +190,8 @@ bool get tvLikeFocused => _active?._likeFilling ?? false;
 bool get tvTransFocused => _active?._focusedControl == 'tv-np-trans';
 
 /// The focused control while the controls are shown: a button id such as
-/// `tv-np-play` / `tv-np-like`, `scrubber` for the progress line, or null
-/// when the controls are hidden.
+/// `tv-np-play` / `tv-np-next` / `tv-np-trans` / `tv-np-queue`, `scrubber`
+/// for the progress line, or null when the controls are hidden.
 String? get tvFocusedControl => _active?._focusedControl;
 
 /// Progress of the like fill (0 → 1), 0 while the gate has not passed.
@@ -267,8 +280,8 @@ class TvNowPlaying extends StatefulWidget {
 /// Focus of the shown controls (see docs/tv-now-playing-state-machine.md).
 enum _Zone { row, scrubber }
 
-/// Index of Play/Pause in the button row: shuffle · prev · **play** · next ·
-/// like · 译? · queue?.
+/// Index of Play/Pause in the button row: mode · prev · **play** · next ·
+/// 译? · queue?.
 const int _playButtonIndex = 2;
 
 class _TvNowPlayingState extends State<TvNowPlaying>
@@ -419,7 +432,7 @@ class _TvNowPlayingState extends State<TvNowPlaying>
   }
 
   /// Button row for the current state, left → right:
-  /// shuffle · prev · play/pause · next · like · 译? · queue?.
+  /// mode · prev · play/pause · next · 译? · queue?.
   List<String> _rowIds(AppState app) {
     final hasTrans = app.lyricLines.any((l) => l.trans.isNotEmpty);
     return [
@@ -508,7 +521,7 @@ class _TvNowPlayingState extends State<TvNowPlaying>
 
   /// Drops an OK press in progress (release, focus change, Back, skip, track
   /// change): pending timers are cancelled, no button is activated and the
-  /// like ring resets.
+  /// heart's like trace resets.
   void _cancelOkHold() {
     _okTimer?.cancel();
     _okTimer = null;
@@ -944,56 +957,39 @@ class _TvNowPlayingState extends State<TvNowPlaying>
       });
     }
     final shown = _shown && _open;
-    return CoverTone(
-      coverId: t.cover,
-      // CoverTone itself switches instantly when motion is reduced.
-      duration: const Duration(milliseconds: 900),
-      curve: Curves.easeInOut,
-      builder: (context, pal) => Focus(
-        focusNode: _pageNode,
-        autofocus: true,
-        onKeyEvent: _onPageKey,
-        child: LayoutBuilder(
-          builder: (context, box) {
-            final w = box.maxWidth;
-            final h = box.maxHeight;
-            return Stack(
-              fit: StackFit.expand,
-              children: [
-                _ambientBackground(pal),
-                // A static vertical vignette toward the bottom edge keeps the
-                // progress line and the lyrics legible over bright covers; it
-                // stays subtle so the bright wash does not turn muddy.
-                const DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      stops: [0, 0.6, 1],
-                      colors: [
-                        Color(0x00000000),
-                        Color(0x00000000),
-                        Color(0x40000000),
-                      ],
-                    ),
-                  ),
+    return Focus(
+      focusNode: _pageNode,
+      autofocus: true,
+      onKeyEvent: _onPageKey,
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final w = box.maxWidth;
+          final h = box.maxHeight;
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              // Background: the cover sampled at 96 px, box-blurred and
+              // tone-mapped (no live blur, no gradient wash), with a subtle
+              // bottom vignette so the progress line and lyrics stay legible.
+              Positioned.fill(
+                child: NpBackdrop(
+                  key: const ValueKey('tv-np-backdrop'),
+                  coverId: t.cover,
                 ),
-                // Composition: the cover is centred in its fixed slot and
-                // the whole left column scales smoothly between three close
-                // levels — 1.0 at rest, 0.95 controls shown + playing, 0.91
-                // controls shown + paused (see [_body]).
-                _body(context, app, t, w, h, uiLang, shown),
-                _progressLine(
-                  app,
-                  w,
-                  h,
-                  shown: shown,
-                  focused: shown && _zone == _Zone.scrubber,
-                ),
-              ],
-            );
-          },
-        ),
+              ),
+              // Composition: the cover is centred in its fixed slot and
+              // the whole left column scales smoothly between three close
+              // levels — 1.0 at rest, 0.95 controls shown + playing, 0.91
+              // controls shown + paused (see [_body]).
+              _body(context, app, t, w, h, uiLang, shown),
+              _progressLine(
+                app,
+                shown: shown,
+                focused: shown && _zone == _Zone.scrubber,
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -1005,8 +1001,9 @@ class _TvNowPlayingState extends State<TvNowPlaying>
   /// box, so the loop converges.
   int _titleLines(BuildContext context, String title, double w, double h) {
     int measure(_NpLayout l) {
-      final textW =
-          l.columnW - (26.0 + 10.0) - l.heartSize - l.titleSize * 0.35;
+      // Title text box: the column minus the gap and the heart on its
+      // right (the title starts flush with the cover's left edge).
+      final textW = l.columnW - l.heartSize - l.titleSize * 0.35;
       if (textW <= 0) return 1;
       final tp = TextPainter(
         text: TextSpan(
@@ -1048,106 +1045,118 @@ class _TvNowPlayingState extends State<TvNowPlaying>
     bool showControls,
   ) {
     final lines = _titleLines(context, t.title, w, h);
-    // One blend parameter drives the three cover scales:
-    //   0 = rest (controls hidden)            → cover / title / heart 1.0
+    final rest = _layoutFor(w, h, titleLines: lines);
+    final shownLayout = _layoutFor(
+      w,
+      h,
+      sBox: tvControlsShownScale,
+      sContent: tvControlsShownScale,
+      titleLines: lines,
+    );
+    // The lyric viewport spans the right half of the screen to the right
+    // edge: it starts at max(43 % of the width, rest column + gap) and ends
+    // (w * 0.065).clamp(52, 80) px from the right edge. It never overlaps
+    // the artwork column, and it never moves when the controls appear.
+    final lyricLeft = math.max(
+      w * 0.43,
+      rest.edgeX + rest.slotSize + rest.gap,
+    );
+    final lyricRight = (w * 0.065).clamp(52.0, 80.0).toDouble();
+    // Target cover scale: 1.0 at rest, 0.95 controls shown + playing, 0.91
+    // controls shown + paused. NpCoverArt animates to it from the centre
+    // (300 ms decelerate, instant under reduceMotion).
+    final coverScale = showControls
+        ? (app.playing ? tvControlsShownScale : tvControlsPausedScale)
+        : 1.0;
+    // One blend parameter drives the title / heart / column geometry with
+    // the same three levels as the cover:
+    //   0 = rest (controls hidden)            → title / heart 1.0
     //   1 = controls shown + playing          → 0.95 (layout calibrated here)
     //   2 = controls shown + paused           → 0.91 (a touch smaller)
     // Between 1 and 2 the box geometry (sBox = 0.95) is identical, so only
-    // the cover, title, artist and heart change size; the button slot and
+    // the title, artist and heart change size; the button slot and the
     // lyrics never move there.
     final target = showControls ? (app.playing ? 1.0 : 2.0) : 0.0;
-    return TweenAnimationBuilder<double>(
-      tween: Tween<double>(begin: target, end: target),
-      duration: motionMs(300),
-      curve: Curves.easeOutCubic,
-      builder: (context, k, _) {
-        final double sBox;
-        final double sContent;
-        if (k <= 1.0) {
-          final s = 1.0 + (tvControlsShownScale - 1.0) * k;
-          sBox = s;
-          sContent = s;
-        } else {
-          sBox = tvControlsShownScale;
-          sContent =
-              tvControlsShownScale +
-              (tvControlsPausedScale - tvControlsShownScale) * (k - 1.0);
-        }
-        final l = _layoutFor(
-          w,
-          h,
-          sBox: sBox,
-          sContent: sContent,
-          titleLines: lines,
-        );
-        return Stack(
-          fit: StackFit.expand,
-          children: [
-            // Fixed cover slot: the artwork scales about the slot's centre,
-            // so the cover's centre never moves.
-            Positioned(
-              left: l.edgeX,
-              top: l.lyricsTop,
-              width: l.slotSize,
-              height: l.slotSize,
-              child: _cover(t, l, sContent),
-            ),
-            Positioned(
-              left: l.columnLeft,
-              top: l.titleTop,
-              width: l.columnW,
-              child: _titleRow(context, app, t, l),
-            ),
-            // Permanent button-row slot: the row fades in / out here; its
-            // box is the same for controls-shown playing and paused.
-            Positioned(
-              left: l.columnLeft,
-              top: l.rowTop,
-              width: l.columnW,
-              height: l.rowHeight,
-              child: showControls
-                  ? _controlsRow(context, app, l)
-                  : const SizedBox.shrink(),
-            ),
-            // The lyrics column is anchored to the REST column's right edge,
-            // so it never moves when the left column scales with the
-            // controls.
-            Positioned(
-              left: l.edgeX + l.slotSize + l.gap,
-              right: l.edgeX,
-              top: app.hasLyrics ? l.lyricsTop : l.edgeY,
-              bottom: l.edgeY,
-              child: _rightColumn(context, app, t, l, uiLang),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  /// Artwork centred in its fixed slot. [sContent] scales the drawn artwork
-  /// (1.0 at rest, 0.95 controls shown + playing, 0.91 shown + paused) about
-  /// the slot's centre.
-  Widget _cover(Track t, _NpLayout l, double sContent) {
-    final cover = l.slotSize * sContent;
-    final radius = _coverRadius(cover);
-    return Center(
-      child: Container(
-        // Rounded artwork with a small radius and a soft drop shadow over
-        // the ambient background. Applied directly on TV (not through
-        // motionShadows).
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(radius),
-          boxShadow: [
-            BoxShadow(
-              color: ba(0.35),
-              blurRadius: 28,
-              offset: const Offset(0, 12),
-            ),
-          ],
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        TweenAnimationBuilder<double>(
+          tween: Tween<double>(begin: target, end: target),
+          duration: motionMs(300),
+          curve: const _ArtworkDecelCurve(),
+          builder: (context, k, _) {
+            final double sBox;
+            final double sContent;
+            if (k <= 1.0) {
+              final s = 1.0 + (tvControlsShownScale - 1.0) * k;
+              sBox = s;
+              sContent = s;
+            } else {
+              sBox = tvControlsShownScale;
+              sContent =
+                  tvControlsShownScale +
+                  (tvControlsPausedScale - tvControlsShownScale) * (k - 1.0);
+            }
+            final l = _layoutFor(
+              w,
+              h,
+              sBox: sBox,
+              sContent: sContent,
+              titleLines: lines,
+            );
+            return Stack(
+              fit: StackFit.expand,
+              children: [
+                // Fixed artwork slot: the cover is centred in it and scales
+                // about its centre, so the centre never moves.
+                Positioned(
+                  left: l.edgeX,
+                  top: l.lyricsTop,
+                  width: l.slotSize,
+                  height: l.slotSize,
+                  child: NpCoverArt(
+                    coverId: t.cover,
+                    size: l.slotSize,
+                    scale: coverScale,
+                    radiusFactor: 0.04,
+                  ),
+                ),
+                // Title / artist / band indicator / heart: the whole row
+                // scales and shifts with the cover.
+                Positioned(
+                  left: l.columnLeft,
+                  top: l.titleTop,
+                  width: l.columnW,
+                  child: _titleRow(context, app, t, l),
+                ),
+              ],
+            );
+          },
         ),
-        child: Cover(t.cover, w: cover, h: cover, r: radius),
-      ),
+        // Permanent button-row slot at the controls-shown geometry (shared by
+        // playing and paused): the row stays mounted so its layout never
+        // jumps; NpChromeFade fades it in / out and ignores pointers while
+        // hidden.
+        Positioned(
+          left: shownLayout.columnLeft,
+          top: shownLayout.rowTop,
+          width: shownLayout.columnW,
+          height: shownLayout.rowHeight,
+          child: NpChromeFade(
+            visible: showControls,
+            child: _controlsRow(context, app, shownLayout),
+          ),
+        ),
+        // Lyric viewport: the full height of the right half, anchored at 26 %
+        // of its height; fixed — the lyrics never move or scale.
+        Positioned(
+          left: lyricLeft,
+          right: lyricRight,
+          top: 0,
+          bottom: 0,
+          child: _rightColumn(context, app, t, uiLang, showControls),
+        ),
+      ],
     );
   }
 
@@ -1175,20 +1184,17 @@ class _TvNowPlayingState extends State<TvNowPlaying>
     );
   }
 
-  /// Title row: the now-playing badge, the title and artist (plus the exit
-  /// hint), and the like heart flush with the column's right edge and centred
-  /// on the title line. The whole row scales with the cover.
+  /// Title row: the title, the artist with the now-playing band indicator
+  /// beside it, the exit hint, and the like heart flush with the column's
+  /// right edge and centred on the title line. Title, artist and hint start
+  /// flush with the cover's left edge, and the whole row scales with the
+  /// cover.
   Widget _titleRow(BuildContext context, AppState app, Track t, _NpLayout l) {
     final titleSize = l.titleSize;
     final artistSize = l.artistSize;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Padding(
-          padding: EdgeInsets.only(top: titleSize * 0.38),
-          child: _NowPlayingBadge(playing: app.playing),
-        ),
-        const SizedBox(width: 10),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1204,7 +1210,25 @@ class _TvNowPlayingState extends State<TvNowPlaying>
               ),
               if (t.artist.isNotEmpty) ...[
                 const SizedBox(height: 6),
-                _tx(t.artist, artistSize, w: w600, c: wa(0.72), lines: 1),
+                Row(
+                  children: [
+                    Flexible(
+                      child: _tx(
+                        t.artist,
+                        artistSize,
+                        w: w600,
+                        c: wa(0.72),
+                        lines: 1,
+                      ),
+                    ),
+                    SizedBox(width: artistSize * 0.42),
+                    NpBandIndicator(
+                      key: const ValueKey('tv-np-band'),
+                      playing: app.playing,
+                      size: artistSize * 0.8,
+                    ),
+                  ],
+                ),
               ],
               _exitHint(artistSize),
             ],
@@ -1218,15 +1242,15 @@ class _TvNowPlayingState extends State<TvNowPlaying>
             builder: (context, _) {
               final burst = _burst.value;
               final v = _likeFill.value;
-              return _TvHeart(
-                liked: app.isLiked,
-                // 0 when idle; while the gesture runs: rising 0→1 when
-                // liking, draining 1→0 when unliking.
-                fill: v <= 0
-                    ? 0.0
-                    : (app.isLiked ? 1.0 - v : v).clamp(0.0, 1.0),
-                burst: burst >= 1.0 ? 0.0 : burst,
+              return NpHeart(
+                key: const ValueKey('tv-np-heart'),
                 size: l.heartSize,
+                liked: app.isLiked,
+                // Raw 0 → 1 rising gesture progress; the painter handles
+                // liking (the outline fills in) vs unliking (the solid
+                // drains out). Back to 0 once the toggle lands.
+                trace: v <= 0 ? 0.0 : v,
+                burst: burst >= 1.0 ? 0.0 : burst,
                 onTap: () {
                   _toggleLike(app);
                   _pokeIdle();
@@ -1239,17 +1263,39 @@ class _TvNowPlayingState extends State<TvNowPlaying>
     );
   }
 
-  /// Lyrics column: the sung line large and bright in the middle, the lines
-  /// before and after it smaller, dimmer and slightly blurred. Shows a quiet
-  /// mark when the song has no lyrics (instrumental / MV).
+  /// Right half: the lyric viewport (NpLyricsView), or a quiet mark while
+  /// the song has no lyrics (instrumental / MV) or the lyrics are still
+  /// loading.
   Widget _rightColumn(
     BuildContext context,
     AppState app,
     Track t,
-    _NpLayout l,
     String uiLang,
+    bool controlsShown,
   ) {
-    if (app.hasLyrics) return _lyrics(app, l, uiLang);
+    if (app.hasLyrics) {
+      final lines = app.lyricLines;
+      // Translation on → original lines with the translation beneath; off →
+      // the original lines only.
+      final mode = _translationOn(app, lines, uiLang)
+          ? LyricMode.both
+          : LyricMode.original;
+      return NpLyricsView(
+        key: const ValueKey('tv-np-lyrics'),
+        rows: [
+          for (final line in lines)
+            NpLyricRow(
+              main: _mainText(line, mode),
+              sub: _subText(line, mode),
+              startMs: line.start,
+            ),
+        ],
+        singing: app.lyricIndex,
+        picked: _sel,
+        controlsShown: controlsShown,
+        blurSigmaFactor: tvLyricBlurFactor,
+      );
+    }
     if (app.lyricsLoading) return const Center(child: Spinner(size: 32));
     return Center(
       child: Column(
@@ -1272,228 +1318,14 @@ class _TvNowPlayingState extends State<TvNowPlaying>
     );
   }
 
-  Widget _lyrics(AppState app, _NpLayout l, String uiLang) {
-    final lines = app.lyricLines;
-    // Translation on → original lines with the translation beneath; off →
-    // the original lines only.
-    final mode = _translationOn(app, lines, uiLang)
-        ? LyricMode.both
-        : LyricMode.original;
-    final singing = app.lyricIndex;
-    final anchor = app.lyricAnchorIndex;
-    final picked = _sel;
-    final center = picked ?? (anchor < 0 ? 0 : anchor);
-    // Following playback the window is top-aligned: the current (singing)
-    // line — or line 0 before the first timestamp — sits first, its top on
-    // the lyric baseline (= cover top), and the following lines render below
-    // it; past lines are not shown. While a lyric is picked with UP/DOWN the
-    // window is centred on the picked line (5 rows) so the selection is easy
-    // to see.
-    final window = picked != null
-        ? [for (var i = center - 2; i <= center + 2; i++) i]
-        : [for (var i = center; i < center + l.rows; i++) i];
-    final big = l.big;
-    final small = l.small;
-    final sub = l.sub;
-    final slot = l.slot;
-    // Non-current rows get a slight gaussian blur (static, cheap); the picked
-    // line keeps half of it so it stays readable; the sung line is crisp.
-    final blurSigma = small * tvLyricBlurFactor;
-    const markerKey = ValueKey('tv-np-lyric-sel');
-
-    Widget marker(double height) => Container(
-      key: markerKey,
-      width: 5,
-      height: height,
-      margin: const EdgeInsets.only(right: 16),
-      decoration: squircle(2.5, color: accent),
-    );
-
-    return ClipRect(
-      child: OverflowBox(
-        // Top aligned: the page positions the right column at the lyric
-        // baseline (_body), so the five rows hang from it.
-        alignment: Alignment.topCenter,
-        minHeight: 0,
-        maxHeight: double.infinity,
-        child: LayoutBuilder(
-          builder: (context, box) {
-            final maxW = box.maxWidth;
-            Widget row(int i, int offset, {required bool current}) {
-              if (i < 0 || i >= lines.length) return SizedBox(height: slot);
-              final line = lines[i];
-              final main = _mainText(line, mode);
-              final tr = _subText(line, mode);
-              final isPicked = i == picked;
-              if (current) {
-                final content = Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    CjkText(
-                      main,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: _ts(
-                        big,
-                        w: w900,
-                        f: F.wide,
-                        c: white,
-                        h: 1.25,
-                        ls: 0.3,
-                      ),
-                    ),
-                    if (tr != null) ...[
-                      SizedBox(height: big * 0.22),
-                      CjkText(
-                        tr,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: _ts(sub, w: w600, c: wa(0.82), h: 1.36, ls: 0.1),
-                      ),
-                    ],
-                  ],
-                );
-                return Padding(
-                  padding: EdgeInsets.symmetric(vertical: slot * 0.08),
-                  child: SizedBox(
-                    width: maxW,
-                    child: isPicked
-                        ? Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Padding(
-                                padding: EdgeInsets.only(top: big * 0.08),
-                                child: marker(big * 1.12),
-                              ),
-                              Expanded(child: content),
-                            ],
-                          )
-                        : content,
-                  ),
-                );
-              }
-              // Past lines sit above and stay a little brighter than the ones
-              // still to come. A lyric picked with UP/DOWN is lit up and
-              // marked, distinct from the big sung line.
-              final double opacity = isPicked
-                  ? 0.96
-                  : switch (offset) {
-                      0 => 0.55, // interlude: the line just sung has faded out
-                      -1 => 0.5,
-                      -2 => 0.34,
-                      1 => 0.5,
-                      2 => 0.38,
-                      _ => 0.28,
-                    };
-              final size = isPicked ? small * 1.08 : small;
-              final content = Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  CjkText(
-                    main,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: _ts(
-                      size,
-                      w: isPicked ? w800 : w700,
-                      f: F.wide,
-                      c: wa(opacity),
-                      h: 1.22,
-                      ls: 0.15,
-                    ),
-                  ),
-                  if (tr != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: CjkText(
-                        tr,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: _ts(
-                          sub * 0.86,
-                          w: w600,
-                          c: wa(isPicked ? 0.82 : opacity * 0.86),
-                          h: 1.3,
-                          ls: 0.08,
-                        ),
-                      ),
-                    ),
-                ],
-              );
-              final sigma = isPicked ? blurSigma * 0.5 : blurSigma;
-              final rowContent = Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  if (isPicked) marker(small * 1.2),
-                  Expanded(
-                    child: ImageFiltered(
-                      key: ValueKey('tv-np-blur-$i'),
-                      enabled: sigma > 0.01,
-                      imageFilter: ImageFilter.blur(
-                        sigmaX: sigma,
-                        sigmaY: sigma,
-                      ),
-                      child: content,
-                    ),
-                  ),
-                ],
-              );
-              return SizedBox(
-                height: slot,
-                child: ClipRect(
-                  child: OverflowBox(
-                    alignment: Alignment.centerLeft,
-                    minWidth: 0,
-                    maxWidth: maxW,
-                    minHeight: 0,
-                    maxHeight: double.infinity,
-                    child: rowContent,
-                  ),
-                ),
-              );
-            }
-
-            return Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                for (final i in window)
-                  row(
-                    i,
-                    i - center,
-                    // The sung line is current; before the first timestamp
-                    // the first line takes the current style. While a pick
-                    // is active only the sung line is current.
-                    current:
-                        i == singing && i >= 0 ||
-                        (picked == null && i == 0 && singing < 0),
-                  ),
-              ],
-            );
-          },
-        ),
-      ),
-    );
-  }
-
-  void _seekAt(AppState app, double dx, double width) {
-    if (width <= 0) return;
-    _pokeIdle();
-    app.seek((dx / width).clamp(0.0, 1.0));
-  }
-
-  /// The one persistent progress line at the bottom edge (no separate overlay
-  /// scrubber). At rest it is a thin 3 px line. With the controls shown it
-  /// gains elapsed / remaining (U+2212) labels above its ends, accepts pointer
-  /// seek/drag, and while focused (ControlsScrubber) grows taller, lifts a
-  /// few pixels so the thumb is not clipped by the screen edge, turns white
-  /// with a thumb at the playhead.
+  /// The persistent progress line at the bottom edge (NpProgressLine). At
+  /// rest it is a thin edge-to-edge line. With the controls shown it gains
+  /// elapsed / remaining (U+2212) labels 16 px from the screen edges, 6 px
+  /// above the line, and accepts pointer seek / drag; while focused (the
+  /// scrubber zone) it grows into a lifted capsule with a thumb at the
+  /// playhead and brighter labels.
   Widget _progressLine(
-    AppState app,
-    double w,
-    double h, {
+    AppState app, {
     required bool shown,
     required bool focused,
   }) {
@@ -1501,123 +1333,35 @@ class _TvNowPlayingState extends State<TvNowPlaying>
       left: 0,
       right: 0,
       bottom: 0,
-      child: RepaintBoundary(
-        key: const ValueKey('tv-np-progress'),
-        child: ValueListenableBuilder<double>(
-          valueListenable: app.pos,
-          builder: (context, _, _) {
-            final total = app.playbackDuration;
-            final elapsed = app.position.clamp(0.0, total);
-            final remaining = math.max(0.0, total - elapsed);
-            final f = app.progress.clamp(0.0, 1.0).toDouble();
-            final lineH = focused ? 6.0 : 3.0;
-            // Focused: the line lifts 4 px and the box grows so the 14 px
-            // thumb can straddle it without being cut off at the bottom edge.
-            final lineBottom = focused ? 4.0 : 0.0;
-            final boxH = shown ? (focused ? 26.0 : 18.0) : lineH;
-            final line = SizedBox(
-              height: boxH,
-              child: Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: lineBottom,
-                    height: lineH,
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        ColoredBox(color: wa(focused ? 0.30 : 0.15)),
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: FractionallySizedBox(
-                            widthFactor: f,
-                            heightFactor: 1,
-                            child: ColoredBox(
-                              color: focused ? white : const Color(0xE6FFFFFF),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (focused)
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      bottom: lineBottom + (lineH - 14) / 2,
-                      height: 14,
-                      child: Align(
-                        alignment: Alignment(f * 2 - 1, 0),
-                        child: Container(
-                          key: const ValueKey('tv-np-scrub-thumb'),
-                          width: 14,
-                          height: 14,
-                          decoration: const BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: white,
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            );
-            if (!shown) return line;
-            final timeStyle = focused ? white : wa(0.62);
-            return Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    _labelMargin,
-                    0,
-                    _labelMargin,
-                    6,
-                  ),
-                  child: Row(
-                    children: [
-                      _tx(
-                        _fmtTime(elapsed),
-                        15,
-                        w: w700,
-                        c: timeStyle,
-                        tnum: true,
-                        key: const ValueKey('tv-np-elapsed'),
-                      ),
-                      const Spacer(),
-                      _tx(
-                        '−${_fmtTime(remaining)}',
-                        15,
-                        w: w700,
-                        c: timeStyle,
-                        tnum: true,
-                        align: TextAlign.right,
-                        key: const ValueKey('tv-np-remaining'),
-                      ),
-                    ],
-                  ),
-                ),
-                GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTapDown: (d) => _seekAt(app, d.localPosition.dx, w),
-                  onHorizontalDragUpdate: (d) =>
-                      _seekAt(app, d.localPosition.dx, w),
-                  child: line,
-                ),
-              ],
-            );
-          },
-        ),
+      child: ValueListenableBuilder<double>(
+        valueListenable: app.pos,
+        builder: (context, _, _) {
+          final total = app.playbackDuration;
+          final elapsed = app.position.clamp(0.0, total);
+          final remaining = math.max(0.0, total - elapsed);
+          final f = app.progress.clamp(0.0, 1.0).toDouble();
+          return NpProgressLine(
+            key: const ValueKey('tv-np-progress'),
+            progress: f,
+            elapsedLabel: _fmtTime(elapsed),
+            remainingLabel: '−${_fmtTime(remaining)}',
+            shown: shown,
+            focused: focused,
+            onSeekPreview: (_) => _pokeIdle(),
+            onSeekFraction: (frac) {
+              _pokeIdle();
+              app.seek(frac.clamp(0.0, 1.0));
+            },
+          );
+        },
       ),
     );
   }
 
-  /// Apple Music–style rounded-rectangle button row, centred in the left
-  /// column right under the track info — no tray, no mask, no overlay
-  /// progress bar. Focused = solid white with a dark glyph and a slight
-  /// scale-up; unfocused = translucent white with a white glyph.
+  /// Apple Music–style rounded-square transport buttons (NpControlButton),
+  /// centred in the left column under the track info — no tray, no mask, no
+  /// overlay progress bar. Focused = solid white with a dark glyph and a
+  /// 1.07 scale-up; unfocused = translucent white with a white glyph.
   Widget _controlsRow(BuildContext context, AppState app, _NpLayout l) {
     final l10n = context.l10n;
     final mode = _playMode(app, l10n);
@@ -1638,98 +1382,98 @@ class _TvNowPlayingState extends State<TvNowPlaying>
       _pokeIdle();
     }
 
+    // The keyed wrapper carries the button's id and its unscaled layout box
+    // (the focused button scales up past it by 1.07 without moving the row).
+    Widget button(String id, double size, Widget child) => SizedBox(
+      key: ValueKey(id),
+      width: size,
+      height: size,
+      child: child,
+    );
+
     Widget buttonFor(String id) => switch (id) {
-      'tv-np-mode' => _TvControlButton(
-        id: id,
-        icon: mode.icon,
-        onTap: () => tap(() {
-          _cycleMode(app);
-          showToast(_playMode(app, l10n).tip);
-        }),
-        width: l.btnW,
-        height: l.btnH,
-        radius: l.btnRadius,
-        iconSize: l.btnIcon * 0.95,
-        color: app.shuffle ? accent : null,
-        active: focusedId == id,
+      'tv-np-mode' => button(
+        id,
+        l.btnW,
+        NpControlButton(
+          icon: mode.icon,
+          size: l.btnW,
+          focused: focusedId == id,
+          active: app.shuffle,
+          onTap: () => tap(() {
+            _cycleMode(app);
+            showToast(_playMode(app, l10n).tip);
+          }),
+        ),
       ),
-      'tv-np-prev' => _TvControlButton(
-        id: id,
-        icon: 'previous',
-        onTap: () => tap(() => app.prev(restart: false)),
-        width: l.btnW,
-        height: l.btnH,
-        radius: l.btnRadius,
-        iconSize: l.btnIcon,
-        // Optical nudge: the glyph's visual mass sits right of its box.
-        nudge: const Offset(-1.0, 0),
-        active: focusedId == id,
+      'tv-np-prev' => button(
+        id,
+        l.btnW,
+        NpControlButton(
+          icon: 'previous',
+          size: l.btnW,
+          focused: focusedId == id,
+          onTap: () => tap(() => app.prev(restart: false)),
+        ),
       ),
-      'tv-np-play' => _TvControlButton(
-        id: id,
-        icon: app.playing ? 'pause' : 'play',
-        onTap: () => tap(app.togglePlay),
-        width: l.playW,
-        height: l.playH,
-        radius: l.playRadius,
-        iconSize: l.playIcon,
-        // Optical nudge: the play triangle's centroid sits left of centre;
-        // the pause bars are symmetric.
-        nudge: app.playing ? Offset.zero : const Offset(1.5, 0),
-        active: focusedId == id,
+      'tv-np-play' => button(
+        id,
+        l.playW,
+        NpControlButton(
+          icon: app.playing ? 'pause' : 'play',
+          size: l.playW,
+          focused: focusedId == id,
+          primary: true,
+          onTap: () => tap(app.togglePlay),
+        ),
       ),
-      'tv-np-next' => _TvControlButton(
-        id: id,
-        icon: 'next',
-        onTap: () => tap(app.next),
-        width: l.btnW,
-        height: l.btnH,
-        radius: l.btnRadius,
-        iconSize: l.btnIcon,
-        nudge: const Offset(1.0, 0),
-        active: focusedId == id,
+      'tv-np-next' => button(
+        id,
+        l.btnW,
+        NpControlButton(
+          icon: 'next',
+          size: l.btnW,
+          focused: focusedId == id,
+          onTap: () => tap(app.next),
+        ),
       ),
-      'tv-np-trans' => _TvControlButton(
-        id: id,
-        icon: '',
-        label: '译',
-        onTap: () => tap(() => _toggleTranslation(app)),
-        width: l.btnW,
-        height: l.btnH,
-        radius: l.btnRadius,
-        iconSize: l.btnIcon * 0.86,
-        color: transOn ? white : wa(0.5),
-        active: focusedId == id,
+      'tv-np-trans' => button(
+        id,
+        l.btnW,
+        NpControlButton(
+          icon: '',
+          label: '译',
+          size: l.btnW,
+          focused: focusedId == id,
+          active: transOn,
+          onTap: () => tap(() => _toggleTranslation(app)),
+        ),
       ),
-      'tv-np-queue' => _TvControlButton(
-        id: id,
-        icon: 'queue',
-        onTap: () => tap(() => widget.onShowQueue?.call()),
-        width: l.btnW,
-        height: l.btnH,
-        radius: l.btnRadius,
-        iconSize: l.btnIcon * 0.95,
-        active: focusedId == id,
+      'tv-np-queue' => button(
+        id,
+        l.btnW,
+        NpControlButton(
+          icon: 'queue',
+          size: l.btnW,
+          focused: focusedId == id,
+          onTap: () => tap(() => widget.onShowQueue?.call()),
+        ),
       ),
       _ => const SizedBox.shrink(),
     };
 
-    // The row spans exactly the artwork column: its left and right edges line
-    // up with the cover's edges (the strongest alignment cue). Six buttons
-    // fill the width with tight 0.16× gaps; fewer are spaced evenly.
+    // The row spans exactly the artwork column at the controls-shown scale:
+    // its left and right edges line up with the cover's edges (the strongest
+    // alignment cue). Six buttons fill the width with tight 0.16× gaps; fewer
+    // are spaced evenly.
     return SizedBox(
       width: l.columnW,
-      child: TweenAnimationBuilder<double>(
-        tween: Tween(begin: 0.0, end: 1.0),
-        duration: motionMs(180),
-        curve: Curves.easeOut,
-        builder: (context, t, child) => Opacity(opacity: t, child: child),
-        child: Row(
-          key: const ValueKey('tv-np-controls'),
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [for (final id in ids) buttonFor(id)],
-        ),
+      height: l.rowHeight,
+      child: Row(
+        key: const ValueKey('tv-np-controls'),
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [for (final id in ids) buttonFor(id)],
       ),
     );
   }
@@ -1740,55 +1484,37 @@ class _TvNowPlayingState extends State<TvNowPlaying>
 ///   title row position and the permanent button-row slot). It is 1.0 at
 ///   rest and [tvControlsShownScale] while the controls are shown — the same
 ///   for paused and playing, so the boxes never move between those two.
-/// - [sContent]: the scale of the cover, title, artist and heart. 1.0 at
-///   rest (largest cover), [tvControlsShownScale] while the controls are
-///   shown and playing, [tvControlsPausedScale] while shown and paused (a
-///   touch smaller — the pause change is gentle and perceptible).
-/// The cover is drawn in a fixed slot anchored at the lyric baseline and
-/// scales from the slot's centre. The lyric window ([lyricsTop], [big],
-/// [small], [sub], [slot]) is fixed — the lyrics never move or scale.
+/// - [sContent]: the scale of the title, artist and heart. 1.0 at rest
+///   (largest cover), [tvControlsShownScale] while the controls are shown
+///   and playing, [tvControlsPausedScale] while shown and paused (a touch
+///   smaller — the pause change is gentle and perceptible).
+/// The cover (NpCoverArt) is drawn in a fixed slot anchored at the lyric
+/// baseline and scales about the slot's centre on its own (same curve and
+/// duration). The lyric viewport is fixed — it never moves or scales.
 class _NpLayout {
   const _NpLayout({
     required this.edgeX,
-    required this.edgeY,
     required this.lyricsTop,
     required this.slotSize,
-    required this.coverRadius,
     required this.columnLeft,
     required this.columnW,
     required this.titleTop,
     required this.rowTop,
     required this.rowHeight,
     required this.gap,
-    required this.big,
-    required this.small,
-    required this.sub,
-    required this.slot,
     required this.titleSize,
     required this.artistSize,
     required this.heartSize,
     required this.heartTop,
-    required this.rows,
     required this.btnW,
-    required this.btnH,
     required this.playW,
-    required this.playH,
-    required this.btnGap,
-    required this.btnRadius,
-    required this.playRadius,
-    required this.btnIcon,
-    required this.playIcon,
   });
 
   final double edgeX;
-  final double edgeY;
   final double lyricsTop;
 
   /// Side of the fixed cover slot at rest (= the artwork column width).
   final double slotSize;
-
-  /// Corner radius of the artwork.
-  final double coverRadius;
 
   /// Left edge / width of the title row and the button-row slot.
   final double columnLeft;
@@ -1802,35 +1528,17 @@ class _NpLayout {
   final double rowHeight;
 
   final double gap;
-  final double big;
-  final double small;
-  final double sub;
-  final double slot;
   final double titleSize;
   final double artistSize;
   final double heartSize;
   final double heartTop;
-
-  /// Lyric rows visible at once (the top-aligned window, at most 5).
-  final int rows;
   final double btnW;
-  final double btnH;
   final double playW;
-  final double playH;
-  final double btnGap;
-  final double btnRadius;
-  final double playRadius;
-  final double btnIcon;
-  final double playIcon;
 }
 
 /// Height of the progress-line block at the bottom when the controls are
 /// shown: the 15 px time labels (height 1.25) + 6 px gap + 18 px line box.
 const double _progressBlockHeight = 15 * 1.25 + 6 + 18;
-
-/// Screen-edge margin of the elapsed / remaining labels above the progress
-/// line (the line itself is edge-to-edge).
-const double _labelMargin = 16.0;
 
 /// Cover / title / heart scale while the controls are shown and playing
 /// (the auto-hide window): the largest of the two controls-shown states; the
@@ -1848,21 +1556,12 @@ const double tvControlsPausedScale = 0.91;
 /// [MainAxisAlignment.spaceBetween], so its edges align with the column's).
 /// With fewer buttons the row still spans the column, simply spaced wider.
 class _RowMetrics {
-  const _RowMetrics({
-    required this.btnW,
-    required this.btnH,
-    required this.playW,
-    required this.playH,
-    required this.gap,
-  });
+  const _RowMetrics({required this.btnW, required this.playW});
 
   final double btnW;
-  final double btnH;
   final double playW;
-  final double playH;
-  final double gap;
 
-  double get height => playH;
+  double get height => playW;
 }
 
 /// 5 regular (1×) + play (1.15×) + 5 gaps (0.16×) = 6.95 units.
@@ -1870,17 +1569,8 @@ const double _rowUnits = 6.95;
 
 _RowMetrics _rowMetrics(double columnW) {
   final unit = columnW / _rowUnits;
-  return _RowMetrics(
-    btnW: unit,
-    btnH: unit,
-    playW: unit * 1.15,
-    playH: unit * 1.15,
-    gap: unit * 0.16,
-  );
+  return _RowMetrics(btnW: unit, playW: unit * 1.15);
 }
-
-double _coverRadius(double cover) =>
-    (cover * 0.04).clamp(10.0, 16.0).toDouble();
 
 /// Horizontal content margin: slightly more than 2/3 of the artwork top
 /// margin at rest and at least 10 % of the width (128 px at 1280×720), so the
@@ -1947,122 +1637,37 @@ _NpLayout _layoutFor(
       rowGap;
   final titleSize = titleAt(c) * sContent;
   final artistSize = artistAt(c) * sContent;
-  final coverRadius = _coverRadius(c);
-  final shownCoverR = _coverRadius(c * sm);
-  final btnRadius = math.min(row.btnW * 0.22, shownCoverR - 1.5).toDouble();
-  final playRadius = math.min(row.playW * 0.22, shownCoverR - 1.5).toDouble();
   // The heart reads from 3 m: a little larger than the title's text height,
   // centred on the title line, flush with the column's right edge.
   final heartSize = titleSize * 1.15;
   final heartTop = math.max(0.0, titleSize * 1.14 / 2 - heartSize / 2);
   return _NpLayout(
     edgeX: edgeX,
-    edgeY: edgeY,
     lyricsTop: lyricsTop,
     slotSize: slotSize,
-    coverRadius: coverRadius,
     columnLeft: columnLeft,
     columnW: columnW,
     titleTop: titleTop,
     rowTop: rowTop,
     rowHeight: row.height,
     gap: gap,
-    big: m.big,
-    small: m.small,
-    sub: m.sub,
-    slot: m.slot,
     titleSize: titleSize,
     artistSize: artistSize,
     heartSize: heartSize,
     heartTop: heartTop,
-    rows: ((h - edgeY - lyricsTop) / m.slot).floor().clamp(2, 5),
     btnW: row.btnW,
-    btnH: row.btnH,
     playW: row.playW,
-    playH: row.playH,
-    btnGap: row.gap,
-    btnRadius: btnRadius,
-    playRadius: playRadius,
-    btnIcon: row.btnH * 0.44,
-    playIcon: row.playH * 0.44,
   );
 }
 
 // ───────────── Pieces ─────────────
 
-/// Background layers of the page, derived from the cover palette: an opaque
-/// vertical gradient plus a soft radial glow anchored behind the top-left
-/// artwork. Both are axis-aligned (vertical / circular) and the glow fades to
-/// fully transparent, so no diagonal edge and no overlapping semi-transparent
-/// band can show up as a seam on the TV GPU.
-///
-/// Chromatic covers get a bright, airy Apple Music–style wash: top lightness
-/// ≈ 0.50, mid ≈ 0.32, bottom ≈ 0.20 with a slight hue drift, and a lighter,
-/// more saturated glow (≈ 0.65) fading to alpha 0. Lightness never exceeds
-/// [tvAmbientMaxLightness] and saturation stays below 0.9, so nothing clips
-/// to pure white. Achromatic (black & white) covers keep a neutral dark.
-({LinearGradient base, RadialGradient glow}) tvAmbientLayers(CoverPalette pal) {
-  final dom = HSLColor.fromColor(pal.dominant);
-  final deep = HSLColor.fromColor(pal.deep);
-  final chromatic = dom.saturation > 0.12;
-  final hue = chromatic ? dom.hue : deep.hue;
-  final sat = chromatic ? dom.saturation.clamp(0.32, 0.82).toDouble() : 0.0;
-  Color tone(double shift, double satScale, double light, [double a = 1]) =>
-      HSLColor.fromAHSL(
-        1,
-        (hue + shift) % 360,
-        (sat * satScale).clamp(0.0, 0.88).toDouble(),
-        light.clamp(0.0, tvAmbientMaxLightness).toDouble(),
-      ).toColor().withValues(alpha: a);
-  final base = LinearGradient(
-    begin: Alignment.topCenter,
-    end: Alignment.bottomCenter,
-    colors: chromatic
-        ? [tone(-8, 0.95, 0.50), tone(2, 0.92, 0.32), tone(12, 0.90, 0.20)]
-        : [tone(-8, 0.90, 0.20), tone(2, 0.85, 0.12), tone(12, 0.80, 0.07)],
-    stops: const [0.0, 0.5, 1.0],
-  );
-  final g = chromatic ? tone(-16, 1.0, 0.65) : tone(-8, 0.9, 0.30);
-  final glow = RadialGradient(
-    center: const Alignment(-0.9, -0.85),
-    radius: 1.45,
-    colors: [
-      g.withValues(alpha: 0.72),
-      g.withValues(alpha: 0.26),
-      g.withValues(alpha: 0.0),
-    ],
-    stops: const [0.0, 0.5, 1.0],
-  );
-  return (base: base, glow: glow);
-}
-
-/// Upper bound on the lightness of any ambient background colour (never
-/// pure white).
-const double tvAmbientMaxLightness = 0.72;
-
-/// The page background: opaque vertical base with the top-left radial glow
-/// painted over it (the glow fades to alpha 0, so its edge is invisible).
-Widget _ambientBackground(CoverPalette pal) {
-  final layers = tvAmbientLayers(pal);
-  return Stack(
-    fit: StackFit.expand,
-    children: [
-      DecoratedBox(
-        key: const ValueKey('tv-np-ambient-base'),
-        decoration: BoxDecoration(gradient: layers.base),
-      ),
-      DecoratedBox(
-        key: const ValueKey('tv-np-ambient-glow'),
-        decoration: BoxDecoration(gradient: layers.glow),
-      ),
-    ],
-  );
-}
-
-/// Type and row metrics of the lyric window (golden-ratio sizes, Apple Music
-/// feel): big : small : sub ≈ 1 : 1/1.5 : 1/2.25, one row of 1.87 × big so
-/// the five visible rows fit the screen with the larger type. Fixed — the
-/// lyrics never move or scale when the controls appear.
+/// Type and row metrics of the legacy lyric window (golden-ratio sizes,
+/// Apple Music feel): big : small : sub ≈ 1 : 1/1.5 : 1/2.25, one row of
+/// 1.87 × big so the five rows fit the screen. The cover slot's top (the
+/// "lyric baseline") and the horizontal margin are still derived from it so
+/// the artwork stays where the composition was calibrated; the rows themselves
+/// are laid out by NpLyricsView.
 ({double big, double small, double sub, double slot}) _lyricMetrics(double h) {
   final big = (h * 0.072).clamp(38.0, 60.0).toDouble();
   final small = big / 1.5;
@@ -2209,34 +1814,6 @@ void _cycleMode(AppState app) {
   }
 }
 
-/// A small static three-bar mark next to the title: bright while playing,
-/// collapsed to dots when paused. No ticker.
-class _NowPlayingBadge extends StatelessWidget {
-  const _NowPlayingBadge({required this.playing});
-  final bool playing;
-
-  @override
-  Widget build(BuildContext context) {
-    const bars = [7.0, 13.0, 9.0];
-    return SizedBox(
-      width: 16,
-      height: 14,
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          for (final b in bars)
-            Container(
-              width: 3,
-              height: playing ? b : 3,
-              decoration: squircle(1.5, color: playing ? white : wa(0.45)),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
 String _fmtTime(double s) {
   final t = s.isFinite && s > 0 ? s.round() : 0;
   final m = t ~/ 60;
@@ -2244,320 +1821,13 @@ String _fmtTime(double s) {
   return '$m:$sec';
 }
 
-/// Apple Music–style rounded-square button on the Now Playing page (no tray
-/// behind the row). Focused ([active]) = solid white with a dark glyph and a
-/// slight scale-up; unfocused = translucent white with a white glyph. The
-/// corner radius is tighter than the artwork's. Pointer hover lifts the
-/// translucency a little and press scales it down.
-class _TvControlButton extends StatefulWidget {
-  const _TvControlButton({
-    required this.id,
-    required this.icon,
-    required this.onTap,
-    required this.width,
-    required this.height,
-    required this.radius,
-    required this.iconSize,
-    this.label,
-    this.color,
-    this.active = false,
-    this.nudge = Offset.zero,
-  });
-
-  final String id, icon;
-  final VoidCallback onTap;
-  final double width, height, radius, iconSize;
-
-  /// Glyph shown instead of [icon] (e.g. the Translate button's 译).
-  final String? label;
-
-  /// Unfocused glyph colour (defaults to white).
-  final Color? color;
-
-  /// Whether this button currently holds the row focus.
-  final bool active;
-
-  /// Optical nudge of the glyph inside the button (px).
-  final Offset nudge;
+/// 1 − (1 − t)^2.4 — am_atv's artwork decelerate curve
+/// (DecelerateInterpolator(1.2)); matches NpCoverArt's scale curve so the
+/// title row and the cover move together.
+class _ArtworkDecelCurve extends Curve {
+  const _ArtworkDecelCurve();
 
   @override
-  State<_TvControlButton> createState() => _TvControlButtonState();
+  double transformInternal(double t) => 1.0 - math.pow(1.0 - t, 2.4);
 }
 
-class _TvControlButtonState extends State<_TvControlButton> {
-  bool _hover = false;
-  bool _pressed = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final active = widget.active;
-    final iconColor = active ? darkInk : (widget.color ?? white);
-    final radius = widget.radius;
-    final glyph = widget.label != null
-        ? CjkText(
-            widget.label!,
-            style: _ts(widget.iconSize, w: w800, c: iconColor, h: 1.0),
-          )
-        : Ico(widget.icon, size: widget.iconSize, color: iconColor);
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hover = true),
-      onExit: (_) => setState(() => _hover = false),
-      child: GestureDetector(
-        key: ValueKey(widget.id),
-        behavior: HitTestBehavior.opaque,
-        onTapDown: (_) => setState(() => _pressed = true),
-        onTapUp: (_) => setState(() => _pressed = false),
-        onTapCancel: () => setState(() => _pressed = false),
-        onTap: widget.onTap,
-        child: AnimatedScale(
-          scale: _pressed ? 0.94 : (active ? 1.07 : 1.0),
-          duration: motionMs(150),
-          curve: Curves.easeOutCubic,
-          child: AnimatedContainer(
-            duration: motionMs(140),
-            curve: Curves.easeOut,
-            width: widget.width,
-            height: widget.height,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(radius),
-              color: active ? white : wa(_hover ? 0.22 : 0.14),
-            ),
-            child: Transform.translate(offset: widget.nudge, child: glyph),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// The heart under the artwork, at the right end of the title block. It is
-/// not a remote-focusable control (tap it with a pointer, or use the long-OK
-/// like gesture) and has no disc, ring or background.
-///
-/// At rest: red outline heart when not liked, solid red heart when liked.
-/// While the long-OK like gesture runs ([fill] 0 → 1) the heart itself is the
-/// indicator: its outline is traced from dim red to bright red along the
-/// heart's edge, starting at the bottom tip and sweeping up around both lobes
-/// (on a liked track the bright stroke drains back to dim). [burst] (0–1)
-/// plays the short heart pop and particle burst after a like lands.
-class _TvHeart extends StatefulWidget {
-  const _TvHeart({
-    required this.liked,
-    required this.fill,
-    required this.burst,
-    required this.size,
-    required this.onTap,
-  });
-
-  final bool liked;
-  final double fill;
-  final double burst;
-  final double size;
-  final VoidCallback onTap;
-
-  @override
-  State<_TvHeart> createState() => _TvHeartState();
-}
-
-class _TvHeartState extends State<_TvHeart> {
-  bool _hover = false;
-  bool _pressed = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final fill = widget.fill.clamp(0.0, 1.0).toDouble();
-    final burst = widget.burst.clamp(0.0, 1.0).toDouble();
-    final liked = widget.liked;
-    final s = widget.size;
-    final tracing = fill > 0;
-    // Liking: the bright stroke grows 0 → 1. Unliking: it drains 1 → 0.
-    final progress = (liked ? 1.0 - fill : fill).clamp(0.0, 1.0).toDouble();
-    final pop = burst > 0 && burst < 1
-        ? 1.0 + 0.4 * math.sin(math.pi * burst)
-        : 1.0;
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hover = true),
-      onExit: (_) => setState(() => _hover = false),
-      child: GestureDetector(
-        key: const ValueKey('tv-np-heart'),
-        behavior: HitTestBehavior.opaque,
-        onTapDown: (_) => setState(() => _pressed = true),
-        onTapUp: (_) => setState(() => _pressed = false),
-        onTapCancel: () => setState(() => _pressed = false),
-        onTap: widget.onTap,
-        child: AnimatedScale(
-          scale: _pressed ? 0.88 : (_hover ? 1.08 : 1.0),
-          duration: motionMs(140),
-          curve: Curves.easeOutCubic,
-          child: SizedBox(
-            width: s,
-            height: s,
-            child: Stack(
-              clipBehavior: Clip.none,
-              alignment: Alignment.center,
-              children: [
-                Transform.scale(
-                  scale: pop,
-                  child: SizedBox(
-                    width: s * 0.88,
-                    height: s * 0.88,
-                    child: tracing
-                        ? CustomPaint(
-                            key: const ValueKey('tv-np-heart-trace'),
-                            painter: _HeartTracePainter(progress: progress),
-                          )
-                        : liked
-                        ? Ico('heart-filled', size: s * 0.88, color: heart)
-                        : CustomPaint(
-                            key: const ValueKey('tv-np-heart-outline'),
-                            painter: _HeartTracePainter(
-                              progress: 1.0,
-                              opacity: _hover ? 1.0 : 0.92,
-                            ),
-                          ),
-                  ),
-                ),
-                if (burst > 0 && burst < 1)
-                  Positioned(
-                    left: -s * 0.6,
-                    top: -s * 0.6,
-                    width: s * 2.2,
-                    height: s * 2.2,
-                    child: IgnorePointer(
-                      child: CustomPaint(
-                        key: const ValueKey('tv-np-like-burst'),
-                        painter: _LikeBurstPainter(t: burst, button: s),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Heart outline traced by progress: the heart's edge is drawn in dim red,
-/// then the first [progress] fraction — starting at the bottom tip and
-/// sweeping up and around — is drawn in bright red, slightly thicker as it
-/// brightens.
-class _HeartTracePainter extends CustomPainter {
-  const _HeartTracePainter({required this.progress, this.opacity = 1.0});
-
-  final double progress;
-
-  /// Overall opacity of the bright stroke (the dim trace is slightly darker
-  /// too when this is below 1).
-  final double opacity;
-
-  /// The 24×24 outline of the app's heart icon (assets/icons/heart.svg),
-  /// starting at the bottom tip (12, 20).
-  static final Path _unit = Path()
-    ..moveTo(12, 20)
-    ..cubicTo(12, 20, 3, 14.6, 3, 8.9)
-    ..cubicTo(3, 6.2, 5.1, 4, 7.7, 4)
-    ..cubicTo(9.6, 4, 11.2, 5.1, 12, 6.8)
-    ..cubicTo(12.8, 5.1, 14.4, 4, 16.3, 4)
-    ..cubicTo(18.9, 4, 21, 6.2, 21, 8.9)
-    ..cubicTo(21, 14.6, 12, 20, 12, 20)
-    ..close();
-
-  /// Dim red of the untraced part of the outline.
-  static const Color dim = Color(0xFF6E2530);
-
-  /// The heart path scaled into [size], starting at the bottom tip.
-  static Path heartPath(Size size) {
-    final k = size.shortestSide / 24;
-    return _unit.transform(
-      (Matrix4.identity()
-            ..translateByDouble(
-              size.width / 2 - 12 * k,
-              size.height / 2 - 12 * k,
-              0,
-              1,
-            )
-            ..scaleByDouble(k, k, 1, 1))
-          .storage,
-    );
-  }
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final k = size.shortestSide / 24;
-    final path = heartPath(size);
-    canvas.drawPath(
-      path,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.4 * k
-        ..strokeCap = StrokeCap.round
-        ..strokeJoin = StrokeJoin.round
-        ..color = dim.withValues(alpha: opacity),
-    );
-    final p = progress.clamp(0.0, 1.0).toDouble();
-    if (p <= 0) return;
-    final metric = path.computeMetrics().first;
-    final seg = metric.extractPath(0, metric.length * p);
-    canvas.drawPath(
-      seg,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = (2.4 + 0.5 * p) * k
-        ..strokeCap = StrokeCap.round
-        ..strokeJoin = StrokeJoin.round
-        ..color = heart.withValues(alpha: opacity),
-    );
-  }
-
-  @override
-  bool shouldRepaint(_HeartTracePainter old) =>
-      old.progress != progress || old.opacity != opacity;
-}
-
-/// Short heart burst when a like lands: an expanding ring and eight petals
-/// flying outward while fading. [t] runs 0 → 1.
-class _LikeBurstPainter extends CustomPainter {
-  const _LikeBurstPainter({required this.t, required this.button});
-
-  final double t;
-  final double button;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final c = size.center(Offset.zero);
-    final k = Curves.easeOutCubic.transform(t.clamp(0.0, 1.0));
-    final fade = (1.0 - t).clamp(0.0, 1.0);
-    final unit = button;
-    // Expanding ring.
-    final ringR = unit * (0.52 + 0.55 * k);
-    canvas.drawCircle(
-      c,
-      ringR,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 3.0 * fade + 0.5
-        ..color = heart.withValues(alpha: 0.75 * fade),
-    );
-    // Petals radiating outward.
-    for (var i = 0; i < 8; i++) {
-      final a = -math.pi / 2 + i * math.pi / 4;
-      final d = unit * (0.45 + 0.62 * k);
-      final p = c + Offset(math.cos(a), math.sin(a)) * d;
-      final pr = unit * 0.055 * (1.0 - 0.5 * k);
-      canvas.drawCircle(
-        p,
-        pr,
-        Paint()..color = (i.isEven ? heart : white).withValues(alpha: fade),
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(_LikeBurstPainter old) =>
-      old.t != t || old.button != button;
-}

@@ -21,21 +21,23 @@
 //                     cancels. Timer-driven, so it also works when the TV
 //                     reports animations disabled. The heart under the artwork
 //                     is the only like control: tap it to toggle immediately.
-//   Visuals           Rounded-rect cover (small radius) centred in a fixed
 //                     slot at the lyric baseline; three close scales: rest
 //                     1.0, controls shown + playing 0.95, controls shown +
-//                     paused 0.91 — title/heart scale and shift with it, the
-//                     boxes are shared by playing/paused. Lyrics fixed with
-//                     golden-ratio typography and a slight blur on non-current
-//                     rows. Buttons are rounded squares (radius tighter than
-//                     the cover's) spanning the scaled column in a fixed slot
-//                     under the text; labels flush with the screen edges; no
-//                     tray/mask.
+//                     paused 0.91 — the title row (flush-left title/artist/
+//                     hint, NpBandIndicator beside the artist, NpHeart flush
+//                     right) scales with it; the boxes are shared by playing/
+//                     paused. NpLyricsView fills the right half of the screen
+//                     to the right edge: focal anchor at 26 % of the height,
+//                     FLIP scrolling, stepwise blur on non-current rows, a
+//                     rounded backdrop + accent marker on the picked line.
+//                     NpChromeFade + NpControlButton row stays mounted in a
+//                     fixed slot under the text; NpProgressLine at the bottom
+//                     with labels 16 px from the edges; no tray/mask.
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:yesplaymusic/cover_color.dart';
 import 'package:yesplaymusic/data.dart';
+import 'package:yesplaymusic/motion.dart';
 import 'package:yesplaymusic/music/eq.dart';
 import 'package:yesplaymusic/music/models.dart' as m;
 import 'package:yesplaymusic/music/player.dart';
@@ -44,6 +46,11 @@ import 'package:yesplaymusic/pages/now_playing.dart';
 import 'package:yesplaymusic/state.dart';
 import 'package:yesplaymusic/theme.dart';
 import 'package:yesplaymusic/tv.dart';
+import 'package:yesplaymusic/tv/np/np_backdrop.dart';
+import 'package:yesplaymusic/tv/np/np_controls.dart';
+import 'package:yesplaymusic/tv/np/np_cover.dart';
+import 'package:yesplaymusic/tv/np/np_heart.dart';
+import 'package:yesplaymusic/tv/np/np_lyrics.dart';
 import 'package:yesplaymusic/tv/tv_now_playing.dart';
 import 'package:yesplaymusic/tv_input.dart';
 import 'package:yesplaymusic/ui.dart' show Cover, Ico;
@@ -337,43 +344,52 @@ void main() {
     }
   }
 
-  /// Box decoration of a control button (fill colour, rounded-square radius).
-  BoxDecoration buttonDecoration(WidgetTester t, String id) {
+  /// Fill colour and corner radius of a control button (NpControlButton's
+  /// `np-control-fill` squircle).
+  ({Color? color, double radius}) buttonFill(WidgetTester t, String id) {
     final f = find.descendant(
       of: find.byKey(ValueKey(id)),
-      matching: find.byType(AnimatedContainer),
+      matching: find.byKey(const ValueKey('np-control-fill')),
     );
-    final ac = t.widget<AnimatedContainer>(f.first);
-    return ac.decoration! as BoxDecoration;
+    final deco = t.widget<DecoratedBox>(f.first).decoration as ShapeDecoration;
+    final shape = deco.shape as RoundedSuperellipseBorder;
+    return (
+      color: deco.color,
+      radius: (shape.borderRadius as BorderRadius).topLeft.x,
+    );
   }
 
-  /// Background colour of the nearest AnimatedContainer inside [finder], or
-  /// null when the widget has no filled container of its own.
-  Color? buttonBgIn(WidgetTester t, Finder finder) {
-    final f = find.descendant(
-      of: finder,
-      matching: find.byType(AnimatedContainer),
+  /// Opacity of the controls row. NpChromeFade keeps the row mounted: 0 while
+  /// hidden, 1 while shown (both instant under reduceMotion).
+  double controlsOpacity(WidgetTester t) {
+    final row = find.byKey(const ValueKey('tv-np-controls'));
+    if (row.evaluate().isEmpty) return -1;
+    final op = find.ancestor(of: row, matching: find.byType(Opacity));
+    if (op.evaluate().isEmpty) return 1;
+    return t.widget<Opacity>(op.first).opacity;
+  }
+
+  /// The heart's painter (NpHeart -> CustomPaint `np-heart-paint`).
+  NpHeartPainter heartPainter(WidgetTester t) {
+    final paint = find.descendant(
+      of: find.byKey(const ValueKey('tv-np-heart')),
+      matching: find.byKey(const ValueKey('np-heart-paint')),
     );
-    if (f.evaluate().isEmpty) return null;
-    final ac = t.widget<AnimatedContainer>(f.first);
-    return (ac.decoration as BoxDecoration?)?.color;
+    return t.widget<CustomPaint>(paint.first).painter! as NpHeartPainter;
   }
 
   /// The heart's current state: 'heart' (outline), 'heart-filled' (solid) or
   /// 'trace' (the long-OK gesture tracing the outline).
   String heartState(WidgetTester t) {
-    final heart = find.byKey(const ValueKey('tv-np-heart'));
-    bool has(String key) => find
-        .descendant(of: heart, matching: find.byKey(ValueKey(key)))
-        .evaluate()
-        .isNotEmpty;
-    if (has('tv-np-heart-trace')) return 'trace';
-    if (has('tv-np-heart-outline')) return 'heart';
-    final icons = find.descendant(of: heart, matching: find.byType(Ico));
-    if (icons.evaluate().isNotEmpty) {
-      return t.widget<Ico>(icons.first).name;
-    }
-    return 'none';
+    final p = heartPainter(t);
+    if (p.trace > 0) return 'trace';
+    return p.liked ? 'heart-filled' : 'heart';
+  }
+
+  /// Whether the short like burst is playing on the heart.
+  bool heartBurst(WidgetTester t) {
+    final b = heartPainter(t).burst;
+    return b > 0 && b < 1;
   }
 
   testWidgets(
@@ -383,17 +399,28 @@ void main() {
       expect(t.takeException(), isNull);
 
       expect(find.byType(Cover), findsOneWidget);
+      expect(find.byType(NpBackdrop), findsOneWidget);
+      expect(find.byType(NpCoverArt), findsOneWidget);
+      expect(find.byType(NpHeart), findsOneWidget);
+      expect(find.byType(NpLyricsView), findsOneWidget);
+      expect(find.byType(NpProgressLine), findsOneWidget);
       expect(_text('测试歌曲'), findsOneWidget);
       expect(_text('测试歌手'), findsOneWidget);
-      // Top-aligned window: the sung line (index 1, "Line two") is first;
-      // the following lines render below it; the past line is not built.
+      // Focal viewport: the sung line (index 1, "Line two") sits at the focal
+      // anchor; the previous line appears above it, the following lines below.
       expect(_text('Line two'), findsOneWidget);
       expect(_text('Line three'), findsOneWidget);
       expect(_text('Line four'), findsOneWidget);
-      expect(_text('Line one'), findsNothing);
+      expect(_text('Line one'), findsOneWidget);
+      expect(
+        t.getRect(_text('Line one')).bottom,
+        lessThanOrEqualTo(t.getRect(_text('Line two')).top),
+      );
 
-      expect(find.byKey(const ValueKey('tv-np-controls')), findsNothing);
-      expect(find.byKey(const ValueKey('tv-np-scrub-thumb')), findsNothing);
+      // The controls row stays mounted (NpChromeFade keeps its child so the
+      // layout never jumps) but is fully faded out and ignores pointers.
+      expect(controlsOpacity(t), 0);
+      expect(find.byKey(const ValueKey('np-progress-thumb')), findsNothing);
       expect(tvControlsShown, isFalse);
       expect(tvScrubberFocused, isFalse);
       expect(tvFocusedControl, isNull);
@@ -402,20 +429,18 @@ void main() {
       expect(_focused('tv-np-page'), isTrue);
       // The one persistent progress line is there, with no time labels yet.
       expect(find.byKey(const ValueKey('tv-np-progress')), findsOneWidget);
-      expect(find.byKey(const ValueKey('tv-np-elapsed')), findsNothing);
-      expect(find.byKey(const ValueKey('tv-np-remaining')), findsNothing);
+      expect(find.byKey(const ValueKey('np-progress-elapsed')), findsNothing);
+      expect(find.byKey(const ValueKey('np-progress-remaining')), findsNothing);
       await t.pump(const Duration(seconds: 3));
     },
   );
 
   testWidgets(
-    'layout: cover inset ≥ 2/3 of the top margin, top aligned with the lyric window, small rounded corners, heart flush right',
+    'layout: cover inset ≥ 2/3 of the top margin, cover baseline anchor, small rounded corners, title flush-left, heart flush right, lyrics to the right edge',
     (t) async {
       await open(t);
       const w = 1280.0, h = 720.0;
       const big = h * 0.072; // 51.84
-      const small = big / 1.5;
-      const sub = small / 1.5;
       const slot = big * 1.87; // 96.94
       const lyricsTop = (h - slot * 5) / 2; // 117.65
       final edgeX = mathMax(w * 0.10, lyricsTop * 2 / 3); // 128
@@ -431,20 +456,28 @@ void main() {
       expect(cover.width, closeTo(columnW, 0.5));
       expect(cover.height, closeTo(columnW, 0.5));
 
-      // Rounded rectangle with a small radius + soft drop shadow.
+      // Rounded rectangle with a small radius + soft drop shadow (NpCoverArt:
+      // radius = slot × 0.04, shadow blur = slot × 0.08, offset y = slot ×
+      // 0.035, plus a white inner hairline).
       final coverWidget = t.widget<Cover>(find.byType(Cover));
       expect(coverWidget.r, closeTo(columnW * 0.04, 0.01));
       expect(coverWidget.r, inInclusiveRange(10, 16));
-      final coverBox = t.widget<Container>(
-        find
-            .ancestor(of: find.byType(Cover), matching: find.byType(Container))
-            .first,
-      );
+      final coverBox = t
+          .widgetList<DecoratedBox>(
+            find.ancestor(
+              of: find.byType(Cover),
+              matching: find.byType(DecoratedBox),
+            ),
+          )
+          .firstWhere(
+            (d) => (d.decoration as BoxDecoration?)?.boxShadow != null,
+          );
       final deco = coverBox.decoration as BoxDecoration;
       expect(deco.borderRadius, isNotNull);
-      final boxShadow = deco.boxShadow?.single;
-      expect(boxShadow, isNotNull);
-      expect(boxShadow!.blurRadius, greaterThanOrEqualTo(16));
+      final boxShadow = deco.boxShadow!.single;
+      expect(boxShadow.blurRadius, closeTo(columnW * 0.08, 0.01)); // ≈ 30
+      expect(boxShadow.blurRadius, greaterThanOrEqualTo(16));
+      expect(boxShadow.offset.dy, closeTo(columnW * 0.035, 0.01)); // ≈ 13.1
       expect(boxShadow.offset.dy, greaterThan(0));
 
       // Every text carries a subtle drop shadow (title, artist, lyrics).
@@ -454,28 +487,38 @@ void main() {
         expect(st.style!.shadows!.first.blurRadius, greaterThan(0));
       }
 
-      // Golden-ratio lyric typography, larger than before, with generous
-      // line height and letter spacing (more vertical than horizontal).
+      // Focal lyric typography (NpLyricsView): the active line is larger than
+      // its neighbours, with generous line height and letter spacing.
+      final active = NpLyricsView.activeMainSizeFor(h); // 50.4
+      final neighbour = active * NpLyricsView.neighbourScale; // 32.256
       final sung = t.widget<CjkText>(_text('Line two'));
-      final neighbour = t.widget<CjkText>(_text('Line three'));
-      expect(sung.style!.fontSize, closeTo(big, 0.01));
-      expect(neighbour.style!.fontSize, closeTo(small, 0.01));
-      expect(big / small, closeTo(1.5, 0.01));
-      expect(small / sub, closeTo(1.5, 0.01));
-      expect(sung.style!.height, closeTo(1.25, 0.01));
-      expect(neighbour.style!.height, closeTo(1.22, 0.01));
-      expect(sung.style!.letterSpacing, closeTo(0.3, 0.01));
-      expect(neighbour.style!.letterSpacing, closeTo(0.15, 0.01));
+      final nextLine = t.widget<CjkText>(_text('Line three'));
+      final prevLine = t.widget<CjkText>(_text('Line one'));
+      expect(sung.style!.fontSize, closeTo(active, 0.01));
+      expect(nextLine.style!.fontSize, closeTo(neighbour, 0.01));
+      expect(prevLine.style!.fontSize, closeTo(neighbour, 0.01));
+      expect(sung.style!.height, closeTo(NpLyricsView.mainLineHeight, 0.01));
+      expect(
+        nextLine.style!.height,
+        closeTo(NpLyricsView.mainLineHeight, 0.01),
+      );
+      expect(sung.style!.letterSpacing, closeTo(0.25, 0.01));
+      expect(nextLine.style!.letterSpacing, closeTo(0.20, 0.01));
       expect(sung.style!.letterSpacing!, lessThan(sung.style!.height!));
+      expect(sung.style!.color!.a, closeTo(NpLyricsView.activeAlpha, 0.01));
+      expect(nextLine.style!.color!.a, closeTo(npLyricRowAlpha(1), 0.01));
 
-      // Title and artist sit under the cover; the heart sits right of the
-      // title block, flush with the artwork's right edge, centred on the
-      // title line, and at least as tall as the title's text.
+      // Title and artist sit under the cover, flush with the cover's left
+      // edge; the heart sits right of the title block, flush with the
+      // artwork's right edge, centred on the title line, and at least as
+      // tall as the title's text. The band indicator sits beside the artist.
       final title = t.getRect(_text('测试歌曲'));
       final artist = t.getRect(_text('测试歌手'));
       final heart = t.getRect(find.byKey(const ValueKey('tv-np-heart')));
       expect(title.top, greaterThan(cover.bottom));
+      expect(title.left, closeTo(cover.left, 0.5)); // flush with the cover
       expect(artist.top, greaterThanOrEqualTo(title.bottom));
+      expect(artist.left, closeTo(cover.left, 0.5));
       expect(heart.top, greaterThan(cover.bottom));
       expect(heart.left, greaterThanOrEqualTo(title.right - 0.5));
       expect(heart.right, closeTo(edgeX + columnW, 0.5));
@@ -484,20 +527,33 @@ void main() {
       expect(titleSize, closeTo(columnW * 0.074, 0.05));
       expect(heart.height, greaterThanOrEqualTo(titleSize));
       expect(heart.height, closeTo(titleSize * 1.15, 0.5));
-      expect(find.byKey(const ValueKey('tv-np-controls')), findsNothing);
+      final band = t.getRect(find.byKey(const ValueKey('tv-np-band')));
+      expect(band.left, greaterThan(artist.right));
+      expect(band.center.dy, closeTo(artist.center.dy, 2.0));
+      expect(controlsOpacity(t), 0);
 
-      // Top-aligned: the sung line is the first row, its top on the lyric
-      // baseline (the cover top, plus the current row's small inner pad);
-      // the following lines follow below it, and the rows fit between the
-      // baseline and the progress-line labels.
+      // The lyric viewport fills the right half to the right edge: left =
+      // max(43 % of the width, rest column + gap) = 560, right inset =
+      // (w × 0.065).clamp(52, 80) = 80; full height.
+      final lyrics = t.getRect(find.byKey(const ValueKey('tv-np-lyrics')));
+      expect(lyrics.left, closeTo(560, 0.5));
+      expect(lyrics.right, closeTo(w - 80, 0.5));
+      expect(lyrics.top, 0);
+      expect(lyrics.bottom, h);
+      expect(lyrics.left, greaterThan(cover.right));
+
+      // Focal anchor: the sung line's top sits at 26 % of the view height;
+      // the previous line is above it, the following lines follow below.
       final sungRect = t.getRect(_text('Line two'));
-      expect(sungRect.top, closeTo(lyricsTop + slot * 0.08, 1.0));
-      expect(sungRect.top, lessThan(cover.top + 16));
+      expect(sungRect.top, closeTo(NpLyricsView.focalFactor * h, 1.0)); // 187.2
+      expect(sungRect.left, greaterThanOrEqualTo(lyrics.left));
+      final prevRect = t.getRect(_text('Line one'));
+      expect(prevRect.top, greaterThan(0));
+      expect(prevRect.bottom, lessThanOrEqualTo(sungRect.top));
       final lineThree = t.getRect(_text('Line three'));
       final lineFour = t.getRect(_text('Line four'));
-      expect(lineThree.top, greaterThanOrEqualTo(lyricsTop + slot - 0.5));
-      expect(lineFour.top, greaterThanOrEqualTo(lyricsTop + slot * 2 - 0.5));
-      expect(lyricsTop + slot * 5, lessThan(h - 42.75 - 40));
+      expect(lineThree.top, greaterThan(sungRect.bottom));
+      expect(lineFour.top, greaterThan(lineThree.bottom));
       await t.pump(const Duration(seconds: 3));
     },
   );
@@ -571,26 +627,28 @@ void main() {
       expect(row.center.dx, closeTo(colLeft + colW / 2, 0.5));
       final rowPaused = row;
 
-      // Progress labels hug the screen edges (16 px), just above the line;
+      // Progress labels hug the screen edges (16 px), 6 px above the line;
       // the button slot keeps a clear band before them.
-      final elapsed = t.getRect(find.byKey(const ValueKey('tv-np-elapsed')));
+      final elapsed = t.getRect(
+        find.byKey(const ValueKey('np-progress-elapsed')),
+      );
       final remaining = t.getRect(
-        find.byKey(const ValueKey('tv-np-remaining')),
+        find.byKey(const ValueKey('np-progress-remaining')),
       );
       expect(elapsed.left, closeTo(16, 0.5));
       expect(remaining.right, closeTo(w - 16, 0.5));
-      expect(elapsed.bottom, lessThanOrEqualTo(h - 18 + 0.5));
+      expect(elapsed.bottom, closeTo(h - 9, 0.5)); // 3 px line + 6 px gap
       expect(elapsed.top - row.bottom, greaterThanOrEqualTo(28));
-      expect(_text('0:12'), findsOneWidget);
-      expect(_text('−3:08'), findsOneWidget); // U+2212 minus
-      expect(_text('-3:08'), findsNothing);
+      expect(find.text('0:12'), findsOneWidget);
+      expect(find.text('−3:08'), findsOneWidget); // U+2212 minus
+      expect(find.text('-3:08'), findsNothing);
 
       // Rounded-square buttons (corners tighter than the artwork's), focused
       // = solid white + dark glyph, unfocused = translucent white; no tray.
-      final playDeco = buttonDecoration(t, 'tv-np-play');
-      final nextDeco = buttonDecoration(t, 'tv-np-next');
-      final playR = (playDeco.borderRadius as BorderRadius).topLeft.x;
-      final nextR = (nextDeco.borderRadius as BorderRadius).topLeft.x;
+      final playFill = buttonFill(t, 'tv-np-play');
+      final nextFill = buttonFill(t, 'tv-np-next');
+      final playR = playFill.radius;
+      final nextR = nextFill.radius;
       final nextRect = t.getRect(find.byKey(const ValueKey('tv-np-next')));
       final playRect = t.getRect(find.byKey(const ValueKey('tv-np-play')));
       expect(nextRect.width, closeTo(nextRect.height, 0.01)); // square
@@ -602,9 +660,9 @@ void main() {
       final coverR = t.widget<Cover>(find.byType(Cover)).r;
       expect(nextR, lessThan(coverR)); // tighter than the artwork's corner
       expect(playR, lessThan(coverR));
-      expect(playDeco.color, white);
-      expect(nextDeco.color, isNot(white));
-      expect(nextDeco.color!.a, lessThan(1.0));
+      expect(playFill.color, white);
+      expect(nextFill.color, isNot(white));
+      expect(nextFill.color!.a, lessThan(1.0));
       expect(find.byKey(const ValueKey('tv-np-like')), findsNothing);
       expect(find.byKey(const ValueKey('tv-np-heart')), findsOneWidget);
       expect(
@@ -651,9 +709,12 @@ void main() {
         t.getRect(find.byKey(const ValueKey('tv-np-controls'))),
         rowPaused,
       );
-      expect(t.getRect(find.byKey(const ValueKey('tv-np-elapsed'))), elapsed);
       expect(
-        t.getRect(find.byKey(const ValueKey('tv-np-remaining'))),
+        t.getRect(find.byKey(const ValueKey('np-progress-elapsed'))),
+        elapsed,
+      );
+      expect(
+        t.getRect(find.byKey(const ValueKey('np-progress-remaining'))),
         remaining,
       );
       for (final e in lyricRects.entries) {
@@ -664,7 +725,7 @@ void main() {
       // bottom edge).
       await press(t, LogicalKeyboardKey.arrowUp);
       expect(tvScrubberFocused, isTrue);
-      final thumb = t.getRect(find.byKey(const ValueKey('tv-np-scrub-thumb')));
+      final thumb = t.getRect(find.byKey(const ValueKey('np-progress-thumb')));
       expect(thumb.bottom, lessThanOrEqualTo(h + 0.01));
       expect(thumb.top, greaterThanOrEqualTo(h - 26 - 0.01));
       await press(t, LogicalKeyboardKey.arrowDown);
@@ -673,8 +734,8 @@ void main() {
       // and heart at their rest geometry.
       await press(t, LogicalKeyboardKey.escape);
       expect(tvControlsShown, isFalse);
-      expect(find.byKey(const ValueKey('tv-np-elapsed')), findsNothing);
-      expect(find.byKey(const ValueKey('tv-np-controls')), findsNothing);
+      expect(find.byKey(const ValueKey('np-progress-elapsed')), findsNothing);
+      expect(controlsOpacity(t), 0);
       final back = t.getRect(find.byType(Cover));
       expect(back.left, closeTo(edgeX, 0.5));
       expect(back.top, closeTo(lyricsTop, 0.5));
@@ -736,19 +797,20 @@ void main() {
       );
       expect(find.byType(BackdropFilter), findsNothing);
 
-      // Focused = solid white rounded square with a dark glyph.
-      expect(buttonDecoration(t, 'tv-np-play').color, white);
+      // Focused = solid white rounded square with a dark glyph (the
+      // NpControlButton focused ink is 0xFF141416).
+      expect(buttonFill(t, 'tv-np-play').color, white);
       final playGlyph = t.widget<Ico>(
         find.descendant(
           of: find.byKey(const ValueKey('tv-np-play')),
           matching: find.byType(Ico),
         ),
       );
-      expect(playGlyph.color, darkInk);
+      expect(playGlyph.color, const Color(0xFF141416));
       // Unfocused = translucent white rounded square with a light glyph.
-      final nextDeco = buttonDecoration(t, 'tv-np-next');
-      expect(nextDeco.color, isNot(white));
-      expect(nextDeco.color!.a, lessThan(1.0));
+      final nextFill = buttonFill(t, 'tv-np-next');
+      expect(nextFill.color, isNot(white));
+      expect(nextFill.color!.a, lessThan(1.0));
       final nextGlyph = t.widget<Ico>(
         find.descendant(
           of: find.byKey(const ValueKey('tv-np-next')),
@@ -760,8 +822,8 @@ void main() {
       // Moving the focus moves the solid fill.
       await press(t, LogicalKeyboardKey.arrowRight);
       expect(tvFocusedControl, 'tv-np-next');
-      expect(buttonDecoration(t, 'tv-np-next').color, white);
-      expect(buttonDecoration(t, 'tv-np-play').color, isNot(white));
+      expect(buttonFill(t, 'tv-np-next').color, white);
+      expect(buttonFill(t, 'tv-np-play').color, isNot(white));
       await t.pump(const Duration(seconds: 8));
     },
   );
@@ -802,10 +864,8 @@ void main() {
       expect(play.width / btn.width, closeTo(1.15, 0.01)); // slightly larger
       // Corners: 0.22 × size (regular), capped under the cover radius, and
       // always tighter than the artwork's own corner.
-      final nextDeco = buttonDecoration(t, 'tv-np-next');
-      final playDeco = buttonDecoration(t, 'tv-np-play');
-      final nextR = (nextDeco.borderRadius as BorderRadius).topLeft.x;
-      final playR = (playDeco.borderRadius as BorderRadius).topLeft.x;
+      final nextR = buttonFill(t, 'tv-np-next').radius;
+      final playR = buttonFill(t, 'tv-np-play').radius;
       expect(nextR, closeTo(btn.width * 0.22, 0.6));
       final coverR = t.widget<Cover>(find.byType(Cover)).r;
       expect(nextR, lessThan(coverR));
@@ -916,9 +976,22 @@ void main() {
         }
         final sung = t.getRect(_text('Line two'));
         expect(sung.left, greaterThan(row.right)); // clear of the lyrics
-        final elapsed = t.getRect(find.byKey(const ValueKey('tv-np-elapsed')));
+        final lyricsRect = t.getRect(
+          find.byKey(const ValueKey('tv-np-lyrics')),
+        );
+        expect(
+          lyricsRect.left,
+          closeTo(
+            mathMax(w * 0.43, edgeX + c + (w * 0.045).clamp(36.0, 96.0)),
+            1.0,
+          ),
+        );
+        expect(lyricsRect.right, closeTo(w - 80, 0.5)); // 6.5 % clamped to 80
+        final elapsed = t.getRect(
+          find.byKey(const ValueKey('np-progress-elapsed')),
+        );
         final remaining = t.getRect(
-          find.byKey(const ValueKey('tv-np-remaining')),
+          find.byKey(const ValueKey('np-progress-remaining')),
         );
         expect(elapsed.left, closeTo(16, 0.5));
         expect(remaining.right, closeTo(w - 16, 0.5));
@@ -949,8 +1022,11 @@ void main() {
       final titleSize = t.widget<CjkText>(_text('测试歌曲')).style!.fontSize!;
       expect(heartRect.height, greaterThanOrEqualTo(titleSize));
       expect(heartRect.height, closeTo(titleSize * 1.15, 0.5));
-      // No disc / tray behind it.
-      expect(buttonBgIn(t, heart), isNull);
+      // No disc / tray behind it: the NpHeart is a bare painted heart.
+      expect(
+        find.descendant(of: heart, matching: find.byType(DecoratedBox)),
+        findsNothing,
+      );
       // Not liked: outline heart (stroke only, no fill).
       expect(heartState(t), 'heart');
 
@@ -961,15 +1037,16 @@ void main() {
       expect(app.isLiked, isTrue);
       expect(app.playing, isTrue);
       await t.pump(const Duration(milliseconds: 60));
-      expect(find.byKey(const ValueKey('tv-np-like-burst')), findsOneWidget);
+      expect(heartBurst(t), isTrue);
       expect(heartState(t), 'heart-filled'); // solid when liked
-      final filled = t.widget<Ico>(
-        find.descendant(of: heart, matching: find.byType(Ico)).first,
-      );
-      expect(filled.color!.r, greaterThan(0.9)); // red (heart)
-      expect(filled.color!.g, lessThan(0.5));
+      final filled = heartPainter(t);
+      expect(filled.liked, isTrue);
+      expect(filled.trace, 0); // plain solid heart once the gesture ended
+      // The reference reds: #F42850 resting/solid, #FF2442 trace.
+      expect(npHeartRed, const Color(0xFFF42850));
+      expect(npHeartFillRed, const Color(0xFFFF2442));
       await t.pump(const Duration(milliseconds: 700));
-      expect(find.byKey(const ValueKey('tv-np-like-burst')), findsNothing);
+      expect(heartBurst(t), isFalse);
 
       // With controls shown the heart stays under the title on the right,
       // scaling with the artwork and its right edge flush with the scaled
@@ -996,7 +1073,7 @@ void main() {
       expect(app.isLiked, isFalse);
       expect(heartState(t), 'heart');
       await t.pump(const Duration(milliseconds: 80));
-      expect(find.byKey(const ValueKey('tv-np-like-burst')), findsNothing);
+      expect(heartBurst(t), isFalse);
       await t.pump(const Duration(seconds: 8));
     },
   );
@@ -1023,7 +1100,7 @@ void main() {
       expect(tvControlsShown, isTrue);
       await t.pump(const Duration(seconds: 3)); // 6 s since OK → hidden at 5 s
       expect(tvControlsShown, isFalse);
-      expect(find.byKey(const ValueKey('tv-np-controls')), findsNothing);
+      expect(controlsOpacity(t), 0);
       expect(tvFocusedControl, isNull);
 
       // Paused at rest → OK plays and shows the controls, which then hide
@@ -1177,51 +1254,66 @@ void main() {
   );
 
   testWidgets(
-    'lyrics window: top-aligned following playback (singing line on the cover top), centred while picking, back to top-aligned after the 3 s timeout',
+    'lyrics viewport: the sung line sits at the focal anchor with the previous line above; a pick moves the anchor and the backdrop to the picked line, then the 3 s timeout returns to following',
     (t) async {
       await open(t);
       const h = 720.0;
-      const slot = h * 0.072 * 1.87;
-      const lyricsTop = (h - slot * 5) / 2;
+      const focal = NpLyricsView.focalFactor * h; // 187.2
       final coverTop = t.getRect(find.byType(Cover)).top;
-      expect(coverTop, closeTo(lyricsTop, 0.5));
+      expect(coverTop, closeTo(117.65, 0.5));
 
-      // Rest: singing line 1 is the first row, on the lyric baseline; the
-      // following lines below it; past line 0 not built.
+      // Rest: singing line 1 is the anchor at 26 % of the view height; the
+      // previous line is above it and the following lines below.
       final sungTop = t.getRect(_text('Line two')).top;
-      expect(sungTop, closeTo(lyricsTop + slot * 0.08, 1.0));
-      expect(sungTop, lessThan(coverTop + 16));
-      expect(_text('Line one'), findsNothing);
-      expect(_text('Line three'), findsOneWidget);
-      expect(t.getRect(_text('Line three')).top, greaterThan(sungTop + slot));
+      expect(sungTop, closeTo(focal, 1.0));
+      expect(_text('Line one'), findsOneWidget);
+      expect(t.getRect(_text('Line one')).top, lessThan(sungTop));
+      expect(t.getRect(_text('Line three')).top, greaterThan(sungTop));
+      final active = t.widget<CjkText>(_text('Line two'));
+      final prev = t.widget<CjkText>(_text('Line one'));
+      final activeSize = NpLyricsView.activeMainSizeFor(h);
+      expect(active.style!.fontSize, closeTo(activeSize, 0.01));
+      expect(
+        prev.style!.fontSize,
+        closeTo(activeSize * NpLyricsView.neighbourScale, 0.01),
+      );
+      expect(find.byKey(const ValueKey('np-lyrics-active')), findsOneWidget);
+      expect(find.byKey(const ValueKey('np-lyrics-picked')), findsNothing);
 
-      // Pick (DOWN from the anchor line 1 → line 2): the window centres on
-      // the pick — line 0 (past) appears above, the marker sits on the pick.
+      // Pick DOWN from the anchor line 1 → line 2: the picked line becomes
+      // the anchor with the rounded backdrop + accent marker (240 ms tween).
       await press(t, LogicalKeyboardKey.arrowDown);
       expect(tvLyricSelection, 2);
-      expect(_text('Line one'), findsOneWidget);
-      expect(_text('Line three'), findsOneWidget);
+      await t.pump(const Duration(milliseconds: 300));
+      expect(find.byKey(const ValueKey('np-lyrics-picked')), findsOneWidget);
       expect(find.byKey(const ValueKey('tv-np-lyric-sel')), findsOneWidget);
-      final pickedTop = t.getRect(_text('Line three')).top;
-      // Rows 0..3 around the pick: row 1 (sung, big) sits above the pick,
-      // which lands one slot lower than at rest.
-      expect(pickedTop, greaterThan(sungTop + slot * 0.5));
-      expect(t.getRect(_text('Line one')).top, greaterThan(lyricsTop - 0.5));
+      final pickedRect = t.getRect(_text('Line three'));
+      expect(pickedRect.top, closeTo(focal, 1.0));
+      expect(t.getRect(_text('Line one')).top, lessThan(pickedRect.top));
+      final backdrop = t.getRect(
+        find.byKey(const ValueKey('np-lyrics-picked')),
+      );
+      expect(backdrop.top, lessThanOrEqualTo(pickedRect.top));
+      expect(backdrop.bottom, greaterThanOrEqualTo(pickedRect.bottom));
+      final view = t.getRect(find.byKey(const ValueKey('tv-np-lyrics')));
+      expect(backdrop.left, closeTo(view.left, 0.5));
+      expect(backdrop.right, closeTo(view.right, 0.5));
 
-      // Timeout (3 s without input): the pick clears and the window snaps
-      // back to top-aligned following.
+      // Timeout (3 s without input): the pick clears and the viewport tweens
+      // back to following playback.
       await pumpFor(t, 3100, step: 100);
       expect(tvLyricSelection, isNull);
-      expect(_text('Line one'), findsNothing);
-      expect(t.getRect(_text('Line two')).top, closeTo(sungTop, 0.01));
+      await t.pump(const Duration(milliseconds: 300));
       expect(find.byKey(const ValueKey('tv-np-lyric-sel')), findsNothing);
+      expect(find.byKey(const ValueKey('np-lyrics-picked')), findsNothing);
+      expect(t.getRect(_text('Line two')).top, closeTo(sungTop, 0.01));
       expect(app.playing, isTrue);
       await t.pump(const Duration(seconds: 3));
     },
   );
 
   testWidgets(
-    'lyrics window: before the first timestamp line 0 is the top line in the current style',
+    'lyrics viewport: before the first timestamp line 0 is the anchor in the current style',
     (t) async {
       // Position 3 s is before the first timestamp (0:25 / 0:40).
       t.view.physicalSize = const Size(1280, 720);
@@ -1253,17 +1345,22 @@ void main() {
       app.openNowPlaying(NpTab.lyrics);
       await settle(t);
       expect(app.lyricIndex, -1);
-      // Line 0 is at the top, rendered with the current (big) style; line 1
-      // follows below.
+      // Line 0 is the anchor at the focal anchor, rendered in the current
+      // (big) style; line 1 follows below.
       final first = t.widget<CjkText>(_text('First later'));
-      expect(first.style!.fontSize, closeTo(720 * 0.072, 0.01));
-      final slot = 720 * 0.072 * 1.87;
-      final lyricsTop = (720 - slot * 5) / 2;
+      expect(
+        first.style!.fontSize,
+        closeTo(NpLyricsView.activeMainSizeFor(720), 0.01),
+      );
       expect(
         t.getRect(_text('First later')).top,
-        closeTo(lyricsTop + slot * 0.08, 1.0),
+        closeTo(NpLyricsView.focalFactor * 720, 1.0),
       );
       expect(_text('Second later'), findsOneWidget);
+      expect(
+        t.getRect(_text('Second later')).top,
+        greaterThan(t.getRect(_text('First later')).bottom),
+      );
       await t.pump(const Duration(seconds: 3));
     },
   );
@@ -1283,7 +1380,7 @@ void main() {
       expect(app.playing, isFalse);
       expect(tvLyricSelection, isNull);
       expect(tvControlsShown, isFalse);
-      expect(find.byKey(const ValueKey('tv-np-controls')), findsNothing);
+      expect(controlsOpacity(t), 0);
       expect(app.position, 12);
       await t.pump(const Duration(seconds: 3));
     },
@@ -1370,10 +1467,10 @@ void main() {
       await press(t, LogicalKeyboardKey.arrowUp);
       expect(tvScrubberFocused, isTrue);
       expect(tvFocusedControl, 'scrubber');
-      expect(find.byKey(const ValueKey('tv-np-scrub-thumb')), findsOneWidget);
+      expect(find.byKey(const ValueKey('np-progress-thumb')), findsOneWidget);
       // The line stays visible with its time labels while focused.
       expect(find.byKey(const ValueKey('tv-np-progress')), findsOneWidget);
-      expect(find.byKey(const ValueKey('tv-np-elapsed')), findsOneWidget);
+      expect(find.byKey(const ValueKey('np-progress-elapsed')), findsOneWidget);
 
       // UP at the top edge stays on the line.
       await press(t, LogicalKeyboardKey.arrowUp);
@@ -1383,7 +1480,7 @@ void main() {
       await press(t, LogicalKeyboardKey.arrowDown);
       expect(tvScrubberFocused, isFalse);
       expect(tvFocusedControl, 'tv-np-next');
-      expect(find.byKey(const ValueKey('tv-np-scrub-thumb')), findsNothing);
+      expect(find.byKey(const ValueKey('np-progress-thumb')), findsNothing);
       await t.pump(const Duration(seconds: 8));
     },
   );
@@ -1469,7 +1566,7 @@ void main() {
       await t.pump();
       expect(app.playing, isTrue);
       expect(app.isLiked, isFalse);
-      expect(find.byKey(const ValueKey('tv-np-like-burst')), findsNothing);
+      expect(heartBurst(t), isFalse);
       expect(tvControlsShown, isTrue);
       app.pause();
       await t.pump();
@@ -1552,14 +1649,14 @@ void main() {
       expect(app.playing, isFalse); // long OK never toggles play
       expect(tvLikeProgress, 0);
       expect(heartState(t), 'heart-filled'); // solid heart
-      expect(find.byKey(const ValueKey('tv-np-like-burst')), findsOneWidget);
+      expect(heartBurst(t), isTrue);
       // Releasing afterwards does not activate the focused button either.
       await t.sendKeyUpEvent(LogicalKeyboardKey.select);
       await t.pump();
       expect(app.isLiked, isTrue);
       expect(app.playing, isFalse);
       await t.pump(const Duration(milliseconds: 700));
-      expect(find.byKey(const ValueKey('tv-np-like-burst')), findsNothing);
+      expect(heartBurst(t), isFalse);
       expect(tvControlsShown, isTrue);
       expect(app.isLiked, isTrue);
 
@@ -1576,7 +1673,7 @@ void main() {
       expect(tvLikeProgress, 0);
       expect(heartState(t), 'heart'); // back to the outline
       await t.pump(const Duration(milliseconds: 60));
-      expect(find.byKey(const ValueKey('tv-np-like-burst')), findsNothing);
+      expect(heartBurst(t), isFalse);
       await t.sendKeyUpEvent(LogicalKeyboardKey.select);
       await t.pump();
       expect(tvControlsShown, isTrue);
@@ -1836,14 +1933,14 @@ void main() {
     await t.pump();
     expect(app.isLiked, isTrue);
     await t.pump(const Duration(milliseconds: 80));
-    expect(find.byKey(const ValueKey('tv-np-like-burst')), findsOneWidget);
+    expect(heartBurst(t), isTrue);
     await t.pump(const Duration(milliseconds: 600));
-    expect(find.byKey(const ValueKey('tv-np-like-burst')), findsNothing);
+    expect(heartBurst(t), isFalse);
     await t.tap(find.byKey(const ValueKey('tv-np-heart')));
     await t.pump();
     expect(app.isLiked, isFalse);
     await t.pump(const Duration(milliseconds: 80));
-    expect(find.byKey(const ValueKey('tv-np-like-burst')), findsNothing);
+    expect(heartBurst(t), isFalse);
 
     // Play resumes; the controls hide 5 s later.
     await t.tap(find.byKey(const ValueKey('tv-np-play')));
@@ -1945,8 +2042,9 @@ void main() {
     expect(_text('第二行歌词'), findsOneWidget);
     expect(_text('Line two translated'), findsOneWidget);
     expect(_text('Line three translated'), findsOneWidget);
-    // Top-aligned: row 1 is the sung line; rows 2/3 follow; row 0 is not.
-    expect(_text('Line one translated'), findsNothing);
+    // Focal viewport: row 1 is the anchor; rows 2/3 follow below and row 0
+    // (with its translation) sits above it.
+    expect(_text('Line one translated'), findsOneWidget);
     await t.pump(const Duration(seconds: 3));
   });
 
@@ -2075,13 +2173,14 @@ void main() {
       expect(hintStyle.fontSize, greaterThanOrEqualTo(16));
       expect(hintStyle.fontWeight, w600);
       expect(hintStyle.color!.a, closeTo(0.78, 0.01));
-      // Under the artist line, aligned with the artist text (which is
-      // indented past the now-playing badge next to the cover).
+      // Under the artist line, aligned with the artist text, which now
+      // starts flush with the cover's left edge (the band indicator sits
+      // beside the artist instead of a leading badge).
       final artist = t.getRect(_text('测试歌手'));
       final hintRect = t.getRect(hint);
       expect(hintRect.top, greaterThanOrEqualTo(artist.bottom));
       expect(hintRect.left, closeTo(artist.left, 0.5));
-      expect(hintRect.left, greaterThan(t.getRect(find.byType(Cover)).left));
+      expect(hintRect.left, closeTo(t.getRect(find.byType(Cover)).left, 0.5));
 
       // Short OK raises the controls and drops the hint.
       await t.sendKeyEvent(LogicalKeyboardKey.select);
@@ -2245,34 +2344,55 @@ void main() {
   );
 
   testWidgets(
-    'lyrics: non-current rows carry a slight blur; the sung line stays crisp',
+    'lyrics: non-current rows are blurred stepwise by distance; the sung line and the picked line stay crisp',
     (t) async {
       await open(t);
-      // Top-aligned: rows 1 (sung, current, no blur), 2 and 3 (blurred);
-      // row 0 is past and not built.
-      expect(find.byKey(const ValueKey('tv-np-blur-0')), findsNothing);
-      expect(find.byKey(const ValueKey('tv-np-blur-1')), findsNothing);
-      expect(find.byKey(const ValueKey('tv-np-blur-2')), findsOneWidget);
-      expect(find.byKey(const ValueKey('tv-np-blur-3')), findsOneWidget);
-      // Lightweight per-row ImageFiltered (not a BackdropFilter), still small.
-      expect(find.byType(ImageFiltered), findsNWidgets(2));
+      // Anchor = line 1 (sung): rows 0 and 2 are distance 1, row 3 is
+      // distance 2 → all blurred; the sung line has no blur wrapper.
+      expect(find.byKey(const ValueKey('np-lyric-blur-1')), findsNothing);
+      expect(find.byKey(const ValueKey('np-lyric-blur-0')), findsOneWidget);
+      expect(find.byKey(const ValueKey('np-lyric-blur-2')), findsOneWidget);
+      expect(find.byKey(const ValueKey('np-lyric-blur-3')), findsOneWidget);
+      expect(find.byType(ImageFiltered), findsNWidgets(3));
       expect(find.byType(BackdropFilter), findsNothing);
-      expect(_text('Line one'), findsNothing);
+      // Stepwise sigma: the nearest rows keep the base level (neighbour size
+      // × tvLyricBlurFactor), further rows step ×1.7 / ×2.4 / ×3, capped at
+      // 3 px.
+      const h = 720.0;
+      final n =
+          NpLyricsView.activeMainSizeFor(h) * NpLyricsView.neighbourScale;
+      final base = npLyricBlurSigma(1, n, factor: tvLyricBlurFactor);
+      expect(base, closeTo(n * tvLyricBlurFactor, 0.0001));
+      expect(base, greaterThanOrEqualTo(0.9)); // at least our old level
+      expect(
+        npLyricBlurSigma(2, n, factor: tvLyricBlurFactor),
+        closeTo(base * 1.7, 0.0001),
+      );
+      expect(
+        npLyricBlurSigma(3, n, factor: tvLyricBlurFactor),
+        closeTo(base * 2.4, 0.0001),
+      );
+      expect(
+        npLyricBlurSigma(4, n, factor: tvLyricBlurFactor),
+        closeTo(base * 3.0, 0.0001),
+      );
+      expect(npLyricBlurSigma(5, n, factor: tvLyricBlurFactor), base * 3.0);
+      expect(npLyricBlurSigma(4, 40, factor: tvLyricBlurFactor), 3.0); // cap
+      expect(npLyricBlurSigma(0, n, factor: tvLyricBlurFactor), 0);
       expect(_text('Line two'), findsOneWidget);
 
-      // A picked line switches to the centred 5-row window around the pick
-      // (lines 0..3 here): the picked line keeps a blurred wrapper (half
-      // sigma), stays readable and marked; the sung line stays crisp.
+      // A picked line (DOWN → line 2) is the anchor: it stays crisp and gets
+      // the marker + backdrop; the sung line is still crisp; line 0 (now
+      // distance 2) and line 3 (distance 1) are blurred.
       await press(t, LogicalKeyboardKey.arrowDown);
+      await t.pump(const Duration(milliseconds: 300));
       expect(tvLyricSelection, 2);
-      expect(find.byKey(const ValueKey('tv-np-blur-0')), findsOneWidget);
-      expect(find.byKey(const ValueKey('tv-np-blur-1')), findsNothing); // sung
-      expect(
-        find.byKey(const ValueKey('tv-np-blur-2')),
-        findsOneWidget,
-      ); // picked
-      expect(find.byKey(const ValueKey('tv-np-blur-3')), findsOneWidget);
+      expect(find.byKey(const ValueKey('np-lyric-blur-0')), findsOneWidget);
+      expect(find.byKey(const ValueKey('np-lyric-blur-1')), findsNothing);
+      expect(find.byKey(const ValueKey('np-lyric-blur-2')), findsNothing);
+      expect(find.byKey(const ValueKey('np-lyric-blur-3')), findsOneWidget);
       expect(find.byKey(const ValueKey('tv-np-lyric-sel')), findsOneWidget);
+      expect(find.byKey(const ValueKey('np-lyrics-picked')), findsOneWidget);
       expect(_text('Line three'), findsOneWidget);
       expect(_text('Line one'), findsOneWidget);
       await t.pump(const Duration(seconds: 3));
@@ -2280,103 +2400,94 @@ void main() {
   );
 
   testWidgets(
-    'background: bright chromatic wash (vertical base + radial glow to alpha 0), neutral dark for B&W, no diagonal seam',
+    'background: cover-sampled blurred backdrop (NpBackdrop) with a bottom vignette; no gradient wash, no live blur',
     (t) async {
-      double lum(Color c) => HSLColor.fromColor(c).lightness;
-
-      // Colour covers: bright, saturated top → deeper bottom, never pure
-      // white, no clipping.
-      final color = tvAmbientLayers(
-        const CoverPalette(
-          dominant: Color(0xFFE04A2F), // vivid orange-red
-          deep: Color(0xFF7A1F12),
-          card: Color(0xFF7A1F12),
-          onCard: Color(0xFFFFFFFF),
-        ),
-      );
-      expect(color.base.begin, Alignment.topCenter);
-      expect(color.base.end, Alignment.bottomCenter);
-      for (final c in color.base.colors) {
-        expect(c.a, 1.0); // opaque base layers: nothing double-darkens
-        expect(lum(c), lessThanOrEqualTo(tvAmbientMaxLightness));
-        expect(lum(c), lessThan(0.9)); // never pure white
-        expect(HSLColor.fromColor(c).saturation, greaterThan(0.4));
-        expect(HSLColor.fromColor(c).saturation, lessThan(0.9));
-      }
-      expect(lum(color.base.colors.first), inInclusiveRange(0.4, 0.55));
-      expect(lum(color.base.colors[1]), inInclusiveRange(0.26, 0.38));
-      expect(lum(color.base.colors.last), inInclusiveRange(0.15, 0.25));
-      final rg = color.glow;
-      expect(rg, isA<RadialGradient>());
-      final glow = rg;
-      expect(lum(glow.colors.first), inInclusiveRange(0.55, 0.72));
-      expect(glow.colors.first.a, greaterThan(0.5));
-      expect(glow.colors.last.a, 0.0); // glow fades to fully transparent
-      expect(glow.colors[1].a, lessThan(glow.colors.first.a));
-      expect(glow.colors[1].a, greaterThan(0.0));
-
-      // A cool cover gets a bright blue-ish wash too (hue kept, slight drift).
-      final blue = tvAmbientLayers(
-        const CoverPalette(
-          dominant: Color(0xFF2F6FE0),
-          deep: Color(0xFF122A7A),
-          card: Color(0xFF122A7A),
-          onCard: Color(0xFFFFFFFF),
-        ),
-      );
-      final h0 = HSLColor.fromColor(blue.base.colors.first).hue;
-      final h2 = HSLColor.fromColor(blue.base.colors.last).hue;
-      expect(h0, inInclusiveRange(190, 250));
-      expect((h2 - h0).abs(), greaterThan(5)); // slight hue drift
-      expect(lum(blue.base.colors.first), greaterThanOrEqualTo(0.4));
-
-      // Black & white cover: neutral dark, slightly lighter than before.
-      final mono = tvAmbientLayers(CoverPalette.fallback);
-      expect(lum(mono.base.colors.first), inInclusiveRange(0.15, 0.24));
-      expect(lum(mono.base.colors.last), lessThanOrEqualTo(0.1));
-      for (final c in mono.base.colors) {
-        expect(HSLColor.fromColor(c).saturation, lessThan(0.1));
-      }
-
-      // On the page: only vertical gradients (base + vignette) and a radial
-      // glow — no diagonal gradient anywhere, no BackdropFilter.
       await open(t);
-      final grads = <Gradient>[];
-      for (final w in t.widgetList<DecoratedBox>(
-        find.descendant(
-          of: find.byType(TvNowPlaying),
-          matching: find.byType(DecoratedBox),
-        ),
-      )) {
-        final d = w.decoration;
-        if (d is BoxDecoration && d.gradient != null) grads.add(d.gradient!);
-      }
-      expect(grads, isNotEmpty);
-      for (final g in grads) {
-        if (g is LinearGradient) {
-          expect(g.begin, Alignment.topCenter, reason: '$g');
-          expect(g.end, Alignment.bottomCenter, reason: '$g');
-        } else if (g is RadialGradient) {
-          expect(g.colors.last.a, 0.0);
-        }
-      }
+      final backdrop = find.byType(NpBackdrop);
+      expect(backdrop, findsOneWidget);
+      final bd = t.widget<NpBackdrop>(backdrop);
+      expect(bd.coverId, app.track.cover);
+      expect(bd.bottomVignette, isTrue);
+      expect(find.byKey(const ValueKey('np-backdrop')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('np-backdrop-vignette')),
+        findsOneWidget,
+      );
+      // Behind the whole page.
+      final rect = t.getRect(find.byKey(const ValueKey('np-backdrop')));
+      expect(rect.left, 0);
+      expect(rect.top, 0);
+      expect(rect.width, 1280);
+      expect(rect.height, 720);
+      // Tests have no cover image: the flat placeholder shows until a bitmap
+      // resolves, and there is never a BackdropFilter or ambient gradient.
+      expect(
+        find.byKey(const ValueKey('np-backdrop-placeholder')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('np-backdrop-img')), findsNothing);
       expect(find.byType(BackdropFilter), findsNothing);
-      final base = t.widget<DecoratedBox>(
-        find.byKey(const ValueKey('tv-np-ambient-base')),
-      );
-      final glowBox = t.widget<DecoratedBox>(
-        find.byKey(const ValueKey('tv-np-ambient-glow')),
-      );
-      final bg = (base.decoration as BoxDecoration).gradient as LinearGradient;
-      expect(bg.begin, Alignment.topCenter);
-      expect(bg.end, Alignment.bottomCenter);
-      for (final c in bg.colors) {
-        expect(c.a, 1.0);
+      expect(find.byKey(const ValueKey('tv-np-ambient-base')), findsNothing);
+      expect(find.byKey(const ValueKey('tv-np-ambient-glow')), findsNothing);
+      expect(npBackdropPlaceholder, const Color(0xFF5B596C));
+
+      // The bitmap pipeline (npBlurBackdropRgba: 3× box blur r=10 then a
+      // tone-map that desaturates, darkens and lifts to ≥ 45): pure red
+      // keeps its channel order, never clips to white, stays opaque.
+      final px = Uint8List(4 * 4 * 4);
+      for (var i = 0; i < 16; i++) {
+        px[i * 4] = 255;
+        px[i * 4 + 1] = 0;
+        px[i * 4 + 2] = 0;
+        px[i * 4 + 3] = 255;
       }
-      final pageGlow =
-          (glowBox.decoration as BoxDecoration).gradient as RadialGradient;
-      expect(pageGlow.colors.first.a, greaterThan(0.5));
-      expect(pageGlow.colors.last.a, 0.0);
+      final out = npBlurBackdropRgba(px, 4);
+      expect(out.length, 4 * 4 * 4);
+      expect(out[3], 255); // opaque
+      expect(out[0], greaterThan(out[1])); // red stays dominant
+      expect(out[1], greaterThanOrEqualTo(45)); // lifted floor
+      expect(out[0], lessThan(255)); // never pure white
+      for (var i = 0; i < 16; i++) {
+        expect(out[i * 4 + 3], 255);
+      }
+      await t.pump(const Duration(seconds: 3));
+    },
+  );
+
+  testWidgets(
+    'artist line: the now-playing band indicator (NpBandIndicator) sits beside the artist and is static under reduceMotion',
+    (t) async {
+      await open(t);
+      final band = find.byKey(const ValueKey('tv-np-band'));
+      expect(band, findsOneWidget);
+      expect(find.byType(NpBandIndicator), findsOneWidget);
+      final artist = t.getRect(_text('测试歌手'));
+      final bandRect = t.getRect(band);
+      expect(bandRect.left, greaterThan(artist.right));
+      expect(bandRect.center.dy, closeTo(artist.center.dy, 2.0));
+      final w = t.widget<NpBandIndicator>(band);
+      expect(w.playing, isTrue);
+      // reduceMotion (TV default): static pattern, no ticker.
+      expect(reduceMotion, isTrue);
+      NpBandPainter painter() => t
+          .widgetList<CustomPaint>(
+            find.descendant(of: band, matching: find.byType(CustomPaint)),
+          )
+          .map((c) => c.painter)
+          .whereType<NpBandPainter>()
+          .first;
+      expect(painter().levels, [0.55, 0.9, 0.4]);
+      // Pause at rest (long OK): the bars collapse to the rest dashes.
+      await hold(t, LogicalKeyboardKey.select, ms: 650);
+      await t.pump(const Duration(milliseconds: 300));
+      expect(app.playing, isFalse);
+      expect(t.widget<NpBandIndicator>(band).playing, isFalse);
+      expect(painter().levels, [0.0, 0.0, 0.0]);
+      // Resume: the pattern is back.
+      await hold(t, LogicalKeyboardKey.select, ms: 650);
+      await t.pump(const Duration(milliseconds: 300));
+      expect(app.playing, isTrue);
+      expect(painter().levels, [0.55, 0.9, 0.4]);
       await t.pump(const Duration(seconds: 3));
     },
   );
