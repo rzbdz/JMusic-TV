@@ -32,7 +32,7 @@ import 'package:yesplaymusic/tv_input.dart' show installTvInput;
 import 'package:yesplaymusic/state.dart';
 import 'package:yesplaymusic/tv.dart';
 import 'package:yesplaymusic/ui.dart'
-    show PlayPill, Tap, TextTabs, TvFocusSelectHighlight;
+    show BackBtn, PlayPill, Tap, TextTabs, TvFocusSelectHighlight;
 
 import '../pages/pages_smoke_test.dart' show appFor, prepareEnv;
 
@@ -1295,6 +1295,57 @@ void main() {
     expect(app.path, AppState.remoteRoute('playlist', 'demo', 'pl1'));
     expect(app.index, 0);
     await t.pump(const Duration(seconds: 3));
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('TV artist page: only one Back button is focusable at a time', (
+    t,
+  ) async {
+    final app = AppState()..clearQueue();
+    addTearDown(app.dispose);
+    app.sources.add(_DemoSource());
+    app.setSource('demo');
+    await boot(t, app);
+    app.go(AppState.remoteRoute('artist', 'demo', 'ar1'));
+    await _frames(t, 12);
+    await _waitFor(t, find.byType(ArtistPage));
+    await _frames(t, 12);
+    expect(find.byType(BackBtn), findsNWidgets(2));
+
+    // A Back button counts as focusable unless an ExcludeFocus(excluding:
+    // true) sits above it (the hidden sticky bar, or the scrolled-away
+    // header). The sticky one is the Back inside the AnimatedSlide bar.
+    List<bool> focusableBacks() {
+      final out = <bool>[];
+      for (final e in find.byType(BackBtn).evaluate()) {
+        var excluded = false;
+        e.visitAncestorElements((a) {
+          final w = a.widget;
+          if (w is ExcludeFocus && w.excluding) {
+            excluded = true;
+            return false;
+          }
+          return true;
+        });
+        if (excluded) continue;
+        out.add(e.findAncestorWidgetOfExactType<AnimatedSlide>() != null);
+      }
+      return out;
+    }
+
+    // At the top the sticky bar is hidden: only the header Back is focusable.
+    expect(focusableBacks(), [false]);
+
+    // Scroll past the avatar: the sticky bar appears, the header Back
+    // scrolls away and leaves the focus tree; only the sticky Back stays.
+    await t.drag(find.byType(SingleChildScrollView), const Offset(0, -420));
+    await _frames(t, 12);
+    expect(focusableBacks(), [true]);
+
+    // Scrolling back to the top swaps them again.
+    await t.drag(find.byType(SingleChildScrollView), const Offset(0, 420));
+    await _frames(t, 12);
+    expect(focusableBacks(), [false]);
     expect(t.takeException(), isNull);
   });
 

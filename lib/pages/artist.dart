@@ -242,7 +242,12 @@ class _ArtistPageState extends State<ArtistPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  BackBtn(onTap: app.back),
+                  // While the sticky bar is shown this button has scrolled
+                  // off-screen; exclude it so only one Back stays focusable.
+                  ExcludeFocus(
+                    excluding: _sticky,
+                    child: BackBtn(onTap: app.back),
+                  ),
                   const SizedBox(height: 32),
                   FadeIn(
                     child: _m
@@ -412,46 +417,52 @@ class _ArtistPageState extends State<ArtistPage> {
           right: 0,
           top: 0,
           height: 80,
-          child: IgnorePointer(
-            ignoring: !_sticky,
-            child: AnimatedOpacity(
-              duration: const Duration(milliseconds: 180),
-              opacity: _sticky ? 1 : 0,
-              child: AnimatedSlide(
+          // Hidden sticky bar must not be a second focus stop (the page
+          // header keeps its own Back button); it joins the focus tree
+          // only while the bar is actually shown.
+          child: ExcludeFocus(
+            excluding: !_sticky,
+            child: IgnorePointer(
+              ignoring: !_sticky,
+              child: AnimatedOpacity(
                 duration: const Duration(milliseconds: 180),
-                offset: Offset(0, _sticky ? 0 : -12 / 80),
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: P.ground,
-                    border: Border(bottom: BorderSide(color: P.line)),
-                  ),
-                  child: Stack(
-                    children: [
-                      const Positioned.fill(child: DragWindow()),
-                      Positioned.fill(
-                        child: Padding(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: _m ? 16 : 40,
-                          ),
-                          child: Row(
-                            children: [
-                              BackBtn(onTap: app.back),
-                              const SizedBox(width: 12),
-                              Cover(d.avatar, w: 40, h: 40, r: 20),
-                              const SizedBox(width: 12),
-                              Flexible(
-                                child: tx(d.name, 20, w: w800, f: F.wide),
-                              ),
-                              // Phones keep the bar to back, avatar and name
-                              if (!_m) ...[
-                                const Spacer(),
-                                actions(40),
+                opacity: _sticky ? 1 : 0,
+                child: AnimatedSlide(
+                  duration: const Duration(milliseconds: 180),
+                  offset: Offset(0, _sticky ? 0 : -12 / 80),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: P.ground,
+                      border: Border(bottom: BorderSide(color: P.line)),
+                    ),
+                    child: Stack(
+                      children: [
+                        const Positioned.fill(child: DragWindow()),
+                        Positioned.fill(
+                          child: Padding(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: _m ? 16 : 40,
+                            ),
+                            child: Row(
+                              children: [
+                                BackBtn(onTap: app.back),
+                                const SizedBox(width: 12),
+                                Cover(d.avatar, w: 40, h: 40, r: 20),
+                                const SizedBox(width: 12),
+                                Flexible(
+                                  child: tx(d.name, 20, w: w800, f: F.wide),
+                                ),
+                                // Phones keep the bar to back, avatar and name
+                                if (!_m) ...[
+                                  const Spacer(),
+                                  actions(40),
+                                ],
                               ],
-                            ],
+                            ),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
