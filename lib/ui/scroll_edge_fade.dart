@@ -1,6 +1,17 @@
 // Soft gradient fade at the scrollable edges of a list or scroll view.
-// Uses ShaderMask(BlendMode.dstIn) so it blends cleanly over any background
-// (dark/light theme, album cover color, frosted surfaces) without solid-color seams.
+//
+// Two modes, picked by [ScrollEdgeFade.controller]:
+//
+// * Overlay mode (`controller != null`, used on the TV): a cheap [IgnorePointer]
+//   overlay of two background-coloured gradients, [ScrollEdgeFade.extent] logical
+//   pixels deep, shown only while the controller reports content beyond that
+//   edge. It listens to the controller (no per-frame ticker) and paints no
+//   blur, ShaderMask or BackdropFilter, so it also works when reduceMotion is
+//   on (the TV default).
+// * Mask mode (`controller == null`, the original behaviour used by desktop /
+//   phone pages): [ShaderMask] with [BlendMode.dstIn] so it blends cleanly
+//   over any background (dark/light theme, album cover color, frosted
+//   surfaces) without solid-color seams.
 
 import 'dart:math' as math;
 
@@ -8,6 +19,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 import '../motion.dart';
+import '../theme.dart';
 
 /// Wraps a scrollable widget and fades its start and/or end edges whenever
 /// there is scrollable content overflowing past that edge.
@@ -22,7 +34,10 @@ class ScrollEdgeFade extends StatefulWidget {
     this.fadeStart = true,
     this.fadeEnd = true,
     this.fadeSize = 24,
-  });
+    this.controller,
+    this.extent = 20,
+    this.color,
+  }) : assert(extent >= 0);
 
   final Widget child;
   final Axis axis;
@@ -31,12 +46,31 @@ class ScrollEdgeFade extends StatefulWidget {
   /// when scrolled past the start.
   final bool fadeStart;
 
-  /// Whether the trailing edge (bottom for vertical, right for horizontal)
-  /// fades when more content lies beyond the viewport.
+  /// Whether the trailing edge (bottom for vertical, right for horizontal) fades
+  /// when more content lies beyond the viewport.
   final bool fadeEnd;
 
-  /// Maximum width/height of the fade gradient in logical pixels.
+  /// Maximum width/height of the mask-mode fade gradient in logical pixels.
   final double fadeSize;
+
+  /// Scroll controller for the cheap overlay mode. When non-null the fades are
+  /// painted as background-coloured gradient overlays gated by this
+  /// controller's position instead of the [ShaderMask] of the mask mode, so
+  /// they work on the TV where reduceMotion is on.
+  final ScrollController? controller;
+
+  /// Depth of the overlay-mode edge fades in logical pixels.
+  final double extent;
+
+  /// Colour the overlay-mode fades blend into; defaults to the page background
+  /// ([P.ground]). A translucent colour (e.g. black at 60 %) gives a
+  /// transparent-to-black fade that also sits well over a cover wash.
+  final Color? color;
+
+  /// Keys of the two overlay-mode gradient bands (for tests and hit-free
+  /// lookup). Mask mode draws no such widgets.
+  static const startFadeKey = ValueKey('scroll-edge-fade-start');
+  static const endFadeKey = ValueKey('scroll-edge-fade-end');
 
   static const _opaque = Color(0xFFFFFFFF);
 
@@ -102,6 +136,12 @@ class ScrollEdgeFadeState extends State<ScrollEdgeFade> {
   ({double start, double end}) _pending = (start: 0.0, end: 0.0);
   bool _scheduled = false;
 
+  // Overlay mode (`widget.controller != null`): whether content overflows past
+  // the leading / trailing edge right now.
+  bool _back = false;
+  bool _fwd = false;
+  bool _overlayQueued = false;
+
   /// Current effective fade strengths after applying [ScrollEdgeFade.fadeStart]
   /// and [ScrollEdgeFade.fadeEnd].
   ({double start, double end}) get effectiveEdges => (
@@ -109,21 +149,88 @@ class ScrollEdgeFadeState extends State<ScrollEdgeFade> {
     end: widget.fadeEnd ? _edges.value.end : 0.0,
   );
 
+  /// Overlay mode: whether the leading edge is currently faded.
+  bool get fadesStart =>
+      widget.controller != null && widget.fadeStart && _back;
+
+  /// Overlay mode: whether the trailing edge is currently faded.
+  bool get fadesEnd => widget.controller != null && widget.fadeEnd && _fwd;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller?.addListener(_syncOverlay);
+    if (widget.controller != null) {
+      // The controller is attached only after the first layout.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _syncOverlay();
+      });
+    }
+  }
+
   @override
   void didUpdateWidget(ScrollEdgeFade oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller?.removeListener(_syncOverlay);
+      widget.controller?.addListener(_syncOverlay);
+      if (widget.controller != null) {
+        _syncOverlay();
+      } else if (_back || _fwd) {
+        _back = false;
+        _fwd = false;
+      }
+    }
     if (oldWidget.fadeStart != widget.fadeStart ||
         oldWidget.fadeEnd != widget.fadeEnd ||
         oldWidget.fadeSize != widget.fadeSize ||
         oldWidget.axis != widget.axis) {
+      if (widget.controller != null) _syncOverlay();
       _recompute();
     }
   }
 
   @override
   void dispose() {
+    widget.controller?.removeListener(_syncOverlay);
     _edges.dispose();
     super.dispose();
+  }
+
+  /// Recomputes the overlay-mode flags from the controller's position. Called
+  /// on controller notifications and metrics changes; rebuilds only when an
+  /// edge flips (never per scroll frame).
+  void _applyOverlay() {
+    final c = widget.controller;
+    if (c == null) return;
+    var back = false, fwd = false;
+    if (c.hasClients) {
+      final p = c.position;
+      if (p.hasContentDimensions) {
+        back = widget.fadeStart && p.extentBefore > 0.5;
+        fwd = widget.fadeEnd && p.extentAfter > 0.5;
+      }
+    }
+    if (back == _back && fwd == _fwd) return;
+    setState(() {
+      _back = back;
+      _fwd = fwd;
+    });
+  }
+
+  void _syncOverlay() {
+    if (widget.controller == null || !mounted) return;
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      if (_overlayQueued) return;
+      _overlayQueued = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _overlayQueued = false;
+        if (mounted) _applyOverlay();
+      });
+      return;
+    }
+    _applyOverlay();
   }
 
   static bool _same(
@@ -170,8 +277,10 @@ class ScrollEdgeFadeState extends State<ScrollEdgeFade> {
 
   @override
   Widget build(BuildContext context) {
-    // TV (reduceMotion): the ShaderMask re-rasterizes the whole list on every
-    // scroll tick; draw the list without the edge fade instead.
+    if (widget.controller != null) return _buildOverlay(context);
+    // Mask mode (desktop / phone). TV (reduceMotion): the ShaderMask
+    // re-rasterizes the whole list on every scroll tick; draw the list without
+    // the edge fade instead.
     if (reduceMotion) return widget.child;
     return NotificationListener<ScrollNotification>(
       onNotification: (n) {
@@ -209,6 +318,65 @@ class ScrollEdgeFadeState extends State<ScrollEdgeFade> {
           },
         ),
       ),
+    );
+  }
+
+  Widget _buildOverlay(BuildContext context) {
+    final extent = widget.extent;
+    final showStart = fadesStart && extent > 0;
+    final showEnd = fadesEnd && extent > 0;
+    Widget child = NotificationListener<ScrollMetricsNotification>(
+      onNotification: (n) {
+        if (n.depth == 0 && n.metrics.axis == widget.axis) _syncOverlay();
+        return false;
+      },
+      child: widget.child,
+    );
+    if (!showStart && !showEnd) return child;
+    final base = widget.color ?? P.ground;
+    final vertical = widget.axis == Axis.vertical;
+    Widget band(bool leading) => DecoratedBox(
+      key: leading ? ScrollEdgeFade.startFadeKey : ScrollEdgeFade.endFadeKey,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: vertical ? Alignment.topCenter : Alignment.centerLeft,
+          end: vertical ? Alignment.bottomCenter : Alignment.centerRight,
+          // Leading: opaque background at the outer edge -> transparent.
+          // Trailing: transparent -> opaque background at the outer edge.
+          colors: leading
+              ? [base, base.withValues(alpha: 0)]
+              : [base.withValues(alpha: 0), base],
+        ),
+      ),
+    );
+    final start = vertical
+        ? Positioned(left: 0, right: 0, top: 0, height: extent, child: band(true))
+        : Positioned(left: 0, top: 0, bottom: 0, width: extent, child: band(true));
+    final end = vertical
+        ? Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: extent,
+            child: band(false),
+          )
+        : Positioned(
+            right: 0,
+            top: 0,
+            bottom: 0,
+            width: extent,
+            child: band(false),
+          );
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [
+        child,
+        Positioned.fill(
+          child: IgnorePointer(
+            child: Stack(children: [if (showStart) start, if (showEnd) end]),
+          ),
+        ),
+      ],
     );
   }
 }

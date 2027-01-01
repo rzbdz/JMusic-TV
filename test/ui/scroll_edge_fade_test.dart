@@ -1,5 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:yesplaymusic/motion.dart'
+    show debugSetReduceMotionPref, kReduceMotionAuto, kReduceMotionOn;
 import 'package:yesplaymusic/ui/scroll_edge_fade.dart';
 
 void main() {
@@ -396,6 +398,213 @@ void main() {
       expect(innerState.effectiveEdges.start, 1.0);
       expect(innerState.effectiveEdges.end, 0.0);
       expect(outerState.effectiveEdges.start, 0.0);
+    });
+  });
+
+  group('ScrollEdgeFade overlay mode (controller)', () {
+    Widget wrap(Widget child) => Directionality(
+      textDirection: TextDirection.ltr,
+      child: MediaQuery(
+        data: const MediaQueryData(size: Size(400, 300)),
+        child: Center(child: child),
+      ),
+    );
+
+    Widget scrollList(
+      ScrollController controller, {
+      Axis axis = Axis.vertical,
+      Color? color,
+      double extent = 20,
+    }) => wrap(
+      SizedBox(
+        width: 300,
+        height: 200,
+        child: ScrollEdgeFade(
+          controller: controller,
+          axis: axis,
+          extent: extent,
+          color: color,
+          child: ListView.builder(
+            controller: controller,
+            scrollDirection: axis,
+            itemCount: 20,
+            itemExtent: 40,
+            itemBuilder: (_, i) => Text('Item $i'),
+          ),
+        ),
+      ),
+    );
+
+    testWidgets('shows only the overflowing edge: top, middle, bottom', (
+      tester,
+    ) async {
+      final c = ScrollController();
+      addTearDown(c.dispose);
+      await tester.pumpWidget(scrollList(c));
+      await tester.pump();
+
+      final state = tester.state<ScrollEdgeFadeState>(
+        find.byType(ScrollEdgeFade),
+      );
+      expect(state.fadesStart, isFalse);
+      expect(state.fadesEnd, isTrue);
+      expect(find.byKey(ScrollEdgeFade.startFadeKey), findsNothing);
+      expect(find.byKey(ScrollEdgeFade.endFadeKey), findsOneWidget);
+      // Cheap overlay: no ShaderMask, wrapped in IgnorePointer.
+      expect(find.byType(ShaderMask), findsNothing);
+      expect(
+        find.ancestor(
+          of: find.byKey(ScrollEdgeFade.endFadeKey),
+          matching: find.byType(IgnorePointer),
+        ),
+        findsWidgets,
+      );
+
+      c.jumpTo(200);
+      await tester.pump();
+      expect(state.fadesStart, isTrue);
+      expect(state.fadesEnd, isTrue);
+      expect(find.byKey(ScrollEdgeFade.startFadeKey), findsOneWidget);
+      expect(find.byKey(ScrollEdgeFade.endFadeKey), findsOneWidget);
+
+      c.jumpTo(c.position.maxScrollExtent);
+      await tester.pump();
+      expect(state.fadesStart, isTrue);
+      expect(state.fadesEnd, isFalse);
+      expect(find.byKey(ScrollEdgeFade.startFadeKey), findsOneWidget);
+      expect(find.byKey(ScrollEdgeFade.endFadeKey), findsNothing);
+    });
+
+    testWidgets('horizontal axis fades the left / right edges', (tester) async {
+      final c = ScrollController();
+      addTearDown(c.dispose);
+      await tester.pumpWidget(scrollList(c, axis: Axis.horizontal));
+      await tester.pump();
+
+      final state = tester.state<ScrollEdgeFadeState>(
+        find.byType(ScrollEdgeFade),
+      );
+      expect(state.fadesStart, isFalse);
+      expect(state.fadesEnd, isTrue);
+      final endRect = tester.getRect(find.byKey(ScrollEdgeFade.endFadeKey));
+      expect(endRect.width, 20);
+      expect(endRect.height, 200);
+
+      c.jumpTo(150);
+      await tester.pump();
+      expect(state.fadesStart, isTrue);
+      expect(state.fadesEnd, isTrue);
+      final startRect = tester.getRect(find.byKey(ScrollEdgeFade.startFadeKey));
+      expect(startRect.width, 20);
+      expect(startRect.height, 200);
+      expect(endRect.right, closeTo(startRect.left + 300, 1e-6));
+
+      c.jumpTo(c.position.maxScrollExtent);
+      await tester.pump();
+      expect(state.fadesStart, isTrue);
+      expect(state.fadesEnd, isFalse);
+      expect(find.byKey(ScrollEdgeFade.endFadeKey), findsNothing);
+    });
+
+    testWidgets('paints background-coloured gradients of the given extent', (
+      tester,
+    ) async {
+      final c = ScrollController();
+      addTearDown(c.dispose);
+      const col = Color(0xFF112233);
+      await tester.pumpWidget(scrollList(c, color: col, extent: 20));
+      await tester.pump();
+
+      final endBox = tester.widget<DecoratedBox>(
+        find.byKey(ScrollEdgeFade.endFadeKey),
+      );
+      final g = (endBox.decoration as BoxDecoration).gradient as LinearGradient;
+      expect(g.colors.first, col.withValues(alpha: 0));
+      expect(g.colors.last, col);
+      expect(g.end, Alignment.bottomCenter);
+      expect(
+        tester.getSize(find.byKey(ScrollEdgeFade.endFadeKey)).height,
+        20,
+      );
+
+      c.jumpTo(200);
+      await tester.pump();
+      final startBox = tester.widget<DecoratedBox>(
+        find.byKey(ScrollEdgeFade.startFadeKey),
+      );
+      final gs =
+          (startBox.decoration as BoxDecoration).gradient as LinearGradient;
+      expect(gs.colors.first, col);
+      expect(gs.colors.last, col.withValues(alpha: 0));
+      expect(gs.begin, Alignment.topCenter);
+    });
+
+    testWidgets('shows no fade bands while content fits', (tester) async {
+      final c = ScrollController();
+      addTearDown(c.dispose);
+      await tester.pumpWidget(
+        wrap(
+          SizedBox(
+            width: 300,
+            height: 200,
+            child: ScrollEdgeFade(
+              controller: c,
+              child: ListView(
+                controller: c,
+                children: const [SizedBox(height: 40), SizedBox(height: 40)],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.byKey(ScrollEdgeFade.startFadeKey), findsNothing);
+      expect(find.byKey(ScrollEdgeFade.endFadeKey), findsNothing);
+      expect(find.byType(ShaderMask), findsNothing);
+    });
+
+    testWidgets('overlay mode still fades when reduceMotion is on (TV)', (
+      tester,
+    ) async {
+      debugSetReduceMotionPref(kReduceMotionOn);
+      addTearDown(() => debugSetReduceMotionPref(kReduceMotionAuto));
+      final c = ScrollController();
+      addTearDown(c.dispose);
+      await tester.pumpWidget(scrollList(c));
+      await tester.pump();
+
+      expect(find.byKey(ScrollEdgeFade.endFadeKey), findsOneWidget);
+      expect(find.byType(ShaderMask), findsNothing);
+    });
+
+    testWidgets('fadeStart / fadeEnd flags gate the overlay bands', (
+      tester,
+    ) async {
+      final c = ScrollController();
+      addTearDown(c.dispose);
+      await tester.pumpWidget(
+        wrap(
+          SizedBox(
+            width: 300,
+            height: 200,
+            child: ScrollEdgeFade(
+              controller: c,
+              fadeStart: false,
+              child: ListView.builder(
+                controller: c,
+                itemCount: 20,
+                itemExtent: 40,
+                itemBuilder: (_, i) => Text('Item $i'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      c.jumpTo(200);
+      await tester.pump();
+      expect(find.byKey(ScrollEdgeFade.startFadeKey), findsNothing);
+      expect(find.byKey(ScrollEdgeFade.endFadeKey), findsOneWidget);
     });
   });
 }
