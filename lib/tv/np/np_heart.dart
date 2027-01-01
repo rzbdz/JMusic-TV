@@ -1,0 +1,300 @@
+// Adapted from AM for TV (MIT) — see THIRD_PARTY_NOTICES.md.
+//
+// Apple Music–style like heart for the TV Now Playing page (dark theme).
+// Vector-only (no images, no fonts), so it stays crisp at 1080p and every
+// other pixel density.
+//
+// Usage (what the integrator passes):
+//   liked  : app.isLiked.
+//   trace  : the raw long-press gesture progress v, 0 → 1 RISING, whatever the
+//            gesture will do (do NOT flip it to `1 - v` when liked).
+//              · liking   (liked=false): v rises 0 → 1. The outline dims to
+//                α0.30 and a bright `#FF2442` stroke sweeps from the bottom
+//                tip up the right side, over the top and down the left.
+//              · unliking (liked=true) : v rises 0 → 1. The solid fill fades
+//                to α(1 − v) while the same bright trace sweeps around; by
+//                v = 1 the heart is back to the plain resting outline, so the
+//                final `liked → false, trace → 0` is seamless.
+//            After the toggle lands pass trace back to 0.
+//   burst  : 0..1 burst clock, 0 when idle. Play 0 → 1 once when a like lands
+//            (particles + ring expanding from the centre to ~1.6× the heart
+//            box, fading out by 1). Pass 0 when idle or after it completes.
+//   onTap  : short OK / pointer tap → toggle the like immediately.
+//
+// Resting look: thin outline in `#F42850` (α0.90), stroke
+// `max(1.3, size * 0.050)` (1.6 px at size 32 — lighter than the old 2.2–2.6 k
+// stroke). Liked: flat solid fill in `#F42850`. The painter draws outside its
+// box for the burst, so NpHeart must not be clipped (no ClipRect here, and the
+// caller's slot should use `Clip.none` if it is a Stack; CustomPaint itself
+// never clips).
+
+import 'dart:math' as math;
+
+import 'package:flutter/widgets.dart';
+
+/// Reference Apple-Music heart red: resting outline and the solid liked fill.
+const Color npHeartRed = Color(0xFFF42850);
+
+/// Bright trace red: the lit part of the outline while OK is held.
+const Color npHeartFillRed = Color(0xFFFF2442);
+
+/// The heart silhouette fitted inside [rect]: 92% of its width, 86% of its
+/// height, centred. Starts at the bottom tip (the trace origin) and runs up
+/// the right side, over the top, down the left side and back to the tip.
+Path npHeartPath(Rect rect) {
+  final w = rect.width * NpHeartPainter.widthFactor;
+  final h = rect.height * NpHeartPainter.heightFactor;
+  final l = rect.left + (rect.width - w) / 2;
+  final t = rect.top + (rect.height - h) / 2;
+  double x(double u) => l + u * w;
+  double y(double v) => t + v * h;
+  return Path()
+    ..moveTo(x(0.5), y(1.0))
+    // Bottom tip → up the right side to the widest point.
+    ..cubicTo(x(0.56), y(0.93), x(1.0), y(0.70), x(1.0), y(0.32))
+    // Right side → right lobe.
+    ..cubicTo(x(1.0), y(0.13), x(0.86), y(0.0), x(0.68), y(0.0))
+    // Right lobe crown → centre cleft.
+    ..cubicTo(x(0.60), y(0.0), x(0.53), y(0.05), x(0.5), y(0.15))
+    // Centre cleft → left lobe crown.
+    ..cubicTo(x(0.47), y(0.05), x(0.40), y(0.0), x(0.32), y(0.0))
+    // Left lobe → left side.
+    ..cubicTo(x(0.14), y(0.0), x(0.0), y(0.13), x(0.0), y(0.32))
+    // Left side → bottom tip.
+    ..cubicTo(x(0.0), y(0.70), x(0.44), y(0.93), x(0.5), y(1.0))
+    ..close();
+}
+
+/// Paints the heart into the outer box `Size(size, size)`; the burst may paint
+/// outside that box. Fields are public so tests can inspect what was requested.
+class NpHeartPainter extends CustomPainter {
+  const NpHeartPainter({
+    required this.size,
+    required this.liked,
+    this.trace = 0.0,
+    this.burst = 0.0,
+  });
+
+  /// Outer box edge in logical pixels (the heart itself is smaller, see
+  /// [widthFactor] / [heightFactor]).
+  final double size;
+
+  /// True → solid filled (until/unless [trace] drains it).
+  final bool liked;
+
+  /// 0..1 long-press progress (see the file header for the exact contract).
+  final double trace;
+
+  /// 0..1 burst clock; 0 or 1 = no burst painted.
+  final double burst;
+
+  /// Heart width as a fraction of [size].
+  static const double widthFactor = 0.92;
+
+  /// Heart height as a fraction of [size].
+  static const double heightFactor = 0.86;
+
+  /// Overall opacity of the thin resting outline.
+  static const double restingOpacity = 0.90;
+
+  /// Opacity of the untraced outline while a trace is running.
+  static const double dimOpacity = 0.30;
+
+  /// The bright trace stroke is this much thicker than the resting outline.
+  static const double traceThickness = 1.15;
+
+  /// Resting outline stroke width for an outer box of [size] logical pixels.
+  static double strokeWidthFor(double size) => math.max(1.3, size * 0.050);
+
+  @override
+  void paint(Canvas canvas, Size canvasSize) {
+    final box = size > 0 ? size : canvasSize.shortestSide;
+    if (box <= 0) return;
+    final t = trace.clamp(0.0, 1.0).toDouble();
+    final b = burst.clamp(0.0, 1.0).toDouble();
+    final path = npHeartPath(Rect.fromLTWH(0, 0, box, box));
+    final sw = strokeWidthFor(box);
+
+    if (liked) {
+      if (t <= 0) {
+        // Liked at rest: flat solid fill in the reference red.
+        canvas.drawPath(path, Paint()..color = npHeartRed);
+      } else {
+        // Unliking drain: solid fades out while the bright trace sweeps the
+        // edge; the dim outline rises to the resting opacity so that t = 1
+        // looks exactly like the plain resting outline.
+        canvas.drawPath(
+          path,
+          Paint()..color = npHeartRed.withValues(alpha: 1.0 - t),
+        );
+        _outline(
+          canvas,
+          path,
+          npHeartRed.withValues(
+            alpha: dimOpacity + (restingOpacity - dimOpacity) * t,
+          ),
+          sw,
+        );
+        _traceStroke(
+          canvas,
+          path,
+          t,
+          npHeartFillRed.withValues(alpha: 1.0 - t),
+          sw * traceThickness,
+        );
+      }
+    } else if (t <= 0) {
+      // Resting: a single thin, slightly soft outline.
+      _outline(
+        canvas,
+        path,
+        npHeartRed.withValues(alpha: restingOpacity),
+        sw,
+      );
+    } else {
+      // Liking trace: dim full outline + bright lit segment from the tip.
+      _outline(canvas, path, npHeartRed.withValues(alpha: dimOpacity), sw);
+      _traceStroke(
+        canvas,
+        path,
+        t,
+        npHeartFillRed,
+        sw * traceThickness,
+      );
+    }
+
+    if (b > 0 && b < 1) _paintBurst(canvas, box, b);
+  }
+
+  void _outline(Canvas canvas, Path path, Color color, double width) {
+    canvas.drawPath(
+      path,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = width
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..color = color,
+    );
+  }
+
+  void _traceStroke(
+    Canvas canvas,
+    Path path,
+    double t,
+    Color color,
+    double width,
+  ) {
+    if (t <= 0) return;
+    // PathMetrics is single-pass: pull the first contour via its iterator.
+    final it = path.computeMetrics().iterator;
+    if (!it.moveNext()) return;
+    final metric = it.current;
+    final len = metric.length;
+    if (len <= 0) return;
+    final seg = metric.extractPath(0, len * t.clamp(0.0, 1.0));
+    canvas.drawPath(
+      seg,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = width
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..color = color,
+    );
+  }
+
+  /// Expanding ring + eight petals from the heart centre, reaching ~1.6× the
+  /// heart box at t = 1 and fading to nothing. Flat colours, no blur/Layer.
+  void _paintBurst(Canvas canvas, double box, double t) {
+    final c = Offset(box / 2, box / 2);
+    final inv = 1.0 - t;
+    final k = 1.0 - inv * inv * inv; // easeOutCubic
+    final fade = inv;
+
+    final ringR = box * (0.46 + 0.34 * k);
+    canvas.drawCircle(
+      c,
+      ringR,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = strokeWidthFor(box) * 1.3 * fade + 0.4
+        ..color = npHeartRed.withValues(alpha: 0.80 * fade),
+    );
+
+    for (var i = 0; i < 8; i++) {
+      final a = -math.pi / 2 + i * math.pi / 4;
+      final d = box * (0.40 + 0.38 * k);
+      final p = c + Offset(math.cos(a), math.sin(a)) * d;
+      final pr = box * 0.048 * (1.0 - 0.45 * k);
+      canvas.drawCircle(
+        p,
+        pr,
+        Paint()
+          ..color = (i.isEven ? npHeartFillRed : npHeartRed)
+              .withValues(alpha: fade),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant NpHeartPainter oldDelegate) =>
+      oldDelegate.size != size ||
+      oldDelegate.liked != liked ||
+      oldDelegate.trace != trace ||
+      oldDelegate.burst != burst;
+}
+
+/// The Now Playing like heart. [size] is the outer square box; the heart
+/// itself is ≈ size × 0.92 wide and ≈ size × 0.86 tall, centred. Pointer-only
+/// (tap to toggle); the remote long-press is handled by the page, which drives
+/// [trace] and [burst].
+class NpHeart extends StatelessWidget {
+  const NpHeart({
+    super.key,
+    required this.size,
+    required this.liked,
+    this.trace = 0.0,
+    this.burst = 0.0,
+    this.onTap,
+  });
+
+  /// Outer box edge in logical pixels.
+  final double size;
+
+  /// True → solid filled in [npHeartRed].
+  final bool liked;
+
+  /// 0..1 long-press gesture progress, rising 0 → 1 for both liking and
+  /// unliking; 0 = no gesture.
+  final double trace;
+
+  /// 0..1 one-shot burst clock when a like lands; 0 (or 1) = none.
+  final double burst;
+
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = size <= 0 ? 0.0 : size;
+    return GestureDetector(
+      key: const ValueKey('np-heart'),
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: SizedBox(
+        width: s,
+        height: s,
+        child: CustomPaint(
+          key: const ValueKey('np-heart-paint'),
+          size: Size(s, s),
+          painter: NpHeartPainter(
+            size: s,
+            liked: liked,
+            trace: trace,
+            burst: burst,
+          ),
+        ),
+      ),
+    );
+  }
+}
