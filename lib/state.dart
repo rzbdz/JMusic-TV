@@ -363,6 +363,19 @@ class AppState extends ChangeNotifier {
   );
   LyricMode lyricMode = LyricMode.both;
 
+  /// Explicit lyric-translation choice from the TV Now Playing Translate
+  /// button (`true` = show translations, `false` = hide); null means the
+  /// default for the current lyrics (off for English, on for other languages).
+  bool? lyricTranslation = _prefs()['lyric_trans'] as bool?;
+
+  /// Stores the explicit translation choice; null returns to the default.
+  void setLyricTranslation(bool? on) {
+    if (lyricTranslation == on) return;
+    lyricTranslation = on;
+    _savePrefs({'lyric_trans': on});
+    notifyListeners();
+  }
+
   void openNowPlaying([NpTab? tab]) {
     if (tab != null) npTab = tab;
     npOpen = true;

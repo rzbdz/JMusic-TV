@@ -20,18 +20,31 @@
 // - Back: clears the lyric pick when there is one (hideTvControls).
 //
 // Overlay shown (pill of buttons + progress scrubber above it)
-// - LEFT / RIGHT: previous / next track directly on the button row; while
-//   the scrubber holds the focus zone a short press seeks ±5 s and a long
-//   press still steps tracks;
-// - UP / DOWN: switch the focus zone between the Play/Pause row and the
-//   progress scrubber;
-// - short OK: Play/Pause on the row (the other buttons are pointer
-//   targets), nothing on the scrubber;
-// - long OK: toggle play/pause without activating anything;
+// Focus zones, cycled with UP / DOWN:
+//   Play/Pause row → progress scrubber → Like → Translate → Play/Pause row
+// (UP moves forward through that ring, DOWN backward; Translate is only in
+// the ring while the song has translated lyrics).
+// - LEFT / RIGHT: previous / next track in every zone except the scrubber;
+//   on the scrubber a short press seeks ±5 s and a hold past [tvLongOk]
+//   still steps tracks;
+// - short OK: Play/Pause on the Play/Pause row; nothing on the scrubber;
+//   toggles translation on the Translate zone; on the Like zone OK is the
+//   hold-to-like gesture below;
+// - long OK: toggles play/pause without activating anything — except on the
+//   Like zone, where holding OK fills the like ring;
+// - Like zone: hold OK for [tvLikeHold] — a ring around the heart fills
+//   clockwise while the heart fills bottom-up red (or drains when already
+//   liked); releasing early cancels; completing toggles like / unlike, and
+//   liking fires a short heart burst;
 // - Back / Escape: hide the overlay;
 // - while playing the overlay hides itself after [tvControlsAutoHide]
 //   without input; while paused it stays up until playback resumes or Back
 //   hides it.
+//
+// Translation: shown under the original lyric lines (smaller, dimmer) when
+// on. Default: off for English lyrics, on for other languages, falling back
+// to the UI language when the lyrics have no letters. The Translate button
+// stores an explicit on/off choice in the app prefs (AppState.lyricTranslation).
 
 import 'dart:async';
 import 'dart:math' as math;
@@ -57,6 +70,10 @@ const Duration tvControlsAutoHide = Duration(seconds: 5);
 /// short OK. Matches the app-wide long-press duration in tv_input.dart.
 const Duration tvLongOk = Duration(milliseconds: 550);
 
+/// Hold time of OK on the Like zone: the like ring fills from 0 to 1 over
+/// this duration and toggles like / unlike when it completes.
+const Duration tvLikeHold = Duration(milliseconds: 700);
+
 /// Whether the TV Now Playing controls overlay is visible.
 ///
 /// Shared with the app-wide remote key handling:
@@ -78,9 +95,14 @@ bool get tvNowPlayingActive => _active != null && _active!._open;
 /// Lyric line picked with UP/DOWN while the controls are hidden, or null.
 int? get tvLyricSelection => _active?._sel;
 
-/// Whether the overlay's progress scrubber holds the focus zone (UP/DOWN
-/// switches between the scrubber and the Play/Pause row).
-bool get tvScrubberFocused => _active?._scrubFocused ?? false;
+/// Whether the overlay's progress scrubber holds the focus zone.
+bool get tvScrubberFocused => _active?._zone == _Zone.scrubber;
+
+/// Whether the overlay's Like button holds the focus zone (hold OK to like).
+bool get tvLikeFocused => _active?._zone == _Zone.like;
+
+/// Whether the overlay's Translate button holds the focus zone.
+bool get tvTransFocused => _active?._zone == _Zone.trans;
 
 /// Shows the controls overlay on the Play/Pause row. Returns false when TV
 /// Now Playing is not on screen.
@@ -130,7 +152,11 @@ class TvNowPlaying extends StatefulWidget {
   State<TvNowPlaying> createState() => _TvNowPlayingState();
 }
 
-class _TvNowPlayingState extends State<TvNowPlaying> {
+/// Overlay focus zones, cycled with UP / DOWN (see the header comment).
+enum _Zone { row, scrubber, like, trans }
+
+class _TvNowPlayingState extends State<TvNowPlaying>
+    with TickerProviderStateMixin {
   /// Holds the focus for the whole page. The buttons and the scrubber are
   /// drawn, not focused: the remote's keys are decoded here so the same arrow
   /// keys can mean prev/next (or lyric scrolling) at rest and switch zones
@@ -146,8 +172,8 @@ class _TvNowPlayingState extends State<TvNowPlaying> {
   /// resumes or to keep the overlay up when it pauses.
   bool _wasPlaying = false;
 
-  /// Overlay focus zone: false = Play/Pause row, true = progress scrubber.
-  bool _scrubFocused = false;
+  /// Overlay focus zone (see [_Zone]).
+  _Zone _zone = _Zone.row;
 
   /// Lyric line picked with UP/DOWN while the controls are hidden; OK seeks
   /// to it. Null while the lyrics follow playback.
@@ -168,6 +194,20 @@ class _TvNowPlayingState extends State<TvNowPlaying> {
   Timer? _arrowTimer;
   bool _arrowHeld = false;
   bool _arrowLong = false;
+
+  // Like zone: holding OK fills the ring (0 → 1 over [tvLikeHold]) and the
+  // heart fills bottom-up; completing toggles like, releasing early cancels.
+  late final AnimationController _likeFill = AnimationController(
+    vsync: this,
+    duration: tvLikeHold,
+  )..addStatusListener(_onLikeFillStatus);
+  bool _likeDone = false;
+
+  // Short heart burst played when a like lands.
+  late final AnimationController _burst = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 520),
+  );
 
   // mpv ticks the position ~10 times a second, but the lyrics only change
   // with the sung line: listen to [AppState.pos] and rebuild only then.
@@ -227,6 +267,8 @@ class _TvNowPlayingState extends State<TvNowPlaying> {
     _okTimer?.cancel();
     _hideTimer?.cancel();
     _arrowTimer?.cancel();
+    _likeFill.dispose();
+    _burst.dispose();
     _pageNode.dispose();
     if (identical(_active, this)) {
       _active = null;
@@ -237,10 +279,11 @@ class _TvNowPlayingState extends State<TvNowPlaying> {
 
   void _setShown(bool v) {
     if (!mounted || _shown == v) return;
+    _cancelLikeFill();
     setState(() {
       _shown = v;
       if (v) {
-        _scrubFocused = false;
+        _zone = _Zone.row;
         _sel = null;
       }
     });
@@ -262,10 +305,47 @@ class _TvNowPlayingState extends State<TvNowPlaying> {
     _arrowLong = false;
   }
 
-  void _setScrub(bool v) {
-    if (_scrubFocused == v || !mounted) return;
+  /// Zones the overlay cycles through for the current lyrics.
+  List<_Zone> _zonesFor(List<LyricLine> lines) => [
+    _Zone.row,
+    _Zone.scrubber,
+    _Zone.like,
+    if (lines.any((l) => l.trans.isNotEmpty)) _Zone.trans,
+  ];
+
+  void _setZone(_Zone z) {
+    if (_zone == z || !mounted) return;
     _clearArrow();
-    setState(() => _scrubFocused = v);
+    _cancelLikeFill();
+    setState(() => _zone = z);
+  }
+
+  void _cycleZone(AppState app, {required bool forward}) {
+    final zones = _zonesFor(app.lyricLines);
+    var i = zones.indexOf(_zone);
+    if (i < 0) i = 0;
+    final n = zones.length;
+    _setZone(zones[(i + (forward ? 1 : n - 1)) % n]);
+  }
+
+  void _cancelLikeFill() {
+    _likeFill.stop();
+    if (_likeFill.value != 0) _likeFill.value = 0;
+    _likeDone = false;
+  }
+
+  /// The like ring reached 1.0 while OK is still held on the Like zone:
+  /// toggle like (firing the burst when liking) and clear the ring.
+  void _onLikeFillStatus(AnimationStatus status) {
+    if (status != AnimationStatus.completed) return;
+    final app = _posApp;
+    if (app == null || !_okHeld || !_shown || _zone != _Zone.like) return;
+    _likeDone = true;
+    final wasLiked = app.isLiked;
+    app.toggleLike();
+    _likeFill.value = 0;
+    if (!wasLiked) _burst.forward(from: 0);
+    _pokeIdle();
   }
 
   void _setSel(int? i) {
@@ -336,7 +416,7 @@ class _TvNowPlayingState extends State<TvNowPlaying> {
     KeyEvent e,
   ) {
     final left = key == LogicalKeyboardKey.arrowLeft;
-    if (_shown && _scrubFocused) {
+    if (_shown && _zone == _Zone.scrubber) {
       if (e is KeyDownEvent) {
         if (!_arrowHeld) {
           _arrowHeld = true;
@@ -393,7 +473,9 @@ class _TvNowPlayingState extends State<TvNowPlaying> {
   ) {
     if (e is KeyUpEvent) return KeyEventResult.handled;
     if (_shown) {
-      if (e is KeyDownEvent) _setScrub(!_scrubFocused);
+      if (e is KeyDownEvent) {
+        _cycleZone(app, forward: key == LogicalKeyboardKey.arrowUp);
+      }
       _pokeIdle();
       return KeyEventResult.handled;
     }
@@ -413,7 +495,9 @@ class _TvNowPlayingState extends State<TvNowPlaying> {
   }
 
   /// OK: short confirms, long toggles play/pause without activating anything.
+  /// On the Like zone OK is the hold-to-like gesture instead.
   KeyEventResult _onOk(AppState app, KeyEvent e) {
+    if (_shown && _zone == _Zone.like) return _onLikeOk(app, e);
     if (e is KeyDownEvent) {
       if (!_okHeld) {
         _okHeld = true;
@@ -453,22 +537,65 @@ class _TvNowPlayingState extends State<TvNowPlaying> {
         }
         return KeyEventResult.handled;
       }
-      if (!_scrubFocused) app.togglePlay();
+      switch (_zone) {
+        case _Zone.row:
+          app.togglePlay();
+        case _Zone.trans:
+          _toggleTranslation(app);
+        case _Zone.scrubber:
+        case _Zone.like:
+          break;
+      }
       _pokeIdle();
       return KeyEventResult.handled;
     }
     return KeyEventResult.handled;
   }
 
+  /// Like zone: OK down starts filling the ring; reaching 1.0 toggles like
+  /// (see [_onLikeFillStatus]); releasing early cancels without toggling.
+  KeyEventResult _onLikeOk(AppState app, KeyEvent e) {
+    if (e is KeyDownEvent) {
+      if (!_okHeld) {
+        _okHeld = true;
+        _likeDone = false;
+        _likeFill.forward(from: 0);
+      }
+      return KeyEventResult.handled;
+    }
+    if (e is KeyRepeatEvent) return KeyEventResult.handled;
+    if (e is KeyUpEvent) {
+      final held = _okHeld;
+      final done = _likeDone;
+      _okHeld = false;
+      _likeDone = false;
+      if (held && !done) _cancelLikeFill();
+      _pokeIdle();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.handled;
+  }
+
+  /// Flips translation on/off for the current song and remembers the choice.
+  void _toggleTranslation(AppState app) {
+    final on = _translationOn(
+      app,
+      app.lyricLines,
+      Localizations.maybeLocaleOf(context)?.languageCode ?? 'en',
+    );
+    app.setLyricTranslation(!on);
+  }
+
   @override
   Widget build(BuildContext context) {
     final app = context.app;
     final t = app.track;
+    final uiLang = Localizations.maybeLocaleOf(context)?.languageCode ?? 'en';
     final wasOpen = _open;
     _open = app.npOpen;
     if (_open && !wasOpen) {
       _sel = null;
-      _scrubFocused = false;
+      _zone = _Zone.row;
     }
     if (!_open) _sel = null;
     if (_trackKey != t.key) {
@@ -481,6 +608,9 @@ class _TvNowPlayingState extends State<TvNowPlaying> {
     if (!identical(lines, _lines)) {
       _lines = lines;
       _sel = null;
+    }
+    if (_zone == _Zone.trans && !lines.any((l) => l.trans.isNotEmpty)) {
+      _zone = _Zone.row;
     }
     if (!_open && (_shown || tvControlsVisible.value)) {
       // The host keeps the page mounted while it slides away; drop the
@@ -530,7 +660,7 @@ class _TvNowPlayingState extends State<TvNowPlaying> {
                     ),
                   ),
                 ),
-                _body(context, app, t, w, h),
+                _body(context, app, t, w, h, uiLang),
                 _progress(app),
                 if (_shown && _open) _controls(context, app, w, h),
               ],
@@ -541,7 +671,14 @@ class _TvNowPlayingState extends State<TvNowPlaying> {
     );
   }
 
-  Widget _body(BuildContext context, AppState app, Track t, double w, double h) {
+  Widget _body(
+    BuildContext context,
+    AppState app,
+    Track t,
+    double w,
+    double h,
+    String uiLang,
+  ) {
     // Generous left inset (about 7% of the width): the artwork and lyrics
     // read as a centred composition instead of hugging the edge.
     final edgeX = (w * 0.072).clamp(64.0, 140.0).toDouble();
@@ -572,7 +709,7 @@ class _TvNowPlayingState extends State<TvNowPlaying> {
           right: edgeX,
           top: app.hasLyrics ? lyricsTop : edgeY,
           bottom: edgeY,
-          child: _rightColumn(context, app, t, h),
+          child: _rightColumn(context, app, t, h, uiLang),
         ),
       ],
     );
@@ -645,8 +782,9 @@ class _TvNowPlayingState extends State<TvNowPlaying> {
     AppState app,
     Track t,
     double h,
+    String uiLang,
   ) {
-    if (app.hasLyrics) return _lyrics(app, h);
+    if (app.hasLyrics) return _lyrics(app, h, uiLang);
     if (app.lyricsLoading) return const Center(child: Spinner(size: 32));
     return Center(
       child: Column(
@@ -669,9 +807,13 @@ class _TvNowPlayingState extends State<TvNowPlaying> {
     );
   }
 
-  Widget _lyrics(AppState app, double h) {
+  Widget _lyrics(AppState app, double h, String uiLang) {
     final lines = app.lyricLines;
-    final mode = app.lyricMode;
+    // Translation on → original lines with the translation beneath; off →
+    // the original lines only.
+    final mode = _translationOn(app, lines, uiLang)
+        ? LyricMode.both
+        : LyricMode.original;
     final singing = app.lyricIndex;
     final anchor = app.lyricAnchorIndex;
     final picked = _sel;
@@ -873,11 +1015,41 @@ class _TvNowPlayingState extends State<TvNowPlaying> {
     final mode = _playMode(app, l);
     final edgeX = (w * 0.072).clamp(64.0, 140.0).toDouble();
     final bottom = (h * 0.07).clamp(30.0, 56.0).toDouble();
-    final rowActive = !_scrubFocused;
+    final lines = app.lyricLines;
+    final hasTrans = lines.any((e) => e.trans.isNotEmpty);
+    final transOn = hasTrans &&
+        _translationOn(
+          app,
+          lines,
+          Localizations.maybeLocaleOf(context)?.languageCode ?? 'en',
+        );
+    final rowActive = _zone == _Zone.row;
     void tap(VoidCallback fn) {
+      _burst.stop();
+      _burst.value = 0;
       fn();
       _pokeIdle();
     }
+
+    final likeButton = AnimatedBuilder(
+      animation: Listenable.merge([_likeFill, _burst]),
+      builder: (context, _) {
+        final burst = _burst.value;
+        return _TvLikeButton(
+          liked: app.isLiked,
+          active: _zone == _Zone.like,
+          fill: app.isLiked ? 1.0 - _likeFill.value : _likeFill.value,
+          burst: burst >= 1.0 ? 0.0 : burst,
+          size: size,
+          iconSize: 22,
+          onTap: () => tap(() {
+            final was = app.isLiked;
+            app.toggleLike();
+            if (!was) _burst.forward(from: 0);
+          }),
+        );
+      },
+    );
 
     final pill = Container(
       padding: EdgeInsets.symmetric(
@@ -931,14 +1103,20 @@ class _TvNowPlayingState extends State<TvNowPlaying> {
             iconSize: 24,
           ),
           gap,
-          _TvControlButton(
-            id: 'tv-np-like',
-            icon: app.isLiked ? 'heart-filled' : 'heart',
-            onTap: () => tap(app.toggleLike),
-            size: size,
-            iconSize: 22,
-            color: app.isLiked ? heart : null,
-          ),
+          likeButton,
+          if (hasTrans) ...[
+            gap,
+            _TvControlButton(
+              id: 'tv-np-trans',
+              icon: '',
+              label: '译',
+              onTap: () => tap(() => _toggleTranslation(app)),
+              size: size,
+              iconSize: 20,
+              active: _zone == _Zone.trans,
+              color: transOn ? white : wa(0.5),
+            ),
+          ],
           if (widget.onShowQueue != null) ...[
             gap,
             _TvControlButton(
@@ -984,7 +1162,7 @@ class _TvNowPlayingState extends State<TvNowPlaying> {
                 padding: EdgeInsets.symmetric(horizontal: edgeX),
                 child: _TvScrubber(
                   app: app,
-                  focused: _scrubFocused,
+                  focused: _zone == _Zone.scrubber,
                   onPoke: _pokeIdle,
                 ),
               ),
@@ -1050,6 +1228,56 @@ Gradient _ambient(CoverPalette pal) {
     slot: (h * 0.118).clamp(56.0, 96.0).toDouble(),
   );
 }
+
+/// Whether translations are shown for the current lyrics: the explicit
+/// choice stored by the Translate button wins; otherwise the default.
+bool _translationOn(AppState app, List<LyricLine> lines, String uiLang) =>
+    app.lyricTranslation ?? _defaultTranslationOn(lines, uiLang);
+
+/// Default: off for English lyrics, on for other languages; when the lyrics
+/// have no letters to judge by, the UI language decides (English → off).
+bool _defaultTranslationOn(List<LyricLine> lines, String uiLang) {
+  final english = _lyricsLookEnglish(lines);
+  if (english != null) return !english;
+  return uiLang != 'en';
+}
+
+/// True when the original lyric text reads as English (predominantly Latin
+/// letters); false for CJK, Hangul, Kana, Cyrillic and other scripts; null
+/// when there are no letters at all.
+bool? _lyricsLookEnglish(List<LyricLine> lines) {
+  var latin = 0, other = 0;
+  for (final l in lines) {
+    for (final r in l.text.runes) {
+      if ((r >= 0x41 && r <= 0x5A) ||
+          (r >= 0x61 && r <= 0x7A) ||
+          (r >= 0xC0 && r <= 0x24F)) {
+        latin++;
+      } else if (r > 0x7F && _isOtherScriptLetter(r)) {
+        other++;
+      }
+    }
+  }
+  if (latin + other == 0) return null;
+  if (other == 0) return true;
+  if (latin == 0) return false;
+  // Mixed text (e.g. a Chinese song with an English hook): a third or more
+  // non-Latin letters reads as the song's language.
+  return latin >= other * 3;
+}
+
+bool _isOtherScriptLetter(int r) =>
+    (r >= 0x0370 && r <= 0x052F) || // Greek, Cyrillic
+    (r >= 0x0590 && r <= 0x06FF) || // Hebrew, Arabic
+    (r >= 0x0900 && r <= 0x0E7F) || // Indic scripts, Thai
+    (r >= 0x3040 && r <= 0x30FF) || // Hiragana, Katakana
+    (r >= 0x31F0 && r <= 0x31FF) || // Katakana phonetic extensions
+    (r >= 0x3400 && r <= 0x4DBF) || // CJK Extension A
+    (r >= 0x4E00 && r <= 0x9FFF) || // CJK Unified Ideographs
+    (r >= 0xAC00 && r <= 0xD7AF) || // Hangul syllables
+    (r >= 0x1100 && r <= 0x11FF) || // Hangul Jamo
+    (r >= 0x3130 && r <= 0x318F) || // Hangul compatibility Jamo
+    (r >= 0xFF66 && r <= 0xFF9F); // Halfwidth Katakana
 
 String _mainText(LyricLine l, LyricMode mode) =>
     mode == LyricMode.trans && l.trans.isNotEmpty ? l.trans : l.text;
@@ -1249,6 +1477,7 @@ class _TvControlButton extends StatefulWidget {
     required this.onTap,
     required this.size,
     required this.iconSize,
+    this.label,
     this.primary = false,
     this.color,
     this.active = false,
@@ -1257,6 +1486,9 @@ class _TvControlButton extends StatefulWidget {
   final String id, icon;
   final VoidCallback onTap;
   final double size, iconSize;
+
+  /// Glyph shown instead of [icon] (e.g. the Translate button's 译).
+  final String? label;
   final bool primary;
   final Color? color;
   final bool active;
@@ -1308,10 +1540,267 @@ class _TvControlButtonState extends State<_TvControlButton> {
                 width: lit ? 3 : 1,
               ),
             ),
-            child: Ico(widget.icon, size: widget.iconSize, color: iconColor),
+            child: widget.label != null
+                ? CjkText(
+                    widget.label!,
+                    style: ts(
+                      widget.iconSize,
+                      w: w800,
+                      c: iconColor,
+                      h: 1.0,
+                    ),
+                  )
+                : Ico(widget.icon, size: widget.iconSize, color: iconColor),
           ),
         ),
       ),
     );
   }
+}
+
+/// The Like button on the overlay. Always drawn; when the Like zone is
+/// focused it grows like the other controls and shows a faint ring track.
+/// [fill] (0–1) fills the heart from the bottom up in red together with a
+/// clockwise ring around it while OK is held; [burst] (0–1) plays the short
+/// heart pop and particle burst after a like lands.
+class _TvLikeButton extends StatefulWidget {
+  const _TvLikeButton({
+    required this.liked,
+    required this.active,
+    required this.fill,
+    required this.burst,
+    required this.size,
+    required this.iconSize,
+    required this.onTap,
+  });
+
+  final bool liked;
+  final bool active;
+  final double fill;
+  final double burst;
+  final double size;
+  final double iconSize;
+  final VoidCallback onTap;
+
+  @override
+  State<_TvLikeButton> createState() => _TvLikeButtonState();
+}
+
+class _TvLikeButtonState extends State<_TvLikeButton> {
+  bool _hover = false;
+  bool _pressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final fill = widget.fill.clamp(0.0, 1.0).toDouble();
+    final burst = widget.burst.clamp(0.0, 1.0).toDouble();
+    final active = widget.active;
+    final lit = active || _hover;
+    final liked = widget.liked;
+    final iconColor = active ? white : (liked ? heart : white);
+    final pop = burst > 0 && burst < 1
+        ? 1.0 + 0.4 * math.sin(math.pi * burst)
+        : 1.0;
+    final ring = active || fill > 0;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: GestureDetector(
+        key: const ValueKey('tv-np-like'),
+        behavior: HitTestBehavior.opaque,
+        onTapDown: (_) => setState(() => _pressed = true),
+        onTapUp: (_) => setState(() => _pressed = false),
+        onTapCancel: () => setState(() => _pressed = false),
+        onTap: widget.onTap,
+        child: SizedBox(
+          width: widget.size,
+          height: widget.size,
+          child: Stack(
+            clipBehavior: Clip.none,
+            alignment: Alignment.center,
+            children: [
+              AnimatedScale(
+                scale: lit ? 1.08 : (_pressed ? 0.94 : 1.0),
+                duration: motionMs(160),
+                curve: Curves.easeOutCubic,
+                child: AnimatedContainer(
+                  duration: motionMs(140),
+                  curve: Curves.easeOut,
+                  width: widget.size,
+                  height: widget.size,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: lit ? wa(0.28) : wa(0.10),
+                    border: Border.all(
+                      color: lit ? accent : wa(0.18),
+                      width: lit ? 3 : 1,
+                    ),
+                  ),
+                  child: Transform.scale(
+                    scale: pop,
+                    child: SizedBox(
+                      width: widget.iconSize,
+                      height: widget.iconSize,
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          Ico(
+                            'heart',
+                            size: widget.iconSize,
+                            color: fill >= 0.999 ? heart : iconColor,
+                          ),
+                          if (fill > 0)
+                            ClipRect(
+                              clipper: _BottomClip(fill),
+                              child: Ico(
+                                'heart-filled',
+                                size: widget.iconSize,
+                                color: heart,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              if (ring)
+                Positioned(
+                  left: -8,
+                  top: -8,
+                  width: widget.size + 16,
+                  height: widget.size + 16,
+                  child: IgnorePointer(
+                    child: CustomPaint(
+                      key: const ValueKey('tv-np-like-ring'),
+                      painter: _LikeRingPainter(fill: fill, active: active),
+                    ),
+                  ),
+                ),
+              if (burst > 0 && burst < 1)
+                Positioned(
+                  left: -widget.size * 0.6,
+                  top: -widget.size * 0.6,
+                  width: widget.size * 2.2,
+                  height: widget.size * 2.2,
+                  child: IgnorePointer(
+                    child: CustomPaint(
+                      key: const ValueKey('tv-np-like-burst'),
+                      painter: _LikeBurstPainter(
+                        t: burst,
+                        button: widget.size,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Clips to the bottom [fraction] of its bounds: the heart fill rises from
+/// the bottom as the hold progresses.
+class _BottomClip extends CustomClipper<Rect> {
+  const _BottomClip(this.fraction);
+  final double fraction;
+
+  @override
+  Rect getClip(Size size) => Rect.fromLTRB(
+    0,
+    size.height * (1 - fraction.clamp(0.0, 1.0)),
+    size.width,
+    size.height,
+  );
+
+  @override
+  bool shouldReclip(_BottomClip old) => old.fraction != fraction;
+}
+
+/// Ring around the Like button: a faint track while the Like zone is
+/// focused, and a clockwise red arc filling with the hold progress.
+class _LikeRingPainter extends CustomPainter {
+  const _LikeRingPainter({required this.fill, required this.active});
+
+  final double fill;
+  final bool active;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = size.center(Offset.zero);
+    final r = size.shortestSide / 2 - 2;
+    if (active || fill > 0) {
+      canvas.drawCircle(
+        c,
+        r,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3
+          ..color = wa(active ? 0.28 : 0.14),
+      );
+    }
+    if (fill > 0) {
+      canvas.drawArc(
+        Rect.fromCircle(center: c, radius: r),
+        -math.pi / 2,
+        2 * math.pi * fill.clamp(0.0, 1.0),
+        false,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3.5
+          ..strokeCap = StrokeCap.round
+          ..color = heart,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_LikeRingPainter old) =>
+      old.fill != fill || old.active != active;
+}
+
+/// Short heart burst when a like lands: an expanding ring and eight petals
+/// flying outward while fading. [t] runs 0 → 1.
+class _LikeBurstPainter extends CustomPainter {
+  const _LikeBurstPainter({required this.t, required this.button});
+
+  final double t;
+  final double button;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = size.center(Offset.zero);
+    final k = Curves.easeOutCubic.transform(t.clamp(0.0, 1.0));
+    final fade = (1.0 - t).clamp(0.0, 1.0);
+    final unit = button;
+    // Expanding ring.
+    final ringR = unit * (0.52 + 0.55 * k);
+    canvas.drawCircle(
+      c,
+      ringR,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3.0 * fade + 0.5
+        ..color = heart.withValues(alpha: 0.75 * fade),
+    );
+    // Petals radiating outward.
+    for (var i = 0; i < 8; i++) {
+      final a = -math.pi / 2 + i * math.pi / 4;
+      final d = unit * (0.45 + 0.62 * k);
+      final p = c + Offset(math.cos(a), math.sin(a)) * d;
+      final pr = unit * 0.055 * (1.0 - 0.5 * k);
+      canvas.drawCircle(
+        p,
+        pr,
+        Paint()..color = (i.isEven ? heart : white).withValues(alpha: fade),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_LikeBurstPainter old) => old.t != t || old.button != button;
 }

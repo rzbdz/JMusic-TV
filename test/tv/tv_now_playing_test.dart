@@ -4,9 +4,15 @@
 //                 LEFT/RIGHT = prev/next, UP/DOWN = pick a lyric,
 //                 long OK = play/pause without the overlay
 //   overlay up    LEFT/RIGHT = prev/next (±5 s on the scrubber, long press
-//                 steps tracks), UP/DOWN = switch between the button row and
-//                 the scrubber, OK = Play/Pause (nothing on the scrubber),
-//                 idle 5 s hides it while playing, paused keeps it up.
+//                 steps tracks), UP/DOWN cycles the focus zone:
+//                 Play/Pause → scrubber → Like → Translate → Play/Pause,
+//                 OK = Play/Pause (nothing on the scrubber), idle 5 s hides
+//                 it while playing, paused keeps it up.
+//   translation   default off for English lyrics, on for other languages;
+//                 the Translate zone/button flips and remembers the choice.
+//   like          Like zone: hold OK — ring + heart fill bottom-up over
+//                 700 ms; early release cancels; completion toggles like and
+//                 fires a short heart burst.
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -26,8 +32,9 @@ import 'package:yesplaymusic/ui.dart' show Cover;
 import '../pages/pages_smoke_test.dart' show appFor, prepareEnv;
 
 class _LyricsSource extends Source {
-  _LyricsSource(this._lrc);
+  _LyricsSource(this._lrc, {this._translation = ''});
   final String _lrc;
+  final String _translation;
 
   @override
   m.SourceInfo get info => const m.SourceInfo(id: 'test', name: 'Test');
@@ -36,7 +43,8 @@ class _LyricsSource extends Source {
   Set<String> get ops => const {Op.lyrics, Op.stream};
 
   @override
-  Future<m.Lyrics> lyrics(String id) async => m.Lyrics(lrc: _lrc);
+  Future<m.Lyrics> lyrics(String id) async =>
+      m.Lyrics(lrc: _lrc, translation: _translation);
 
   @override
   Future<m.AudioStream> stream(String id, {String quality = 'high'}) async =>
@@ -110,6 +118,32 @@ const _lrc =
     '[00:20.00]Line three\n'
     '[00:30.00]Line four';
 
+/// Chinese translation of the English [_lrc].
+const _enTrans =
+    '[00:00.00]第一行译文\n'
+    '[00:10.00]第二行译文\n'
+    '[00:20.00]第三行译文\n'
+    '[00:30.00]第四行译文';
+
+/// Chinese original lyrics with an English translation.
+const _zhLrc =
+    '[00:00.00]第一行歌词\n'
+    '[00:10.00]第二行歌词\n'
+    '[00:20.00]第三行歌词\n'
+    '[00:30.00]第四行歌词';
+const _zhTrans =
+    '[00:00.00]Line one translated\n'
+    '[00:10.00]Line two translated\n'
+    '[00:20.00]Line three translated\n'
+    '[00:30.00]Line four translated';
+
+/// No letters at all: the default falls back to the UI language.
+const _symbolLrc =
+    '[00:00.00]~~~\n'
+    '[00:10.00]***\n'
+    '[00:20.00]---\n'
+    '[00:30.00]...';
+
 const _tracks = [
   Track(
     title: '测试歌曲',
@@ -157,7 +191,9 @@ void main() {
     AppState.engineFactory = _FakeEngine.new;
     app = AppState();
     app.clearQueue();
-    app.sources.add(_LyricsSource(_lrc));
+    // The explicit translation pref lives in the per-process temp prefs file;
+    // start every test from the default.
+    app.setLyricTranslation(null);
   });
 
   tearDown(() {
@@ -189,14 +225,38 @@ void main() {
     Widget? child,
     List<Track> tracks = _tracks,
     bool waitForLyrics = true,
+    String? lrc,
+    String? translation,
+    Locale locale = const Locale('zh'),
   }) async {
     t.view.physicalSize = const Size(1280, 720);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.reset);
 
+    app.sources.add(_LyricsSource(lrc ?? _lrc, translation: translation ?? ''));
+    if (lrc != null || translation != null) {
+      tracks = [
+        Track(
+          title: tracks.first.title,
+          artist: tracks.first.artist,
+          album: tracks.first.album,
+          cover: '',
+          seconds: 200,
+          ref: m.Track(
+            id: 'tv-np-custom',
+            name: tracks.first.title,
+            source: 'test',
+            duration: 200000,
+          ),
+        ),
+        for (final tr in tracks.skip(1)) tr,
+      ];
+    }
     app.playList(tracks);
     tvLayout = true;
-    await t.pumpWidget(appFor(app, child: child ?? const TvNowPlaying()));
+    await t.pumpWidget(
+      appFor(app, child: child ?? const TvNowPlaying(), locale: locale),
+    );
     if (waitForLyrics) {
       await waitLyrics(t);
       expect(app.lyricLines, hasLength(4));
@@ -204,6 +264,13 @@ void main() {
     app.position = 12; // singing line 2 (index 1)
     app.openNowPlaying(NpTab.lyrics);
     await settle(t);
+  }
+
+  /// Raises the overlay (pause or play from rest) and leaves it there.
+  Future<void> showOverlay(WidgetTester t) async {
+    await t.sendKeyEvent(LogicalKeyboardKey.select);
+    await settle(t);
+    expect(tvControlsShown, isTrue);
   }
 
   testWidgets(
@@ -644,6 +711,267 @@ void main() {
       await t.pump(const Duration(seconds: 3));
     },
   );
+
+  testWidgets(
+    'translation: English lyrics default off, other languages default on',
+    (t) async {
+      // English lyrics with a Chinese translation, Chinese UI: off.
+      await open(t, translation: _enTrans);
+      expect(_text('Line two'), findsOneWidget);
+      expect(_text('第二行译文'), findsNothing);
+      expect(_text('第一行译文'), findsNothing);
+      await t.pump(const Duration(seconds: 3));
+    },
+  );
+
+  testWidgets('translation: non-English lyrics show translations by default', (
+    t,
+  ) async {
+    await open(t, lrc: _zhLrc, translation: _zhTrans);
+    expect(_text('第二行歌词'), findsOneWidget);
+    expect(_text('Line two translated'), findsOneWidget);
+    expect(_text('Line one translated'), findsOneWidget);
+    expect(_text('Line three translated'), findsOneWidget);
+    await t.pump(const Duration(seconds: 3));
+  });
+
+  testWidgets(
+    'translation: no letters in the lyrics falls back to the UI language',
+    (t) async {
+      // English UI → off by default.
+      await open(
+        t,
+        lrc: _symbolLrc,
+        translation: _zhTrans,
+        locale: const Locale('en'),
+      );
+      expect(_text('Line two translated'), findsNothing);
+      await t.pump(const Duration(seconds: 3));
+    },
+  );
+
+  testWidgets(
+    'translation: non-English UI with letterless lyrics defaults to on',
+    (t) async {
+      await open(
+        t,
+        lrc: _symbolLrc,
+        translation: _zhTrans,
+        locale: const Locale('ja'),
+      );
+      expect(_text('Line two translated'), findsOneWidget);
+      await t.pump(const Duration(seconds: 3));
+    },
+  );
+
+  testWidgets(
+    'translation: the Translate zone toggles translations and remembers the choice',
+    (t) async {
+      await open(t, translation: _enTrans);
+      expect(_text('第二行译文'), findsNothing);
+      await showOverlay(t);
+
+      // The Translate button is in the pill when the song has translations.
+      expect(find.byKey(const ValueKey('tv-np-trans')), findsOneWidget);
+
+      // row → scrubber → like → trans.
+      for (var i = 0; i < 3; i++) {
+        await t.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+        await t.pump();
+      }
+      expect(tvTransFocused, isTrue);
+
+      // OK toggles translation on; the lines appear under the originals.
+      await t.sendKeyEvent(LogicalKeyboardKey.select);
+      await t.pump();
+      expect(app.lyricTranslation, isTrue);
+      expect(_text('第二行译文'), findsOneWidget);
+      expect(_text('第一行译文'), findsOneWidget);
+      expect(_text('Line two'), findsOneWidget); // original stays
+      expect(tvTransFocused, isTrue);
+      expect(tvControlsShown, isTrue);
+
+      // OK again turns them off.
+      await t.sendKeyEvent(LogicalKeyboardKey.select);
+      await t.pump();
+      expect(app.lyricTranslation, isFalse);
+      expect(_text('第二行译文'), findsNothing);
+
+      // UP wraps back to the Play/Pause row from Translate.
+      await t.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await t.pump();
+      expect(tvTransFocused, isFalse);
+
+      // The explicit choice survives a rebuild (new page instance, same app):
+      // force off persists for this song and others.
+      app.setLyricTranslation(false);
+      await t.pump();
+      expect(_text('第二行译文'), findsNothing);
+      await t.pump(const Duration(seconds: 8));
+    },
+  );
+
+  testWidgets(
+    'translation: explicit choice applies to a Chinese song too (on by default, can be turned off)',
+    (t) async {
+      await open(t, lrc: _zhLrc, translation: _zhTrans);
+      expect(_text('Line two translated'), findsOneWidget);
+      await showOverlay(t);
+      // Pointer tap on the Translate button turns it off.
+      await t.tap(find.byKey(const ValueKey('tv-np-trans')));
+      await t.pump();
+      expect(app.lyricTranslation, isFalse);
+      expect(_text('Line two translated'), findsNothing);
+      expect(_text('第二行歌词'), findsOneWidget);
+      await t.tap(find.byKey(const ValueKey('tv-np-trans')));
+      await t.pump();
+      expect(app.lyricTranslation, isTrue);
+      expect(_text('Line two translated'), findsOneWidget);
+      await t.pump(const Duration(seconds: 8));
+    },
+  );
+
+  testWidgets('translation: no Translate button or zone without translations', (
+    t,
+  ) async {
+    await open(t); // English lyrics without a translation
+    await showOverlay(t);
+    expect(find.byKey(const ValueKey('tv-np-trans')), findsNothing);
+    // Zones: row → scrubber → like → row.
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await t.pump();
+    expect(tvScrubberFocused, isTrue);
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await t.pump();
+    expect(tvLikeFocused, isTrue);
+    expect(tvTransFocused, isFalse);
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await t.pump();
+    expect(tvLikeFocused, isFalse);
+    expect(tvScrubberFocused, isFalse);
+    await t.pump(const Duration(seconds: 8));
+  });
+
+  testWidgets(
+    'like zone: holding OK fills the ring, early release cancels, completing likes with a burst; holding again unlikes',
+    (t) async {
+      await open(t);
+      await showOverlay(t);
+      expect(app.playing, isFalse);
+      expect(app.isLiked, isFalse);
+
+      // row → scrubber → like.
+      await t.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await t.pump();
+      await t.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await t.pump();
+      expect(tvLikeFocused, isTrue);
+      expect(find.byKey(const ValueKey('tv-np-like-ring')), findsOneWidget);
+
+      // Early release (300 ms < 700 ms): cancelled, no like, no burst.
+      await t.sendKeyDownEvent(LogicalKeyboardKey.select);
+      await t.pump(); // first frame starts the fill ticker
+      await t.pump(const Duration(milliseconds: 300));
+      expect(find.byKey(const ValueKey('tv-np-like-ring')), findsOneWidget);
+      await t.sendKeyUpEvent(LogicalKeyboardKey.select);
+      await t.pump();
+      expect(app.isLiked, isFalse);
+      expect(find.byKey(const ValueKey('tv-np-like-burst')), findsNothing);
+      expect(tvLikeFocused, isTrue);
+
+      // Moving zones mid-hold cancels too.
+      await t.sendKeyDownEvent(LogicalKeyboardKey.select);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 300));
+      await t.sendKeyEvent(LogicalKeyboardKey.arrowDown); // like → scrubber
+      await t.pump();
+      expect(tvScrubberFocused, isTrue);
+      await t.pump(const Duration(milliseconds: 600));
+      expect(app.isLiked, isFalse);
+      await t.sendKeyUpEvent(LogicalKeyboardKey.select);
+      await t.pump();
+
+      // Back to the Like zone: hold past 700 ms → liked + burst.
+      await t.sendKeyEvent(LogicalKeyboardKey.arrowUp); // scrubber → like
+      await t.pump();
+      expect(tvLikeFocused, isTrue);
+      await t.sendKeyDownEvent(LogicalKeyboardKey.select);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 350));
+      expect(app.isLiked, isFalse);
+      await t.pump(const Duration(milliseconds: 400)); // 750 ms total
+      expect(app.isLiked, isTrue);
+      expect(app.playing, isFalse); // the like hold never toggles playback
+      await t.pump(const Duration(milliseconds: 60));
+      expect(find.byKey(const ValueKey('tv-np-like-burst')), findsOneWidget);
+      await t.sendKeyUpEvent(LogicalKeyboardKey.select);
+      await t.pump(const Duration(milliseconds: 600)); // burst done
+      expect(find.byKey(const ValueKey('tv-np-like-burst')), findsNothing);
+      expect(tvControlsShown, isTrue);
+      expect(app.isLiked, isTrue);
+
+      // Hold again on the liked track: unlikes, no burst.
+      await t.sendKeyDownEvent(LogicalKeyboardKey.select);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 750));
+      expect(app.isLiked, isFalse);
+      await t.pump(const Duration(milliseconds: 60));
+      expect(find.byKey(const ValueKey('tv-np-like-burst')), findsNothing);
+      await t.sendKeyUpEvent(LogicalKeyboardKey.select);
+      await t.pump();
+      expect(tvControlsShown, isTrue);
+      await t.pump(const Duration(seconds: 8));
+    },
+  );
+
+  testWidgets(
+    'like zone: DOWN cycles back to the scrubber and then the row; OK on the row still plays',
+    (t) async {
+      await open(t);
+      await showOverlay(t);
+      // row → like (backward), like → scrubber, scrubber → row.
+      await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await t.pump();
+      expect(tvLikeFocused, isTrue);
+      await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await t.pump();
+      expect(tvScrubberFocused, isTrue);
+      await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await t.pump();
+      expect(tvScrubberFocused, isFalse);
+      expect(tvLikeFocused, isFalse);
+      // Short OK on the row resumes playback.
+      await t.sendKeyEvent(LogicalKeyboardKey.select);
+      await settle(t);
+      expect(app.playing, isTrue);
+      expect(tvControlsShown, isTrue);
+      await t.pump(const Duration(seconds: 8));
+      expect(tvControlsShown, isFalse);
+      await t.pump(const Duration(seconds: 3));
+    },
+  );
+
+  testWidgets('pointer tap on the like button toggles immediately with a burst', (
+    t,
+  ) async {
+    await open(t);
+    await showOverlay(t);
+    expect(app.isLiked, isFalse);
+    await t.tap(find.byKey(const ValueKey('tv-np-like')));
+    await t.pump();
+    expect(app.isLiked, isTrue);
+    await t.pump(const Duration(milliseconds: 80));
+    expect(find.byKey(const ValueKey('tv-np-like-burst')), findsOneWidget);
+    await t.pump(const Duration(milliseconds: 600));
+    expect(find.byKey(const ValueKey('tv-np-like-burst')), findsNothing);
+    // Tapping again unlikes without a burst.
+    await t.tap(find.byKey(const ValueKey('tv-np-like')));
+    await t.pump();
+    expect(app.isLiked, isFalse);
+    await t.pump(const Duration(milliseconds: 80));
+    expect(find.byKey(const ValueKey('tv-np-like-burst')), findsNothing);
+    await t.pump(const Duration(seconds: 8));
+  });
 
   testWidgets('NowPlayingPage renders the TV layout on TV', (t) async {
     t.view.physicalSize = const Size(1280, 720);
