@@ -18,6 +18,7 @@ import 'debug_overlay.dart';
 import 'global_shortcuts.dart';
 import 'l10n/l10n.dart';
 import 'log.dart';
+import 'mcp/tools_ui.dart' show mcpBackHandler;
 import 'motion.dart';
 import 'music/player.dart';
 import 'media_session.dart';
@@ -143,6 +144,7 @@ class _YesPlayMusicState extends State<YesPlayMusic>
   late final _notifications = TrackNotificationService(state);
   late final TvInput _tvInput;
   late final AppLifecycleListener _lifecycle;
+
   /// Deadline of the TV "press Back again to exit" window set when Back
   /// from the home page opens Now Playing (see [handleBack]).
   DateTime? _tvExitDeadline;
@@ -167,6 +169,8 @@ class _YesPlayMusicState extends State<YesPlayMusic>
       if (call.method != 'back') return null;
       return handleBack();
     });
+    // MCP press_key("back") runs the same handler as the remote's Back button.
+    mcpBackHandler = handleBack;
     // Android 13+ hides the playback notification until notifications are allowed
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => ensureNotificationPermission(),
@@ -219,6 +223,7 @@ class _YesPlayMusicState extends State<YesPlayMusic>
     _media.detach();
     _notifications.detach();
     _tvInput.dispose();
+    if (mcpBackHandler == handleBack) mcpBackHandler = null;
     _lifecycle.dispose();
     state.dispose();
     super.dispose();

@@ -151,7 +151,10 @@ Map<String, Object?> _focusInfo() {
     } catch (_) {}
     if (ctx != null) {
       try {
-        final label = ctx.findAncestorWidgetOfExactType<Semantics>()?.properties.label;
+        final label = ctx
+            .findAncestorWidgetOfExactType<Semantics>()
+            ?.properties
+            .label;
         if (label != null && label.isNotEmpty) out['label'] = label;
       } catch (_) {}
       final editable = ctx.findAncestorStateOfType<EditableTextState>();
@@ -214,6 +217,20 @@ List<String> _closeAllOverlays() {
   return closed;
 }
 
+/// The app-level Back handler (the same one MainActivity's Back button
+/// calls: `handleBack` in main.dart). Registered at start-up so MCP Back
+/// presses follow the real TV rules: overlay order, the Now Playing exit
+/// hint window, home-root Back opening Now Playing, and reporting when the
+/// app would move to the background.
+Future<bool> Function()? mcpBackHandler;
+
+/// What a Back press can change, for the `actions` report.
+Map<String, Object?> _backSnapshot(AppState app) => {
+  'npOpen': app.npOpen,
+  'path': app.path,
+  'controls': appModalDepth.value,
+};
+
 /// Emulates the hardware Back button / Escape: closes overlays first, then
 /// Now Playing, then pops the navigation stack.
 List<String> _goBack(AppState app) {
@@ -239,26 +256,27 @@ List<McpTool> buildUiTools() => [
     idempotent: true,
     description:
         'Send a remote-control / keyboard key press to the app, exactly like the TV remote. '
-        'Supported keys: up, down, left, right, ok (alias select), enter, back (closes overlay / Now Playing / page), '
+        'Supported keys: up, down, left, right, ok (alias select), enter, back, '
         'escape, menu, info, f12, space, tab. '
-        'Use holdMs (e.g. 700) for a long press: LEFT/RIGHT long-press = previous/next track, OK long-press = play/pause toggle '
-        '(TV remote semantics). Short OK/ENTER activates the focused item.',
+        'back runs the app Back handler (overlays first, then the TV exit-hint window, Now Playing, page stack; at the home root it opens Now Playing with the exit hint, and a second Back reports actions ["background"]). '
+        'Use holdMs for a long press: LEFT/RIGHT long-press = previous/next track (when not in Now Playing a long OK = play/pause only). '
+        'On the TV Now Playing page: at rest short OK = play/pause + show controls, long OK = play/pause only; with controls shown short OK activates the focused button, long LEFT/RIGHT skips, and holding OK for 3 s starts the 2 s like fill (5 s total toggles like).',
     inputSchema: const {
       'type': 'object',
       'properties': {
         'key': {
           'type': 'string',
-          'description':
-              'Key name: up, down, left, right, ok, select, enter, back, escape, menu, info, f12, space, tab.',
+          'description': 'Key name: up, down, left, right, ok, select, enter, back, escape, menu, info, f12, space, tab.',
         },
         'holdMs': {
           'type': 'integer',
           'minimum': 0,
-          'maximum': 5000,
+          'maximum': 8000,
           'default': 0,
           'description':
               'Hold the key down for this many milliseconds before releasing (0 = normal short press). '
-              'Long-press threshold of the TV remote handler is 550 ms, so use ~700 for a long press.',
+              'Long-press threshold is 550 ms (use ~700 for prev/next or play/pause); the Now Playing like gesture '
+              'starts after 3000 ms and completes at 5000 ms (use ~5200).',
         },
         'repeat': {
           'type': 'integer',
@@ -276,6 +294,37 @@ List<McpTool> buildUiTools() => [
       final rawKey = _str(args, 'key').toLowerCase();
       if (rawKey.isEmpty) throw ArgumentError('key is required.');
       if (rawKey == 'back') {
+        final handler = mcpBackHandler;
+        if (handler != null) {
+          final before = _backSnapshot(app);
+          final handled = await handler();
+          final after = _backSnapshot(app);
+          final actions = <String>[];
+          if (before['npOpen'] != after['npOpen']) {
+            actions.add(
+              after['npOpen'] == true ? 'openNowPlaying' : 'closeNowPlaying',
+            );
+          }
+          if (before['path'] != after['path']) {
+            actions.add('page:${after['path']}');
+          }
+          if (before['controls'] != after['controls']) {
+            actions.add(
+              after['controls'] == 0 ? 'closedOverlay' : 'openedOverlay',
+            );
+          }
+          if (!handled) actions.add('background');
+          return {
+            'ok': true,
+            'key': 'back',
+            'actions': actions,
+            'wouldExit': !handled,
+            'path': app.path,
+            'nowPlaying': app.npOpen,
+            'tvControls': tvControlsShown,
+            'focus': _focusInfo(),
+          };
+        }
         final actions = _goBack(app);
         return {
           'ok': true,
@@ -292,7 +341,7 @@ List<McpTool> buildUiTools() => [
           'Unsupported key "$rawKey". Supported: ${_keys.keys.join(', ')}, back.',
         );
       }
-      final holdMs = _int(args, 'holdMs').clamp(0, 5000);
+      final holdMs = _int(args, 'holdMs').clamp(0, 8000);
       final repeat = _int(args, 'repeat', 1).clamp(1, 30);
       var handled = false;
       if (holdMs > 0) {
@@ -420,7 +469,8 @@ List<McpTool> buildUiTools() => [
       'properties': {
         'text': {
           'type': 'string',
-          'description': 'Text to put into the field (replaces existing content).',
+          'description':
+              'Text to put into the field (replaces existing content).',
         },
         'clear': {
           'type': 'boolean',
