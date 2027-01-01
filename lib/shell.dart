@@ -1214,7 +1214,97 @@ class Rail extends StatelessWidget {
   Widget build(BuildContext context) {
     final app = context.app;
     final path = app.path;
+    final l = context.l10n;
     bool on(String p) => path.startsWith(p);
+    // TV: a bold music note in the theme accent colour (Apple Music style)
+    // instead of the app logo. Desktop/phone keep the logo badge.
+    final logo = Container(
+      key: const ValueKey('rail-logo'),
+      width: 40,
+      height: 40,
+      alignment: Alignment.center,
+      decoration: squircle(
+        14,
+        color: tvLayout ? accent.withValues(alpha: 0.16) : P.ink,
+      ),
+      child: tvLayout
+          ? Ico('music', size: 24, color: accent)
+          : Image.asset(
+              'assets/icons/png/24/logo.png',
+              width: 22,
+              height: 22,
+              color: P.ground,
+              colorBlendMode: BlendMode.srcIn,
+              filterQuality: FilterQuality.medium,
+              gaplessPlayback: true,
+              excludeFromSemantics: true,
+            ),
+    );
+    if (tvLayout) {
+      // TV: the ♫ badge sits at the very top of the rail, in the same 40 px
+      // column as the avatar at the bottom; the Now Playing cover (when there
+      // is a queue) follows below it, then the tab list as ONE vertical
+      // focus = select bar (UP / DOWN switch tabs at once, no OK), then the
+      // avatar (an Action stop, like the cover).
+      final tabs = <_RailTab>[
+        // Hidden when the current source provides no home or Discover (local
+        // mode has neither).
+        if (app.hasHome)
+          _RailTab('home', l.navHome, on('/home'), () => app.goTab(0)),
+        if (app.hasDiscover)
+          _RailTab(
+            'compass',
+            l.navDiscover,
+            on('/discover'),
+            () => app.goTab(1),
+          ),
+        _RailTab(
+          'library',
+          l.navLibrary,
+          on('/library') ||
+              on('/album') ||
+              on('/playlist') ||
+              on('/coverflow'),
+          () => app.goTab(2),
+        ),
+        _RailTab('search', l.navSearch, on('/search'), () => app.goTab(3)),
+        _RailTab(
+          'gear',
+          l.navSettings,
+          on('/settings') || on('/profile'),
+          () => app.go('/settings'),
+        ),
+      ];
+      // No fill: the background comes from Shell's P.ground, letting the
+      // album page's cover-color background show through.
+      return SizedBox(
+        width: 72,
+        child: Stack(
+          children: [
+            const Positioned.fill(child: DragWindow()),
+            Positioned.fill(
+              child: Column(
+                children: [
+                  const SizedBox(height: 16),
+                  logo,
+                  const SizedBox(height: 16),
+                  if (app.hasQueue) ...[
+                    const RailNowCover(),
+                    const SizedBox(height: 16),
+                  ],
+                  Expanded(child: _RailSelectBar(tabs: tabs)),
+                  const SizedBox(height: 12),
+                  const _Avatar(),
+                  const SizedBox(height: 24),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+    // Desktop / phone: each button is its own focus stop, the logo keeps its
+    // original top offset and there is no Now Playing cover.
     // No fill: the background comes from Shell's P.ground, letting the album page's cover-color background show through.
     return SizedBox(
       width: 72,
@@ -1225,82 +1315,47 @@ class Rail extends StatelessWidget {
             child: Column(
               children: [
                 const SizedBox(height: 92),
-                // TV: a bold music note in the theme accent colour (Apple
-                // Music style) instead of the app logo. Desktop/phone keep
-                // the logo badge.
-                Container(
-                  width: 40,
-                  height: 40,
-                  alignment: Alignment.center,
-                  decoration: squircle(
-                    14,
-                    color: tvLayout ? accent.withValues(alpha: 0.16) : P.ink,
-                  ),
-                  child: tvLayout
-                      ? Ico('music', size: 24, color: accent)
-                      : Image.asset(
-                          'assets/icons/png/24/logo.png',
-                          width: 22,
-                          height: 22,
-                          color: P.ground,
-                          colorBlendMode: BlendMode.srcIn,
-                          filterQuality: FilterQuality.medium,
-                          gaplessPlayback: true,
-                          excludeFromSemantics: true,
-                        ),
-                ),
+                logo,
                 const SizedBox(height: 24),
-                // TV: Now Playing shortcut above Home, showing the current
-                // cover with a small equalizer. It replaces the bottom mini
-                // player bar, which a remote's D-pad could not reach.
-                if (tvLayout && app.hasQueue) ...[
-                  const RailNowCover(),
-                  const SizedBox(height: 16),
-                ] else
-                  const SizedBox(height: 12),
+                const SizedBox(height: 12),
                 // Hidden when the current source provides no home or Discover (local mode has neither)
                 if (app.hasHome) ...[
                   _NavBtn(
                     'home',
-                    context.l10n.navHome,
+                    l.navHome,
                     on('/home'),
                     () => app.goTab(0),
-                    autofocus: tvLayout,
                   ),
                   const SizedBox(height: 8),
                 ],
                 if (app.hasDiscover) ...[
                   _NavBtn(
                     'compass',
-                    context.l10n.navDiscover,
+                    l.navDiscover,
                     on('/discover'),
                     () => app.goTab(1),
-                    autofocus: tvLayout,
                   ),
                   const SizedBox(height: 8),
                 ],
                 _NavBtn(
                   'library',
-                  context.l10n.navLibrary,
+                  l.navLibrary,
                   on('/library') || on('/album') || on('/playlist'),
                   () => app.goTab(2),
-                  autofocus: tvLayout,
                 ),
                 const SizedBox(height: 8),
                 _NavBtn(
                   'search',
-                  context.l10n.navSearch,
+                  l.navSearch,
                   on('/search'),
                   () => app.goTab(3),
-                  autofocus: tvLayout,
                 ),
                 const Spacer(),
                 _NavBtn(
                   'gear',
-                  context.l10n.navSettings,
+                  l.navSettings,
                   on('/settings'),
                   () => app.go('/settings'),
-                  autofocus: tvLayout,
                 ),
                 const SizedBox(height: 12),
                 const _Avatar(),
@@ -1310,6 +1365,120 @@ class Rail extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// One item of the TV rail's vertical focus-select tab list.
+class _RailTab {
+  const _RailTab(this.icon, this.label, this.active, this.onTap);
+  final String icon, label;
+  final bool active;
+  final VoidCallback onTap;
+}
+
+/// The TV rail's tab list (Home … Settings): ONE vertical focus = select bar.
+/// UP / DOWN switch the active tab immediately — the same call the button
+/// makes on OK — so no OK press is needed; the selected item is wrapped by
+/// the same small-radius focus block as the horizontal Navigation bars and
+/// the other icons brighten while the bar has focus. When the selection is at
+/// the top / bottom the key is left to the shell: UP at the top reaches the
+/// Now Playing cover above (wrapping to the avatar when there is no cover) and
+/// DOWN at Settings reaches the avatar below (wrapping to the top).
+class _RailSelectBar extends StatelessWidget {
+  const _RailSelectBar({required this.tabs});
+  final List<_RailTab> tabs;
+
+  int get _selected {
+    final active = tabs.indexWhere((t) => t.active);
+    if (active >= 0) return active;
+    // A route that belongs to no tab (e.g. an artist page): highlight the
+    // library tab, the catch-all music section.
+    final library = tabs.indexWhere((t) => t.icon == 'library');
+    return library >= 0 ? library : 0;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sel = _selected;
+    return TvFocusSelectBar(
+      axis: Axis.vertical,
+      autofocus: true,
+      semanticLabel: tabs.isEmpty ? null : tabs[sel].label,
+      onStep: (delta) {
+        final next = sel + delta;
+        if (next < 0 || next >= tabs.length) return false;
+        tabs[next].onTap();
+        return true;
+      },
+      builder: (context, focused) {
+        final last = tabs.length - 1;
+        Widget btn(int i) =>
+            _RailNav(tab: tabs[i], barFocused: focused, selected: i == sel);
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Column(
+            children: [
+              for (var i = 0; i < last; i++) ...[
+                if (i > 0) const SizedBox(height: 8),
+                btn(i),
+              ],
+              if (last <= 0)
+                btn(0)
+              else ...[const Spacer(), btn(last)],
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// One tab of the TV rail select bar: a 48 px icon button that is not a focus
+/// stop of its own (the bar is the single stop). The selected tab is wrapped
+/// by [TvFocusSelectHighlight] while the bar has focus.
+class _RailNav extends StatelessWidget {
+  const _RailNav({
+    required this.tab,
+    required this.barFocused,
+    required this.selected,
+  });
+  final _RailTab tab;
+  final bool barFocused;
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      key: ValueKey('nav-${tab.icon}'),
+      clipBehavior: Clip.none,
+      children: [
+        TvFocusSelectHighlight(
+          focused: barFocused && selected,
+          inset: const EdgeInsets.all(6),
+        ),
+        AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          width: 48,
+          height: 48,
+          alignment: Alignment.center,
+          decoration: squircle(
+            16,
+            color: tab.active
+                ? glass(P.raised)
+                : (barFocused
+                      ? glass(P.surface)
+                      : glass(P.surface).withValues(alpha: 0)),
+          ),
+          child: Ico(
+            tab.icon,
+            size: 24,
+            color: tab.active || barFocused
+                ? navIcoInk(P.dark)
+                : navIcoMuted(P.dark),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -1485,21 +1654,13 @@ class _RailNowCoverState extends State<RailNowCover>
   }
 }
 
+/// Desktop / phone rail button: its own [Tap] focus stop. (On TV the rail
+/// tabs are one vertical focus-select bar, see [_RailSelectBar].)
 class _NavBtn extends StatelessWidget {
-  const _NavBtn(
-    this.icon,
-    this.label,
-    this.active,
-    this.onTap, {
-    this.autofocus = false,
-  });
+  const _NavBtn(this.icon, this.label, this.active, this.onTap);
   final String icon, label;
   final bool active;
   final VoidCallback onTap;
-
-  /// On a TV the active tab takes the focus at startup, so the remote can
-  /// move right into the page right away.
-  final bool autofocus;
 
   @override
   Widget build(BuildContext context) {
@@ -1507,7 +1668,6 @@ class _NavBtn extends StatelessWidget {
       key: ValueKey('nav-$icon'),
       tip: label,
       onTap: onTap,
-      autofocus: autofocus && active,
       builder: (_, h, p) => PressScale(
         pressed: p,
         child: AnimatedContainer(

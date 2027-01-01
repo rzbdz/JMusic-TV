@@ -1298,6 +1298,227 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
+  testWidgets('TV rail: tabs are a vertical focus = select bar — UP/DOWN switch tabs at once', (
+    t,
+  ) async {
+    final app = AppState()..clearQueue();
+    addTearDown(app.dispose);
+    app.sources.add(_DemoSource());
+    app.setSource('demo');
+    await boot(t, app);
+    app.go('/home');
+    await _frames(t);
+    expect(app.path, '/home');
+    expect(_focusIn<Rail>(), isTrue, reason: 'focus: ${_focusedKey()}');
+    final bar = FocusManager.instance.primaryFocus;
+    bool lit(String icon) => t
+        .widget<TvFocusSelectHighlight>(
+          find.descendant(
+            of: find.byKey(ValueKey('nav-$icon')),
+            matching: find.byType(TvFocusSelectHighlight),
+          ),
+        )
+        .focused;
+    expect(lit('home'), isTrue);
+    expect(lit('compass'), isFalse);
+    expect(lit('library'), isFalse);
+
+    // No OK: DOWN switches to Discover at once and the bar keeps the focus.
+    await _press(t, LogicalKeyboardKey.arrowDown);
+    expect(app.path, '/discover');
+    expect(identical(FocusManager.instance.primaryFocus, bar), isTrue);
+    expect(lit('compass'), isTrue);
+    expect(lit('home'), isFalse);
+
+    // DOWN again: Library, then Search, then Settings.
+    await _press(t, LogicalKeyboardKey.arrowDown);
+    expect(app.path, app.defaultLibraryPath);
+    expect(lit('library'), isTrue);
+    await _press(t, LogicalKeyboardKey.arrowDown);
+    expect(app.path, '/search');
+    expect(lit('search'), isTrue);
+    await _press(t, LogicalKeyboardKey.arrowDown);
+    expect(app.path, '/settings');
+    expect(lit('gear'), isTrue);
+    expect(identical(FocusManager.instance.primaryFocus, bar), isTrue);
+
+    // DOWN at Settings leaves the bar for the avatar (an Action stop, like
+    // the Now Playing cover): the focus block goes off.
+    await _press(t, LogicalKeyboardKey.arrowDown);
+    expect(_focusedKey(), 'sidebar-avatar');
+    expect(lit('gear'), isFalse);
+    expect(lit('home'), isFalse);
+    expect(app.path, '/settings');
+
+    // UP returns to the bar on the active tab (Settings) — no tab change.
+    await _press(t, LogicalKeyboardKey.arrowUp);
+    expect(_focusIn<Rail>(), isTrue);
+    expect(identical(FocusManager.instance.primaryFocus, bar), isTrue);
+    expect(lit('gear'), isTrue);
+    expect(app.path, '/settings');
+
+    // UP walks back through the tabs, switching them on the way.
+    await _press(t, LogicalKeyboardKey.arrowUp);
+    expect(app.path, '/search');
+    expect(lit('search'), isTrue);
+    await _press(t, LogicalKeyboardKey.arrowUp);
+    expect(app.path, app.defaultLibraryPath);
+    expect(lit('library'), isTrue);
+    await _press(t, LogicalKeyboardKey.arrowUp);
+    expect(app.path, '/discover');
+    await _press(t, LogicalKeyboardKey.arrowUp);
+    expect(app.path, '/home');
+    expect(lit('home'), isTrue);
+    expect(identical(FocusManager.instance.primaryFocus, bar), isTrue);
+
+    // UP at the top of the tab list leaves the bar: with no queue there is no
+    // cover, so the rail wraps to the bottom (the avatar); DOWN wraps back to
+    // the top (the bar, active tab = Home).
+    await _press(t, LogicalKeyboardKey.arrowUp);
+    expect(_focusedKey(), 'sidebar-avatar');
+    expect(lit('home'), isFalse);
+    await _press(t, LogicalKeyboardKey.arrowDown);
+    expect(_focusIn<Rail>(), isTrue);
+    expect(identical(FocusManager.instance.primaryFocus, bar), isTrue);
+    expect(lit('home'), isTrue);
+    await t.pump(const Duration(seconds: 1));
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('TV rail: UP from Home reaches the Now Playing cover (OK opens), DOWN returns to Home', (
+    t,
+  ) async {
+    final app = AppState()..clearQueue();
+    addTearDown(app.dispose);
+    app.sources.add(_DemoSource());
+    app.setSource('demo');
+    await boot(t, app);
+    app.go('/home');
+    await _frames(t);
+    expect(app.npOpen, isFalse);
+    app.queue = [_track('a')];
+    app.notifyListeners();
+    await _frames(t);
+    expect(find.byKey(const ValueKey('rail-now')), findsOneWidget);
+    final bar = FocusManager.instance.primaryFocus;
+    bool lit(String icon) => t
+        .widget<TvFocusSelectHighlight>(
+          find.descendant(
+            of: find.byKey(ValueKey('nav-$icon')),
+            matching: find.byType(TvFocusSelectHighlight),
+          ),
+        )
+        .focused;
+    expect(lit('home'), isTrue);
+
+    // UP at Home: the cover (Action stop) takes the focus; the tab list
+    // highlight goes off and nothing switches.
+    await _press(t, LogicalKeyboardKey.arrowUp);
+    expect(_focusedKey(), 'rail-now');
+    expect(lit('home'), isFalse);
+    expect(app.path, '/home');
+    expect(app.npOpen, isFalse);
+
+    // DOWN from the cover returns to the tab bar on Home.
+    await _press(t, LogicalKeyboardKey.arrowDown);
+    expect(_focusIn<Rail>(), isTrue);
+    expect(identical(FocusManager.instance.primaryFocus, bar), isTrue);
+    expect(lit('home'), isTrue);
+
+    // UP again, then OK opens Now Playing.
+    await _press(t, LogicalKeyboardKey.arrowUp);
+    expect(_focusedKey(), 'rail-now');
+    await t.sendKeyEvent(LogicalKeyboardKey.select);
+    await _frames(t);
+    expect(app.npOpen, isTrue);
+    expect(_focusIn<NowPlayingHost>(), isTrue);
+
+    // Closing Now Playing returns to the cover; DOWN goes back to Home.
+    app.closeNowPlaying();
+    await _frames(t);
+    expect(_focusedKey(), 'rail-now');
+    await _press(t, LogicalKeyboardKey.arrowDown);
+    expect(_focusIn<Rail>(), isTrue);
+    expect(identical(FocusManager.instance.primaryFocus, bar), isTrue);
+    expect(lit('home'), isTrue);
+    await t.pump(const Duration(seconds: 3));
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('TV rail: LEFT from content lands on the tab bar (active tab), not the cover', (
+    t,
+  ) async {
+    final app = AppState()..clearQueue();
+    addTearDown(app.dispose);
+    app.sources.add(_DemoSource());
+    app.setSource('demo');
+    await boot(t, app);
+    app.go('/home');
+    await _frames(t);
+    app.queue = [_track('a')];
+    app.notifyListeners();
+    await _frames(t);
+    final bar = FocusManager.instance.primaryFocus;
+    bool lit(String icon) => t
+        .widget<TvFocusSelectHighlight>(
+          find.descendant(
+            of: find.byKey(ValueKey('nav-$icon')),
+            matching: find.byType(TvFocusSelectHighlight),
+          ),
+        )
+        .focused;
+
+    // RIGHT enters the page content.
+    await _press(t, LogicalKeyboardKey.arrowRight);
+    expect(_inContent(), isTrue, reason: 'focus: ${_focusedKey()}');
+
+    // LEFT from the content's first control: the rail tab bar (active tab =
+    // Home, highlighted), never the Now Playing cover at the top.
+    await _press(t, LogicalKeyboardKey.arrowLeft);
+    expect(_focusIn<Rail>(), isTrue);
+    expect(identical(FocusManager.instance.primaryFocus, bar), isTrue);
+    expect(_focusedKey(), isNull);
+    expect(lit('home'), isTrue);
+    expect(app.path, '/home');
+
+    // RIGHT returns to the content (the remembered control).
+    await _press(t, LogicalKeyboardKey.arrowRight);
+    expect(_inContent(), isTrue, reason: 'focus: ${_focusedKey()}');
+    expect(identical(FocusManager.instance.primaryFocus, bar), isFalse);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('TV rail: ♫ logo sits at the top in the avatar column; the cover follows below it', (
+    t,
+  ) async {
+    final app = AppState()..clearQueue();
+    addTearDown(app.dispose);
+    app.sources.add(_DemoSource());
+    app.setSource('demo');
+    await boot(t, app);
+    app.queue = [_track('a')];
+    app.notifyListeners();
+    await _frames(t);
+    final logo = t.getRect(find.byKey(const ValueKey('rail-logo')));
+    final avatar = t.getRect(find.byKey(const ValueKey('sidebar-avatar')));
+    final cover = t.getRect(find.byKey(const ValueKey('rail-now')));
+    final home = t.getRect(find.byKey(const ValueKey('nav-home')));
+    // 40×40 badge at the very top (16 px inset), centred in the 72 px rail —
+    // the same column as the 40 px avatar at the bottom (24 px inset).
+    expect(logo.size, const Size(40, 40));
+    expect(logo.top, closeTo(16, 0.01));
+    expect(logo.center.dx, closeTo(36, 0.01));
+    expect(avatar.size, const Size(40, 40));
+    expect(avatar.center.dx, closeTo(36, 0.01));
+    expect(avatar.bottom, closeTo(800 - 24, 0.01));
+    // Order top -> bottom: logo, Now Playing cover, then the tab list, then
+    // the avatar at the bottom.
+    expect(cover.top, greaterThanOrEqualTo(logo.bottom));
+    expect(home.top, greaterThanOrEqualTo(cover.bottom));
+    expect(avatar.top, greaterThanOrEqualTo(home.bottom));
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('TV artist page: only one Back button is focusable at a time', (
     t,
   ) async {

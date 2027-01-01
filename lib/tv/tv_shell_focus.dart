@@ -29,6 +29,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../tv.dart' show tvLayout;
+import '../ui/focus_select.dart' show TvFocusSelectBar;
 
 /// The focus regions of the TV browse layer.
 class TvShellRegions {
@@ -379,7 +380,20 @@ class TvShellFocusAction extends Action<DirectionalFocusIntent> {
   }
 
   /// The focusable item in [scope] closest vertically to [focused].
+  ///
+  /// For the rail, its vertical focus-select tab bar is the home position:
+  /// LEFT from any content row always lands on that bar (restoring the active
+  /// tab) instead of on whatever rail control happens to sit at the same
+  /// height (the Now Playing cover or the avatar).
   FocusNode? _nearestIn(FocusScopeNode scope, FocusNode focused) {
+    for (final n in scope.traversalDescendants) {
+      if (!_usable(n)) continue;
+      final ctx = n.context;
+      if (ctx != null &&
+          ctx.findAncestorWidgetOfExactType<TvFocusSelectBar>() != null) {
+        return n;
+      }
+    }
     final from = _rectOf(focused)?.center.dy;
     FocusNode? best;
     var bestDy = double.infinity;

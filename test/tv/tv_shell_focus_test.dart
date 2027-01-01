@@ -13,7 +13,7 @@ import 'package:yesplaymusic/music/models.dart' as m;
 import 'package:yesplaymusic/shell.dart';
 import 'package:yesplaymusic/state.dart';
 import 'package:yesplaymusic/tv.dart';
-import 'package:yesplaymusic/ui.dart' show Tap;
+import 'package:yesplaymusic/ui.dart' show Tap, TvFocusSelectBar;
 
 import '../pages/pages_smoke_test.dart' show appFor, prepareEnv;
 
@@ -247,6 +247,15 @@ void main() {
     );
     expect(find.byKey(const ValueKey('rail-now')), findsNothing);
     expect(app.npOpen, isFalse);
+    // Desktop/phone keep the per-button rail: no focus-select rail bar, the
+    // nav buttons stay individual stops.
+    expect(
+      find.descendant(
+        of: find.byType(Rail),
+        matching: find.byType(TvFocusSelectBar),
+      ),
+      findsNothing,
+    );
     await t.pump(const Duration(seconds: 1));
   });
 

@@ -114,12 +114,14 @@ class TvFocusSelectHighlight extends StatelessWidget {
 ///
 /// [builder] is called with `focused == true` while the bar holds D-pad
 /// focus, so the bar paints its own whole-bar highlight (no per-item focus
-/// ring). LEFT / RIGHT call [onStep] with -1 / +1 straight away; return `true`
-/// from [onStep] when the selection changed to consume the key. Return `false`
-/// when the selection already sits at the end of the bar: the key is then
-/// left to the TV shell's row routing, so LEFT at the first item of a row
+/// ring). LEFT / RIGHT call [onStep] with -1 / +1 straight away (UP / DOWN
+/// when [axis] is [Axis.vertical], as in the TV rail's tab list); return
+/// `true` from [onStep] when the selection changed to consume the key. Return
+/// `false` when the selection already sits at the end of the bar: the key is
+/// then left to the TV shell's routing, so LEFT at the first item of a row
 /// goes to the rail and RIGHT moves on to the next control of the same row
-/// (or stops at the end of the row, per the shell's rules).
+/// (on the rail, UP at the top goes to the Now Playing cover and DOWN at the
+/// bottom to the avatar), per the shell's rules.
 ///
 /// OK (remote select / enter / gamepad A) is deliberately a no-op unless the
 /// host passes [onActivate]: a Navigation bar is changed by focus, never
@@ -147,6 +149,7 @@ class TvFocusSelectBar extends StatefulWidget {
     this.autofocus = false,
     this.enabled = true,
     this.semanticLabel,
+    this.axis = Axis.horizontal,
   });
 
   /// Paints the bar; `focused` is true while the bar holds D-pad focus.
@@ -175,6 +178,10 @@ class TvFocusSelectBar extends StatefulWidget {
 
   /// Optional name read by screen readers (e.g. the active item).
   final String? semanticLabel;
+
+  /// Which arrow pair steps through the bar: LEFT / RIGHT for a horizontal
+  /// bar (default), UP / DOWN for a vertical one (the TV rail's tab list).
+  final Axis axis;
 
   @override
   State<TvFocusSelectBar> createState() => _TvFocusSelectBarState();
@@ -217,7 +224,15 @@ class _TvFocusSelectBarState extends State<TvFocusSelectBar> {
     }
     final key = event.logicalKey;
     final int delta;
-    if (key == LogicalKeyboardKey.arrowLeft) {
+    if (widget.axis == Axis.vertical) {
+      if (key == LogicalKeyboardKey.arrowUp) {
+        delta = -1;
+      } else if (key == LogicalKeyboardKey.arrowDown) {
+        delta = 1;
+      } else {
+        return KeyEventResult.ignored;
+      }
+    } else if (key == LogicalKeyboardKey.arrowLeft) {
       delta = -1;
     } else if (key == LogicalKeyboardKey.arrowRight) {
       delta = 1;
