@@ -11,6 +11,7 @@ import 'package:flutter/widgets.dart';
 import 'package:path/path.dart' as p;
 
 import 'analytics.dart';
+import 'bundled_plugins.dart' show seedLosslessPluginDefault;
 import 'cover_color.dart';
 import 'data.dart';
 import 'debug.dart';
@@ -141,7 +142,12 @@ class AppState extends ChangeNotifier {
   // ───── TV layout ─────
 
   /// TV mode preference: `'auto'` (detect an Android TV), `'on'` or `'off'`.
-  String get tvMode => (_prefs()['tv_mode'] as String?) ?? 'auto';
+  String get tvMode {
+    final v = _prefs()['tv_mode'];
+    // Tolerate a hand-edited or provisioned boolean (true = force on).
+    if (v is bool) return v ? 'on' : 'off';
+    return v is String ? v : 'auto';
+  }
 
   Future<void> _initTvMode() async {
     final before = tvLayout;
@@ -154,9 +160,15 @@ class AppState extends ChangeNotifier {
 
   /// Forces the TV layout on or off, or returns to automatic detection.
   Future<void> setTvMode(String mode) async {
-    final next = switch (mode) { 'on' || 'off' => mode, _ => 'auto' };
+    final next = switch (mode) {
+      'on' || 'off' => mode,
+      _ => 'auto',
+    };
     _savePrefs({'tv_mode': next});
     await initTvLayout(next);
+    try {
+      await seedLosslessPluginDefault(supportDir: supportDir());
+    } catch (_) {}
     if (!_disposed) {
       _applyTvVolumeDefault();
       notifyListeners();
@@ -3988,7 +4000,12 @@ class AppState extends ChangeNotifier {
 
   /// Replaces the queue with a real album and plays from song [start].
   /// For [shuffled] and [single] see [playList].
-  void playAlbum(String id, {int start = 0, bool? shuffled, bool single = false}) {
+  void playAlbum(
+    String id, {
+    int start = 0,
+    bool? shuffled,
+    bool single = false,
+  }) {
     final ts = _albumTracks[id];
     if (ts != null) {
       playList(

@@ -117,7 +117,8 @@ Future<BundledPluginsResult> installBundledPlugins({
       } else {
         final was = recorded[id];
         final untouched =
-            compareVersions(existing.info.version, manifest.info.version) >= 0 ||
+            compareVersions(existing.info.version, manifest.info.version) >=
+                0 ||
             // Already installed this bundled version, or the update asks for more permissions.
             (was != null && compareVersions(was, manifest.info.version) >= 0) ||
             permissionsGrow(existing, manifest);
@@ -177,7 +178,14 @@ Future<BundledPluginsResult> installBundledPlugins({
 /// is left alone. Also resolves [tvLayout] for the rest of start-up.
 Future<void> seedTvPluginDefaults({required String supportDir}) async {
   final prefs = _readPrefs(File(p.join(supportDir, 'prefs.json'))) ?? const {};
-  await initTvLayout(prefs['tv_mode'] as String?);
+  final mode = prefs['tv_mode'];
+  await initTvLayout(mode is String ? mode : null);
+  await seedLosslessPluginDefault(supportDir: supportDir);
+}
+
+/// The lossless default itself, also re-run after provisioning or a runtime
+/// TV mode switch turned the TV layout on.
+Future<void> seedLosslessPluginDefault({required String supportDir}) async {
   if (!tvLayout) return;
   const id = 'youradoptyd.netease';
   final file = File(p.join(supportDir, 'plugin-data', id, 'settings.json'));
@@ -185,7 +193,9 @@ Future<void> seedTvPluginDefaults({required String supportDir}) async {
   if (file.existsSync()) {
     try {
       final old = jsonDecode(file.readAsStringSync());
-      if (old is Map) current = {for (final e in old.entries) '${e.key}': e.value};
+      if (old is Map) {
+        current = {for (final e in old.entries) '${e.key}': e.value};
+      }
     } catch (_) {}
   }
   if (current.containsKey('quality')) return;

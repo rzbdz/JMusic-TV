@@ -102,6 +102,13 @@ Future<void> main() async {
   }
   // Settings pushed over adb (e.g. the NetEase cookie) are applied before the plugins load.
   await applyProvisioning(supportDir: AppState.supportDir());
+  // Provisioning may have forced the TV layout on a box that doesn't report
+  // itself as a television; apply the TV defaults to it as well.
+  try {
+    await seedLosslessPluginDefault(supportDir: AppState.supportDir());
+  } catch (e) {
+    AppLog.write('E', 'tv plugin defaults: $e');
+  }
   runApp(const YesPlayMusic());
 }
 

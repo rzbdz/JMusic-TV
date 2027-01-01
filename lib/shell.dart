@@ -296,7 +296,9 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
 
   bool get _focusInContent {
     final f = FocusManager.instance.primaryFocus;
-    return f != null && f is! FocusScopeNode && f.ancestors.contains(_contentScope);
+    return f != null &&
+        f is! FocusScopeNode &&
+        f.ancestors.contains(_contentScope);
   }
 
   /// Starting a single track from the browse layer opens Now Playing (Apple TV
@@ -331,8 +333,10 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
     _lastSongStart = app.songStartSerial;
     if (!tvLayout) return;
     if (!wasTv) {
+      // The TV layout was switched on at runtime (Settings → TV mode): this is
+      // not a launch, so don't auto-open Now Playing over the current page.
+      _launchChecked = true;
       _ensureContentFocus();
-      _checkLaunch();
       return;
     }
     if (app.songStartSerial != prevSongStart) _maybeEnterNowPlaying(app);
@@ -554,9 +558,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
               right: 0,
               bottom: 0,
               child: TipScope(
-                child: RepaintBoundary(
-                  child: const MiniPlayer(),
-                ),
+                child: RepaintBoundary(child: const MiniPlayer()),
               ),
             ),
         ],
@@ -1332,13 +1334,15 @@ class _RailNowCoverState extends State<RailNowCover>
                         8 *
                             (_running
                                 ? 0.4 +
-                                      0.6 *
-                                          (0.5 + 0.5 * math.sin(t + i * 2.1))
-                                : (playing
-                                      ? stillPlaying[i]
-                                      : stillPaused[i])),
+                                      0.6 * (0.5 + 0.5 * math.sin(t + i * 2.1))
+                                : (playing ? stillPlaying[i] : stillPaused[i])),
                     decoration: BoxDecoration(
-                      color: Color.fromRGBO(255, 255, 255, playing ? 0.95 : 0.7),
+                      color: Color.fromRGBO(
+                        255,
+                        255,
+                        255,
+                        playing ? 0.95 : 0.7,
+                      ),
                       borderRadius: BorderRadius.circular(1.5),
                     ),
                   ),
