@@ -230,6 +230,17 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
   /// nothing else holds it (the remote has no pointer to click with).
   final FocusScopeNode _contentScope = FocusScopeNode(
     debugLabel: 'tv-content',
+    // Let the D-pad reach the rail beside the page area.
+    traversalEdgeBehavior: TraversalEdgeBehavior.parentScope,
+    directionalTraversalEdgeBehavior: TraversalEdgeBehavior.parentScope,
+  );
+
+  /// Wraps the rail and the page area, so the D-pad can move from the page
+  /// edge onto the rail and back.
+  final FocusScopeNode _shellScope = FocusScopeNode(
+    debugLabel: 'tv-shell',
+    canRequestFocus: false,
+    traversalEdgeBehavior: TraversalEdgeBehavior.closedLoop,
   );
   AppState? _app;
   String? _lastPath;
@@ -313,6 +324,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
     _cancelFocusRetry();
     _app?.removeListener(_onAppChanged);
     _contentScope.dispose();
+    _shellScope.dispose();
     _npController.dispose();
     super.dispose();
   }
@@ -401,10 +413,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
               child: RepaintBoundary(
                 // Scopes the page's focusables so the TV shell can hand the
                 // focus to the first item after a page change.
-                child: FocusScope(
-                  node: _contentScope,
-                  child: const PageHost(),
-                ),
+                child: FocusScope(node: _contentScope, child: const PageHost()),
               ),
             ),
           ),
@@ -432,7 +441,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
         ],
       ],
     );
-    return Container(
+    final shell = Container(
       color: P.ground,
       child: Stack(
         children: [
@@ -474,6 +483,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
         ],
       ),
     );
+    return FocusScope(node: _shellScope, child: shell);
   }
 
   /// Phone shell: the page runs to the bottom edge underneath the floating
@@ -824,7 +834,12 @@ class _PageTransitionSwitcherState extends State<PageTransitionSwitcher>
     _controller.forward();
   }
 
-  Widget _page(_TransitionPage page, double opacity, double x, {bool focusable = true}) {
+  Widget _page(
+    _TransitionPage page,
+    double opacity,
+    double x, {
+    bool focusable = true,
+  }) {
     Widget child = Opacity(
       opacity: _unit(opacity),
       child: Transform.translate(offset: Offset(x, 0), child: page.child),
@@ -2682,10 +2697,7 @@ class _NowPlayingHostState extends State<NowPlayingHost> {
               onInvoke: (_) => context.appRead.closeNowPlaying(),
             ),
           },
-          child: FocusScope(
-            node: _scope,
-            child: const NowPlayingPage(),
-          ),
+          child: FocusScope(node: _scope, child: const NowPlayingPage()),
         ),
       ),
     );

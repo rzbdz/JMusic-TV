@@ -1,9 +1,13 @@
-// First-run provisioning of plugin settings from a file dropped on shared storage.
+// First-run provisioning from a file dropped on shared storage.
 //
-// The TV has no easy way to type a long cookie with a remote, so the TV build can pick
-// up plugin settings from `<external files dir>/ypm-provision.json`:
+// The TV has no easy way to type a long cookie with a remote, so the TV build picks up
+// `<external files dir>/ypm-provision.json` on start-up:
 //
-//   {"plugin": "youradoptyd.netease", "settings": {"cookie": "MUSIC_U=..."}}
+//   {
+//     "plugin": "youradoptyd.netease",          // optional: plugin settings to write
+//     "settings": {"cookie": "MUSIC_U=..."},
+//     "prefs": {"mcp": {"enabled": true, ...}}  // optional: pref keys merged into prefs.json
+//   }
 //
 // The file is consumed (deleted) right after it is applied.
 
@@ -32,28 +36,52 @@ Future<String?> applyProvisioning({
     if (!file.existsSync()) return null;
     final raw = jsonDecode(file.readAsStringSync());
     if (raw is! Map) return null;
+    var applied = false;
+
+    final prefs = raw['prefs'];
+    if (prefs is Map) {
+      final target = File(p.join(supportDir, 'prefs.json'));
+      Map<String, Object?> current = {};
+      if (target.existsSync()) {
+        try {
+          final old = jsonDecode(target.readAsStringSync());
+          if (old is Map) current = old.cast<String, Object?>();
+        } catch (_) {}
+      }
+      for (final e in prefs.entries) {
+        current['${e.key}'] = e.value;
+      }
+      final tmp = File('${target.path}.tmp');
+      tmp.writeAsStringSync(jsonEncode(current));
+      tmp.renameSync(target.path);
+      applied = true;
+    }
+
     final id = '${raw['plugin'] ?? ''}';
     final settings = raw['settings'];
-    if (!RegExp(r'^[a-zA-Z0-9._-]+$').hasMatch(id) || settings is! Map) {
-      return null;
+    if (RegExp(r'^[a-zA-Z0-9._-]+$').hasMatch(id) && settings is Map) {
+      final dataDir = p.join(supportDir, 'plugin-data', id);
+      await Directory(dataDir).create(recursive: true);
+      final target = File(p.join(dataDir, 'settings.json'));
+      Map<String, Object?> current = {};
+      if (target.existsSync()) {
+        try {
+          final old = jsonDecode(target.readAsStringSync());
+          if (old is Map) current = old.cast<String, Object?>();
+        } catch (_) {}
+      }
+      for (final e in settings.entries) {
+        current['${e.key}'] = '${e.value}';
+      }
+      await target.writeAsString(jsonEncode(current));
+      applied = true;
+      AppLog.write('I', 'provisioning: applied settings for $id');
+    } else if (applied) {
+      AppLog.write('I', 'provisioning: applied prefs');
     }
-    final dataDir = p.join(supportDir, 'plugin-data', id);
-    await Directory(dataDir).create(recursive: true);
-    final target = File(p.join(dataDir, 'settings.json'));
-    Map<String, Object?> current = {};
-    if (target.existsSync()) {
-      try {
-        final old = jsonDecode(target.readAsStringSync());
-        if (old is Map) current = old.cast<String, Object?>();
-      } catch (_) {}
-    }
-    for (final e in settings.entries) {
-      current['${e.key}'] = '${e.value}';
-    }
-    await target.writeAsString(jsonEncode(current));
-    file.deleteSync();
-    AppLog.write('I', 'provisioning: applied settings for $id');
-    return id;
+
+    if (applied) file.deleteSync();
+    return applied ? id : null;
   } catch (e) {
     AppLog.write('W', 'provisioning: $e');
     return null;

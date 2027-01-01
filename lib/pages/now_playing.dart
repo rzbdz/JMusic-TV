@@ -2249,8 +2249,10 @@ class _PhoneBeatBarsState extends State<_PhoneBeatBars> {
   void _run() {
     if (_running || !_enabled) return;
     _running = true;
-    // Real spectrum when Android allows reading the sound, simulation otherwise
-    unawaited(PhoneSpectrum.instance.attach());
+    // Real spectrum when Android allows reading the sound, simulation otherwise.
+    // On a TV the system Visualizer is skipped: it needs the microphone permission and
+    // taps the audio output, which hurts playback on low-end devices.
+    if (!tvLayout) unawaited(PhoneSpectrum.instance.attach());
     FrameClock.instance.add(_tick);
   }
 
