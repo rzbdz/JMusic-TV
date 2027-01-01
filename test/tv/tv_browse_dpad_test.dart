@@ -76,14 +76,15 @@ class _DemoSource extends Source {
         title: '推荐歌单',
         style: 'shelf',
         playlists: [
-          for (var i = 0; i < 10; i++)
-            m.Playlist(id: 'pl$i', name: '推荐歌单 $i'),
+          for (var i = 0; i < 10; i++) m.Playlist(id: 'pl$i', name: '推荐歌单 $i'),
         ],
       ),
       m.Section(
         title: '新碟上架',
         style: 'grid',
-        albums: [for (var i = 0; i < 6; i++) m.Album(id: 'al$i', name: '专辑 $i')],
+        albums: [
+          for (var i = 0; i < 6; i++) m.Album(id: 'al$i', name: '专辑 $i'),
+        ],
       ),
     ],
   );
@@ -182,8 +183,7 @@ class _DemoSource extends Source {
         title: '',
         style: 'grid',
         playlists: [
-          for (var i = 0; i < 12; i++)
-            m.Playlist(id: 'dpl$i', name: '发现歌单 $i'),
+          for (var i = 0; i < 12; i++) m.Playlist(id: 'dpl$i', name: '发现歌单 $i'),
         ],
       ),
     ],
@@ -413,524 +413,590 @@ void main() {
     return app;
   }
 
-  testWidgets('TV library: tab row on top, sort/filter row below it above content', (
-    t,
-  ) async {
-    final app = libraryApp();
-    addTearDown(app.dispose);
-    app.replace('/library/albums');
-    await boot(t, app);
+  testWidgets(
+    'TV library: tab row on top, sort/filter row below it above content',
+    (t) async {
+      final app = libraryApp();
+      addTearDown(app.dispose);
+      app.replace('/library/albums');
+      await boot(t, app);
 
-    // Header hierarchy top -> bottom: main tabs on top, sort/filter row below
-    // the tabs, directly above the content.
-    final tabs = t.getRect(find.byType(LineTabs));
-    final sort = t.getRect(find.byType(TextTabs));
-    expect(tabs.top, lessThan(sort.top), reason: 'tab row above sort row');
-    expect(sort.bottom, lessThanOrEqualTo(172));
-    final page = t.getRect(find.byType(LibraryPage));
-    expect(sort.bottom, lessThan(page.bottom));
-    // Both bars' focus blocks (which wrap the bar with padding) fit the
-    // header: the tabs' block clears the top edge, the two blocks keep a
-    // visible gap between them, and the sort block clears the content.
-    final tabBlock = t.getRect(
-      find.descendant(
-        of: find.byType(LineTabs),
-        matching: find.byType(TvFocusSelectHighlight),
-      ),
-    );
-    final sortBlock = t.getRect(
-      find.descendant(
-        of: find.byType(TextTabs),
-        matching: find.byType(TvFocusSelectHighlight),
-      ),
-    );
-    expect(tabBlock.top, greaterThanOrEqualTo(0));
-    expect(tabBlock.left, lessThan(tabs.left));
-    expect(tabBlock.bottom, greaterThan(tabs.bottom));
-    expect(sortBlock.left, lessThan(sort.left));
-    expect(
-      sortBlock.top - tabBlock.bottom,
-      greaterThanOrEqualTo(4),
-      reason: 'focus blocks of tabs and sort must not touch',
-    );
-    expect(sortBlock.bottom, lessThanOrEqualTo(172));
+      // Header hierarchy top -> bottom: main tabs on top, sort/filter row below
+      // the tabs, directly above the content.
+      final tabs = t.getRect(find.byType(LineTabs));
+      final sort = t.getRect(find.byType(TextTabs));
+      expect(tabs.top, lessThan(sort.top), reason: 'tab row above sort row');
+      expect(sort.bottom, lessThanOrEqualTo(172));
+      final page = t.getRect(find.byType(LibraryPage));
+      expect(sort.bottom, lessThan(page.bottom));
+      // Both bars' focus blocks (which wrap the bar with padding) fit the
+      // header: the tabs' block clears the top edge, the two blocks keep a
+      // visible gap between them, and the sort block clears the content.
+      final tabBlock = t.getRect(
+        find.descendant(
+          of: find.byType(LineTabs),
+          matching: find.byType(TvFocusSelectHighlight),
+        ),
+      );
+      final sortBlock = t.getRect(
+        find.descendant(
+          of: find.byType(TextTabs),
+          matching: find.byType(TvFocusSelectHighlight),
+        ),
+      );
+      expect(tabBlock.top, greaterThanOrEqualTo(0));
+      expect(tabBlock.left, lessThan(tabs.left));
+      expect(tabBlock.bottom, greaterThan(tabs.bottom));
+      expect(sortBlock.left, lessThan(sort.left));
+      expect(
+        sortBlock.top - tabBlock.bottom,
+        greaterThanOrEqualTo(4),
+        reason: 'focus blocks of tabs and sort must not touch',
+      );
+      expect(sortBlock.bottom, lessThanOrEqualTo(172));
 
-    // Launch focus sits on the rail; RIGHT enters the page content.
-    expect(_focusIn<Rail>(), isTrue);
-    await _press(t, LogicalKeyboardKey.arrowRight);
-    expect(_inContent(), isTrue, reason: 'focus: ${_focusedKey()}');
-    expect(_focusIn<LineTabs>(), isFalse);
-    expect(_focusIn<TextTabs>(), isFalse);
-
-    // UP from the content lands on the sort/filter row directly above it.
-    await _press(t, LogicalKeyboardKey.arrowUp);
-    expect(_focusIn<TextTabs>(), isTrue, reason: 'focus: ${_focusedKey()}');
-    expect(_focusIn<LineTabs>(), isFalse);
-
-    // UP again reaches the tab row (the top header row).
-    await _press(t, LogicalKeyboardKey.arrowUp);
-    expect(_focusIn<LineTabs>(), isTrue);
-    expect(_focusIn<TextTabs>(), isFalse);
-
-    // UP at the top row stays there.
-    final top = FocusManager.instance.primaryFocus;
-    await _press(t, LogicalKeyboardKey.arrowUp);
-    expect(identical(FocusManager.instance.primaryFocus, top), isTrue);
-
-    // DOWN walks back: tabs -> sort -> content.
-    await _press(t, LogicalKeyboardKey.arrowDown);
-    expect(_focusIn<TextTabs>(), isTrue);
-    await _press(t, LogicalKeyboardKey.arrowDown);
-    expect(_inContent(), isTrue);
-    expect(_focusIn<LineTabs>(), isFalse);
-    expect(_focusIn<TextTabs>(), isFalse);
-    await t.pump(const Duration(seconds: 1));
-    expect(t.takeException(), isNull);
-  });
-
-  testWidgets('TV library: tab row is focus = select — LEFT/RIGHT switch tabs immediately', (
-    t,
-  ) async {
-    final app = libraryApp();
-    addTearDown(app.dispose);
-    app.replace('/library/albums');
-    await boot(t, app);
-    expect(_focusIn<Rail>(), isTrue);
-    await _enterContent(t);
-    expect(_inContent(), isTrue, reason: 'focus: ${_focusedKey()}');
-    // UP from the content: the sort/filter row (row 1), then the tab row (row 0).
-    await _press(t, LogicalKeyboardKey.arrowUp);
-    expect(_focusIn<TextTabs>(), isTrue, reason: 'focus: ${_focusedKey()}');
-    await _press(t, LogicalKeyboardKey.arrowUp);
-    expect(_focusIn<LineTabs>(), isTrue, reason: 'focus: ${_focusedKey()}');
-    expect(_focusIn<TextTabs>(), isFalse);
-    final bar = FocusManager.instance.primaryFocus;
-    int selected() => t.widget<LineTabs>(find.byType(LineTabs)).selected;
-    const tabs = ['songs', 'albums', 'playlists', 'artists'];
-    expect(selected(), 1); // 专辑
-
-    // RIGHT switches to the next tab at once — no OK — and the bar keeps the
-    // focus while the content below follows.
-    await _press(t, LogicalKeyboardKey.arrowRight);
-    expect(selected(), 2);
-    expect(app.path, '/library/playlists');
-    expect(identical(FocusManager.instance.primaryFocus, bar), isTrue);
-    await _press(t, LogicalKeyboardKey.arrowRight);
-    expect(selected(), 3);
-    expect(app.path, '/library/artists');
-    expect(identical(FocusManager.instance.primaryFocus, bar), isTrue);
-
-    // RIGHT at the last tab stays put: no wrap, no jump into another row.
-    await _press(t, LogicalKeyboardKey.arrowRight);
-    expect(selected(), 3);
-    expect(identical(FocusManager.instance.primaryFocus, bar), isTrue);
-    expect(_focusIn<Shelf>(), isFalse);
-
-    // OK on a plain tab bar is a no-op.
-    await _press(t, LogicalKeyboardKey.select);
-    expect(selected(), 3);
-    expect(identical(FocusManager.instance.primaryFocus, bar), isTrue);
-
-    // LEFT walks back, switching tabs on the way.
-    for (var i = 3; i > 0; i--) {
-      await _press(t, LogicalKeyboardKey.arrowLeft);
-      expect(selected(), i - 1);
-      expect(app.path, '/library/${tabs[i - 1]}');
-      expect(identical(FocusManager.instance.primaryFocus, bar), isTrue);
-    }
-
-    // LEFT at the first tab goes to the rail; RIGHT comes back to the
-    // remembered tab bar with its selection intact.
-    await _press(t, LogicalKeyboardKey.arrowLeft);
-    expect(_focusIn<Rail>(), isTrue, reason: 'focus: ${_focusedKey()}');
-    await _press(t, LogicalKeyboardKey.arrowRight);
-    expect(_focusIn<LineTabs>(), isTrue);
-    expect(selected(), 0);
-    await _frames(t, 12);
-    await t.pump(const Duration(seconds: 1));
-    expect(t.takeException(), isNull);
-  });
-
-  testWidgets('TV library: tab cross-fade is instant on TV and the outgoing tab cannot take focus', (
-    t,
-  ) async {
-    final app = libraryApp();
-    addTearDown(app.dispose);
-    app.replace('/library/albums');
-    await boot(t, app);
-    Finder tabSwitcher() => find
-        .descendant(
-          of: find.byType(LibraryPage),
-          matching: find.byType(AnimatedSwitcher),
-        )
-        .first;
-    final shelf = find.byKey(const ValueKey('library-shelf-scale'));
-    final songsList = find.descendant(
-      of: tabSwitcher(),
-      matching: find.byType(ListView),
-    );
-
-    // TV (reduceMotion auto): the 280 ms cross-fade collapses to zero.
-    expect(t.widget<AnimatedSwitcher>(tabSwitcher()).duration, Duration.zero);
-
-    // Go to the tab row and switch 专辑 -> 歌曲: the album shelf leaves the
-    // tree at once instead of lingering as a focus target.
-    await _enterContent(t);
-    await _press(t, LogicalKeyboardKey.arrowUp);
-    await _press(t, LogicalKeyboardKey.arrowUp);
-    expect(_focusIn<LineTabs>(), isTrue, reason: 'focus: ${_focusedKey()}');
-    expect(shelf, findsOneWidget);
-    await _press(t, LogicalKeyboardKey.arrowLeft);
-    expect(app.path, '/library/songs');
-    await t.pump();
-    expect(shelf, findsNothing, reason: 'instant switch on TV');
-    expect(songsList, findsWidgets);
-
-    // Force full animations on (pref off): the switch 歌曲 -> 专辑 builds the
-    // albums entry with the 280 ms fade; switching straight back makes that
-    // album page the outgoing child, which still paints while fading out.
-    debugSetReduceMotionPref(kReduceMotionOff);
-    await _press(t, LogicalKeyboardKey.arrowRight);
-    expect(app.path, '/library/albums');
-    expect(
-      t.widget<AnimatedSwitcher>(tabSwitcher()).duration,
-      const Duration(milliseconds: 280),
-    );
-    await _press(t, LogicalKeyboardKey.arrowLeft);
-    expect(app.path, '/library/songs');
-    // _press pumped 150 ms of the 280 ms fade: the outgoing album page is
-    // still in the tree ...
-    expect(shelf, findsOneWidget, reason: 'still fading out');
-    // ... but wrapped in ExcludeFocus(excluding: true) so it is out of the
-    // focus tree and DOWN lands on the new songs content instead.
-    final outgoing = find.byKey(const ValueKey('albums'));
-    expect(outgoing, findsOneWidget);
-    final wrappers = t.widgetList<ExcludeFocus>(
-      find.ancestor(of: outgoing, matching: find.byType(ExcludeFocus)),
-    );
-    expect(
-      wrappers.any((w) => w.excluding),
-      isTrue,
-      reason: 'outgoing tab must be excluded from the focus tree',
-    );
-    await _press(t, LogicalKeyboardKey.arrowDown);
-    expect(_focusIn<TextTabs>(), isTrue, reason: 'focus: ${_focusedKey()}');
-    expect(t.widget<TextTabs>(find.byType(TextTabs)).labels.first, '加入时间');
-    await _press(t, LogicalKeyboardKey.arrowDown);
-    expect(_inContent(), isTrue, reason: 'focus: ${_focusedKey()}');
-    await t.pump(const Duration(seconds: 1));
-    expect(shelf, findsNothing);
-    debugSetReduceMotionPref(kReduceMotionAuto);
-    expect(t.takeException(), isNull);
-  });
-
-  testWidgets('TV library: every tab routes content UP -> sort/filter row -> tab row', (
-    t,
-  ) async {
-    final app = libraryApp();
-    addTearDown(app.dispose);
-    await boot(t, app);
-
-    for (final tab in ['songs', 'albums', 'playlists', 'artists']) {
-      app.replace('/library/$tab');
-      await _frames(t);
-      await _enterContent(t);
-      expect(_inContent(), isTrue, reason: '$tab content focus: ${_focusedKey()}');
-      // UP at the top of the content -> the sort/filter row directly above it
-      // (songs, albums and playlists have one; artists has none).
-      await _press(t, LogicalKeyboardKey.arrowUp);
-      if (tab == 'artists') {
-        expect(_focusIn<LineTabs>(), isTrue, reason: 'artists UP -> tabs');
-        // Nothing above the top row: UP stays, DOWN goes to the content.
-        await _press(t, LogicalKeyboardKey.arrowUp);
-        expect(_focusIn<LineTabs>(), isTrue);
-        await _press(t, LogicalKeyboardKey.arrowDown);
-        expect(_inContent(), isTrue, reason: 'artists DOWN -> content');
-      } else {
-        expect(_focusIn<TextTabs>(), isTrue, reason: '$tab UP -> sort/filter');
-        expect(_focusIn<LineTabs>(), isFalse);
-        // UP again -> the tab row on top.
-        await _press(t, LogicalKeyboardKey.arrowUp);
-        expect(_focusIn<LineTabs>(), isTrue, reason: '$tab UP -> tabs');
-        expect(_focusIn<TextTabs>(), isFalse);
-        // DOWN back: tabs -> sort/filter -> content (two presses).
-        await _press(t, LogicalKeyboardKey.arrowDown);
-        expect(_focusIn<TextTabs>(), isTrue, reason: '$tab DOWN -> sort/filter');
-        expect(_focusIn<LineTabs>(), isFalse);
-        await _press(t, LogicalKeyboardKey.arrowDown);
-        expect(_inContent(), isTrue, reason: '$tab DOWN -> content');
-      }
-      await _frames(t, 8);
-    }
-    await t.pump(const Duration(seconds: 1));
-    expect(t.takeException(), isNull);
-  });
-
-  testWidgets('TV library: sort bar LEFT/RIGHT pick the key, OK flips A-Z / Z-A', (
-    t,
-  ) async {
-    final app = libraryApp();
-    addTearDown(app.dispose);
-    app.replace('/library/songs');
-    await boot(t, app);
-    await _enterContent(t);
-    expect(_inContent(), isTrue, reason: 'focus: ${_focusedKey()}');
-    // UP -> the sort/filter row directly above the content.
-    await _press(t, LogicalKeyboardKey.arrowUp);
-    expect(_focusIn<TextTabs>(), isTrue, reason: 'focus: ${_focusedKey()}');
-    final bar = FocusManager.instance.primaryFocus;
-    expect(app.songSort, LibrarySongSort.added);
-    expect(find.text('加入时间'), findsOneWidget);
-    expect(find.text('标题 A-Z'), findsOneWidget);
-
-    // RIGHT / LEFT switch the sort key at once, no OK, and the bar keeps focus.
-    await _press(t, LogicalKeyboardKey.arrowRight);
-    expect(app.songSort, LibrarySongSort.title);
-    expect(app.songSortDescending, isFalse);
-    expect(identical(FocusManager.instance.primaryFocus, bar), isTrue);
-    expect(find.text('标题 A-Z'), findsOneWidget);
-
-    // OK on the active key flips the direction (标题 A-Z -> 标题 Z-A), the same
-    // as tapping the selected tab again with a pointer.
-    await _press(t, LogicalKeyboardKey.select);
-    expect(app.songSort, LibrarySongSort.title);
-    expect(app.songSortDescending, isTrue);
-    expect(find.text('标题 Z-A'), findsOneWidget);
-    expect(find.text('标题 A-Z'), findsNothing);
-    expect(identical(FocusManager.instance.primaryFocus, bar), isTrue);
-    // OK again flips back.
-    await _press(t, LogicalKeyboardKey.select);
-    expect(app.songSortDescending, isFalse);
-    expect(find.text('标题 A-Z'), findsOneWidget);
-
-    // RIGHT -> 艺人 A-Z; OK -> 艺人 Z-A; RIGHT -> 专辑 A-Z (fresh key, A-Z);
-    // RIGHT at the end stays on 专辑.
-    await _press(t, LogicalKeyboardKey.arrowRight);
-    expect(app.songSort, LibrarySongSort.artist);
-    await _press(t, LogicalKeyboardKey.select);
-    expect(app.songSortDescending, isTrue);
-    expect(find.text('艺人 Z-A'), findsOneWidget);
-    await _press(t, LogicalKeyboardKey.arrowRight);
-    expect(app.songSort, LibrarySongSort.album);
-    expect(app.songSortDescending, isFalse);
-    expect(find.text('专辑 A-Z'), findsOneWidget);
-    await _press(t, LogicalKeyboardKey.arrowRight);
-    expect(app.songSort, LibrarySongSort.album);
-    expect(identical(FocusManager.instance.primaryFocus, bar), isTrue);
-
-    // LEFT back to 加入时间 (专辑 -> 艺人 -> 标题 -> 加入时间); OK there
-    // changes nothing (no reverse order for the added time), and LEFT again
-    // goes to the rail.
-    for (var i = 0; i < 3; i++) {
-      await _press(t, LogicalKeyboardKey.arrowLeft);
-    }
-    expect(app.songSort, LibrarySongSort.added);
-    await _press(t, LogicalKeyboardKey.select);
-    expect(app.songSort, LibrarySongSort.added);
-    expect(app.songSortDescending, isFalse);
-    expect(find.text('加入时间'), findsOneWidget);
-    expect(identical(FocusManager.instance.primaryFocus, bar), isTrue);
-    await _press(t, LogicalKeyboardKey.arrowLeft);
-    expect(_focusIn<Rail>(), isTrue, reason: 'focus: ${_focusedKey()}');
-    await _frames(t, 12);
-    await t.pump(const Duration(seconds: 1));
-    expect(t.takeException(), isNull);
-  });
-
-  testWidgets('TV library albums: DOWN from the sort row lands on the shelf and the shelf scales up', (
-    t,
-  ) async {
-    final app = libraryApp();
-    addTearDown(app.dispose);
-    app.replace('/library/albums');
-    await boot(t, app);
-    double shelfScale() => t
-        .widget<Transform>(
-          find.byKey(const ValueKey('library-shelf-scale')),
-        )
-        .transform
-        .entry(0, 0);
-    Future<void> settle() => _frames(t, 8);
-
-    // Launch: the rail holds the focus, so the shelf sits slightly smaller.
-    expect(_focusIn<Rail>(), isTrue);
-    expect(shelfScale(), closeTo(0.94, 0.001));
-
-    // RIGHT from the rail enters the shelf: it grows to full size.
-    await _press(t, LogicalKeyboardKey.arrowRight);
-    expect(_inContent(), isTrue, reason: 'focus: ${_focusedKey()}');
-    expect(_focusIn<LineTabs>(), isFalse);
-    expect(_focusIn<TextTabs>(), isFalse);
-    await settle();
-    expect(shelfScale(), closeTo(1.0, 0.001));
-
-    // UP -> the sort/filter row directly above the content: the shelf relaxes.
-    await _press(t, LogicalKeyboardKey.arrowUp);
-    expect(_focusIn<TextTabs>(), isTrue, reason: 'focus: ${_focusedKey()}');
-    await settle();
-    expect(shelfScale(), closeTo(0.94, 0.001));
-    // Albums sort bar: 标题 A-Z | 发行时间, and OK does not flip anything
-    // (only the Songs and playlist sort bars flip).
-    final bar = t.widget<TextTabs>(find.byType(TextTabs));
-    expect(bar.labels, ['标题 A-Z', '发行时间']);
-    expect(bar.selected, 1);
-    final node = FocusManager.instance.primaryFocus;
-    await _press(t, LogicalKeyboardKey.select);
-    expect(t.widget<TextTabs>(find.byType(TextTabs)).labels, ['标题 A-Z', '发行时间']);
-    expect(identical(FocusManager.instance.primaryFocus, node), isTrue);
-    // LEFT / RIGHT pick the other sort key at once, no OK; LEFT at the first
-    // key goes to the rail.
-    await _press(t, LogicalKeyboardKey.arrowLeft);
-    expect(t.widget<TextTabs>(find.byType(TextTabs)).selected, 0);
-    expect(identical(FocusManager.instance.primaryFocus, node), isTrue);
-    await _press(t, LogicalKeyboardKey.arrowLeft);
-    expect(_focusIn<Rail>(), isTrue, reason: 'focus: ${_focusedKey()}');
-
-    // RIGHT returns to the remembered sort bar; UP to the tab row; DOWN twice
-    // lands on the shelf again and it grows back to full size.
-    await _press(t, LogicalKeyboardKey.arrowRight);
-    expect(_focusIn<TextTabs>(), isTrue, reason: 'focus: ${_focusedKey()}');
-    await _press(t, LogicalKeyboardKey.arrowUp);
-    expect(_focusIn<LineTabs>(), isTrue, reason: 'focus: ${_focusedKey()}');
-    await _press(t, LogicalKeyboardKey.arrowDown);
-    expect(_focusIn<TextTabs>(), isTrue, reason: 'focus: ${_focusedKey()}');
-    await _press(t, LogicalKeyboardKey.arrowDown);
-    expect(_inContent(), isTrue, reason: 'focus: ${_focusedKey()}');
-    expect(_focusIn<TextTabs>(), isFalse);
-    expect(_focusIn<LineTabs>(), isFalse);
-    await settle();
-    expect(shelfScale(), closeTo(1.0, 0.001));
-
-    // The shelf is one focus target: RIGHT walks its records, LEFT back to the
-    // first record and one more LEFT goes to the rail; RIGHT at the last
-    // record stays put.
-    for (var i = 0; i < 14; i++) {
+      // Launch focus sits on the rail; RIGHT enters the page content.
+      expect(_focusIn<Rail>(), isTrue);
       await _press(t, LogicalKeyboardKey.arrowRight);
-      expect(_inContent(), isTrue, reason: 'after right $i: ${_focusedKey()}');
-    }
-    final last = FocusManager.instance.primaryFocus;
-    await _press(t, LogicalKeyboardKey.arrowRight);
-    expect(identical(FocusManager.instance.primaryFocus, last), isTrue);
-    await _pressUntil(
-      t,
-      LogicalKeyboardKey.arrowLeft,
-      () => _focusIn<Rail>(),
-      max: 16,
-    );
-    expect(_focusIn<Rail>(), isTrue, reason: 'focus: ${_focusedKey()}');
-    await settle();
-    expect(shelfScale(), closeTo(0.94, 0.001));
-    await t.pump(const Duration(seconds: 1));
-    expect(t.takeException(), isNull);
-  });
-
-  testWidgets('TV library albums: OK on the shelf opens the focused album (select and gamepad A)', (
-    t,
-  ) async {
-    final app = libraryApp();
-    addTearDown(app.dispose);
-    app.replace('/library/albums');
-    await boot(t, app);
-    // RIGHT from the rail: the shelf takes the focus.
-    await _press(t, LogicalKeyboardKey.arrowRight);
-    expect(_inContent(), isTrue, reason: 'focus: ${_focusedKey()}');
-    // The remote's OK is `select` (the D-pad centre), not the keyboard's Enter.
-    await _press(t, LogicalKeyboardKey.select);
-    await _frames(t, 8);
-    expect(app.path, startsWith('/album/'), reason: 'select opens the focused album');
-
-    // Back to the library: the shelf is focused again and gamepad A (or
-    // space) also opens the album.
-    app.back();
-    await _frames(t, 12);
-    expect(app.path, '/library/albums');
-    await _enterContent(t);
-    expect(_inContent(), isTrue, reason: 'focus: ${_focusedKey()}');
-    await _press(t, LogicalKeyboardKey.gameButtonA);
-    await _frames(t, 8);
-    expect(app.path, startsWith('/album/'), reason: 'gamepad A opens the focused album');
-    await t.pump(const Duration(seconds: 1));
-    expect(t.takeException(), isNull);
-  });
-
-  testWidgets('TV library: content rows stop at the right end and leave left to rail', (
-    t,
-  ) async {
-    final app = libraryApp();
-    addTearDown(app.dispose);
-    app.replace('/library/albums');
-    await boot(t, app);
-    await _enterContent(t);
-    expect(_inContent(), isTrue);
-
-    // RIGHT moves along the album shelf but never leaves the page content.
-    for (var i = 0; i < 14; i++) {
-      await _press(t, LogicalKeyboardKey.arrowRight);
-      expect(_focusIn<PageHost>(), isTrue);
+      expect(_inContent(), isTrue, reason: 'focus: ${_focusedKey()}');
       expect(_focusIn<LineTabs>(), isFalse);
       expect(_focusIn<TextTabs>(), isFalse);
-      expect(_focusIn<Rail>(), isFalse);
-    }
-    // LEFT eventually leaves the row for the rail.
-    await _pressUntil(
-      t,
-      LogicalKeyboardKey.arrowLeft,
-      () => _focusIn<Rail>(),
-      max: 16,
-    );
-    expect(_focusIn<Rail>(), isTrue, reason: 'focus: ${_focusedKey()}');
-    await t.pump(const Duration(seconds: 1));
-    expect(t.takeException(), isNull);
-  });
 
-  testWidgets('TV home: mode cards move right along the row and stop at the end', (
-    t,
-  ) async {
-    final app = AppState()..clearQueue();
-    addTearDown(app.dispose);
-    app.sources.add(_DemoSource());
-    app.setSource('demo');
-    await boot(t, app);
-    expect(app.path, '/home');
-    await _waitFor(t, find.byType(ModesSection));
-    expect(_focusIn<Rail>(), isTrue);
-    await _enterContent(t);
-    expect(_focusIn<PageHost>(), isTrue);
-    expect(_focusIn<ModesSection>(), isTrue);
+      // UP from the content lands on the sort/filter row directly above it.
+      await _press(t, LogicalKeyboardKey.arrowUp);
+      expect(_focusIn<TextTabs>(), isTrue, reason: 'focus: ${_focusedKey()}');
+      expect(_focusIn<LineTabs>(), isFalse);
 
-    // First hero (私人FM, left column).
-    final first = _focusedRect();
-    expect(first, isNotNull);
-    final modes = t.getRect(find.byType(ModesSection));
-    expect(first!.center.dx, lessThan(modes.center.dx));
+      // UP again reaches the tab row (the top header row).
+      await _press(t, LogicalKeyboardKey.arrowUp);
+      expect(_focusIn<LineTabs>(), isTrue);
+      expect(_focusIn<TextTabs>(), isFalse);
 
-    // RIGHT -> 心动模式 (second hero, right column).
-    await _press(t, LogicalKeyboardKey.arrowRight);
-    final second = _focusedRect();
-    expect(second, isNotNull);
-    expect(second!.center.dx, greaterThan(modes.center.dx));
-    expect(_focusIn<ModesSection>(), isTrue);
+      // UP at the top row stays there.
+      final top = FocusManager.instance.primaryFocus;
+      await _press(t, LogicalKeyboardKey.arrowUp);
+      expect(identical(FocusManager.instance.primaryFocus, top), isTrue);
 
-    // RIGHT at the row end does nothing: no jump down to a shelf or row below.
-    final end = FocusManager.instance.primaryFocus;
-    for (var i = 0; i < 4; i++) {
+      // DOWN walks back: tabs -> sort -> content.
+      await _press(t, LogicalKeyboardKey.arrowDown);
+      expect(_focusIn<TextTabs>(), isTrue);
+      await _press(t, LogicalKeyboardKey.arrowDown);
+      expect(_inContent(), isTrue);
+      expect(_focusIn<LineTabs>(), isFalse);
+      expect(_focusIn<TextTabs>(), isFalse);
+      await t.pump(const Duration(seconds: 1));
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'TV library: tab row is focus = select — LEFT/RIGHT switch tabs immediately',
+    (t) async {
+      final app = libraryApp();
+      addTearDown(app.dispose);
+      app.replace('/library/albums');
+      await boot(t, app);
+      expect(_focusIn<Rail>(), isTrue);
+      await _enterContent(t);
+      expect(_inContent(), isTrue, reason: 'focus: ${_focusedKey()}');
+      // UP from the content: the sort/filter row (row 1), then the tab row (row 0).
+      await _press(t, LogicalKeyboardKey.arrowUp);
+      expect(_focusIn<TextTabs>(), isTrue, reason: 'focus: ${_focusedKey()}');
+      await _press(t, LogicalKeyboardKey.arrowUp);
+      expect(_focusIn<LineTabs>(), isTrue, reason: 'focus: ${_focusedKey()}');
+      expect(_focusIn<TextTabs>(), isFalse);
+      final bar = FocusManager.instance.primaryFocus;
+      int selected() => t.widget<LineTabs>(find.byType(LineTabs)).selected;
+      const tabs = ['songs', 'albums', 'playlists', 'artists'];
+      expect(selected(), 1); // 专辑
+
+      // RIGHT switches to the next tab at once — no OK — and the bar keeps the
+      // focus while the content below follows.
       await _press(t, LogicalKeyboardKey.arrowRight);
-      expect(identical(FocusManager.instance.primaryFocus, end), isTrue);
-    }
-    expect(_focusIn<ModesSection>(), isTrue);
+      expect(selected(), 2);
+      expect(app.path, '/library/playlists');
+      expect(identical(FocusManager.instance.primaryFocus, bar), isTrue);
+      await _press(t, LogicalKeyboardKey.arrowRight);
+      expect(selected(), 3);
+      expect(app.path, '/library/artists');
+      expect(identical(FocusManager.instance.primaryFocus, bar), isTrue);
 
-    // LEFT -> back to 私人FM; LEFT again -> rail.
-    await _press(t, LogicalKeyboardKey.arrowLeft);
-    expect(_focusIn<ModesSection>(), isTrue);
-    expect(_focusedRect()!.center.dx, lessThan(modes.center.dx));
-    await _press(t, LogicalKeyboardKey.arrowLeft);
-    expect(_focusIn<Rail>(), isTrue, reason: 'focus: ${_focusedKey()}');
-    // RIGHT from the rail returns to the page.
-    await _press(t, LogicalKeyboardKey.arrowRight);
-    expect(_focusIn<ModesSection>(), isTrue);
-    await t.pump(const Duration(seconds: 1));
-    expect(t.takeException(), isNull);
-  });
+      // RIGHT at the last tab stays put: no wrap, no jump into another row.
+      await _press(t, LogicalKeyboardKey.arrowRight);
+      expect(selected(), 3);
+      expect(identical(FocusManager.instance.primaryFocus, bar), isTrue);
+      expect(_focusIn<Shelf>(), isFalse);
+
+      // OK on a plain tab bar is a no-op.
+      await _press(t, LogicalKeyboardKey.select);
+      expect(selected(), 3);
+      expect(identical(FocusManager.instance.primaryFocus, bar), isTrue);
+
+      // LEFT walks back, switching tabs on the way.
+      for (var i = 3; i > 0; i--) {
+        await _press(t, LogicalKeyboardKey.arrowLeft);
+        expect(selected(), i - 1);
+        expect(app.path, '/library/${tabs[i - 1]}');
+        expect(identical(FocusManager.instance.primaryFocus, bar), isTrue);
+      }
+
+      // LEFT at the first tab goes to the rail; RIGHT comes back to the
+      // remembered tab bar with its selection intact.
+      await _press(t, LogicalKeyboardKey.arrowLeft);
+      expect(_focusIn<Rail>(), isTrue, reason: 'focus: ${_focusedKey()}');
+      await _press(t, LogicalKeyboardKey.arrowRight);
+      expect(_focusIn<LineTabs>(), isTrue);
+      expect(selected(), 0);
+      await _frames(t, 12);
+      await t.pump(const Duration(seconds: 1));
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'TV library: tab cross-fade is instant on TV and the outgoing tab cannot take focus',
+    (t) async {
+      final app = libraryApp();
+      addTearDown(app.dispose);
+      app.replace('/library/albums');
+      await boot(t, app);
+      Finder tabSwitcher() => find
+          .descendant(
+            of: find.byType(LibraryPage),
+            matching: find.byType(AnimatedSwitcher),
+          )
+          .first;
+      final shelf = find.byKey(const ValueKey('library-shelf-scale'));
+      final songsList = find.descendant(
+        of: tabSwitcher(),
+        matching: find.byType(ListView),
+      );
+
+      // TV (reduceMotion auto): the 280 ms cross-fade collapses to zero.
+      expect(t.widget<AnimatedSwitcher>(tabSwitcher()).duration, Duration.zero);
+
+      // Go to the tab row and switch 专辑 -> 歌曲: the album shelf leaves the
+      // tree at once instead of lingering as a focus target.
+      await _enterContent(t);
+      await _press(t, LogicalKeyboardKey.arrowUp);
+      await _press(t, LogicalKeyboardKey.arrowUp);
+      expect(_focusIn<LineTabs>(), isTrue, reason: 'focus: ${_focusedKey()}');
+      expect(shelf, findsOneWidget);
+      await _press(t, LogicalKeyboardKey.arrowLeft);
+      expect(app.path, '/library/songs');
+      await t.pump();
+      expect(shelf, findsNothing, reason: 'instant switch on TV');
+      expect(songsList, findsWidgets);
+
+      // Force full animations on (pref off): the switch 歌曲 -> 专辑 builds the
+      // albums entry with the 280 ms fade; switching straight back makes that
+      // album page the outgoing child, which still paints while fading out.
+      debugSetReduceMotionPref(kReduceMotionOff);
+      await _press(t, LogicalKeyboardKey.arrowRight);
+      expect(app.path, '/library/albums');
+      expect(
+        t.widget<AnimatedSwitcher>(tabSwitcher()).duration,
+        const Duration(milliseconds: 280),
+      );
+      await _press(t, LogicalKeyboardKey.arrowLeft);
+      expect(app.path, '/library/songs');
+      // _press pumped 150 ms of the 280 ms fade: the outgoing album page is
+      // still in the tree ...
+      expect(shelf, findsOneWidget, reason: 'still fading out');
+      // ... but wrapped in ExcludeFocus(excluding: true) so it is out of the
+      // focus tree and DOWN lands on the new songs content instead.
+      final outgoing = find.byKey(const ValueKey('albums'));
+      expect(outgoing, findsOneWidget);
+      final wrappers = t.widgetList<ExcludeFocus>(
+        find.ancestor(of: outgoing, matching: find.byType(ExcludeFocus)),
+      );
+      expect(
+        wrappers.any((w) => w.excluding),
+        isTrue,
+        reason: 'outgoing tab must be excluded from the focus tree',
+      );
+      await _press(t, LogicalKeyboardKey.arrowDown);
+      expect(_focusIn<TextTabs>(), isTrue, reason: 'focus: ${_focusedKey()}');
+      expect(t.widget<TextTabs>(find.byType(TextTabs)).labels.first, '加入时间');
+      await _press(t, LogicalKeyboardKey.arrowDown);
+      expect(_inContent(), isTrue, reason: 'focus: ${_focusedKey()}');
+      await t.pump(const Duration(seconds: 1));
+      expect(shelf, findsNothing);
+      debugSetReduceMotionPref(kReduceMotionAuto);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'TV library: every tab routes content UP -> sort/filter row -> tab row',
+    (t) async {
+      final app = libraryApp();
+      addTearDown(app.dispose);
+      await boot(t, app);
+
+      for (final tab in ['songs', 'albums', 'playlists', 'artists']) {
+        app.replace('/library/$tab');
+        await _frames(t);
+        await _enterContent(t);
+        expect(
+          _inContent(),
+          isTrue,
+          reason: '$tab content focus: ${_focusedKey()}',
+        );
+        // UP at the top of the content -> the sort/filter row directly above it
+        // (songs, albums and playlists have one; artists has none).
+        await _press(t, LogicalKeyboardKey.arrowUp);
+        if (tab == 'artists') {
+          expect(_focusIn<LineTabs>(), isTrue, reason: 'artists UP -> tabs');
+          // Nothing above the top row: UP stays, DOWN goes to the content.
+          await _press(t, LogicalKeyboardKey.arrowUp);
+          expect(_focusIn<LineTabs>(), isTrue);
+          await _press(t, LogicalKeyboardKey.arrowDown);
+          expect(_inContent(), isTrue, reason: 'artists DOWN -> content');
+        } else {
+          expect(
+            _focusIn<TextTabs>(),
+            isTrue,
+            reason: '$tab UP -> sort/filter',
+          );
+          expect(_focusIn<LineTabs>(), isFalse);
+          // UP again -> the tab row on top.
+          await _press(t, LogicalKeyboardKey.arrowUp);
+          expect(_focusIn<LineTabs>(), isTrue, reason: '$tab UP -> tabs');
+          expect(_focusIn<TextTabs>(), isFalse);
+          // DOWN back: tabs -> sort/filter -> content (two presses).
+          await _press(t, LogicalKeyboardKey.arrowDown);
+          expect(
+            _focusIn<TextTabs>(),
+            isTrue,
+            reason: '$tab DOWN -> sort/filter',
+          );
+          expect(_focusIn<LineTabs>(), isFalse);
+          await _press(t, LogicalKeyboardKey.arrowDown);
+          expect(_inContent(), isTrue, reason: '$tab DOWN -> content');
+        }
+        await _frames(t, 8);
+      }
+      await t.pump(const Duration(seconds: 1));
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'TV library: sort bar LEFT/RIGHT pick the key, OK flips A-Z / Z-A',
+    (t) async {
+      final app = libraryApp();
+      addTearDown(app.dispose);
+      app.replace('/library/songs');
+      await boot(t, app);
+      await _enterContent(t);
+      expect(_inContent(), isTrue, reason: 'focus: ${_focusedKey()}');
+      // UP -> the sort/filter row directly above the content.
+      await _press(t, LogicalKeyboardKey.arrowUp);
+      expect(_focusIn<TextTabs>(), isTrue, reason: 'focus: ${_focusedKey()}');
+      final bar = FocusManager.instance.primaryFocus;
+      expect(app.songSort, LibrarySongSort.added);
+      expect(find.text('加入时间'), findsOneWidget);
+      expect(find.text('标题 A-Z'), findsOneWidget);
+
+      // RIGHT / LEFT switch the sort key at once, no OK, and the bar keeps focus.
+      await _press(t, LogicalKeyboardKey.arrowRight);
+      expect(app.songSort, LibrarySongSort.title);
+      expect(app.songSortDescending, isFalse);
+      expect(identical(FocusManager.instance.primaryFocus, bar), isTrue);
+      expect(find.text('标题 A-Z'), findsOneWidget);
+
+      // OK on the active key flips the direction (标题 A-Z -> 标题 Z-A), the same
+      // as tapping the selected tab again with a pointer.
+      await _press(t, LogicalKeyboardKey.select);
+      expect(app.songSort, LibrarySongSort.title);
+      expect(app.songSortDescending, isTrue);
+      expect(find.text('标题 Z-A'), findsOneWidget);
+      expect(find.text('标题 A-Z'), findsNothing);
+      expect(identical(FocusManager.instance.primaryFocus, bar), isTrue);
+      // OK again flips back.
+      await _press(t, LogicalKeyboardKey.select);
+      expect(app.songSortDescending, isFalse);
+      expect(find.text('标题 A-Z'), findsOneWidget);
+
+      // RIGHT -> 艺人 A-Z; OK -> 艺人 Z-A; RIGHT -> 专辑 A-Z (fresh key, A-Z);
+      // RIGHT at the end stays on 专辑.
+      await _press(t, LogicalKeyboardKey.arrowRight);
+      expect(app.songSort, LibrarySongSort.artist);
+      await _press(t, LogicalKeyboardKey.select);
+      expect(app.songSortDescending, isTrue);
+      expect(find.text('艺人 Z-A'), findsOneWidget);
+      await _press(t, LogicalKeyboardKey.arrowRight);
+      expect(app.songSort, LibrarySongSort.album);
+      expect(app.songSortDescending, isFalse);
+      expect(find.text('专辑 A-Z'), findsOneWidget);
+      await _press(t, LogicalKeyboardKey.arrowRight);
+      expect(app.songSort, LibrarySongSort.album);
+      expect(identical(FocusManager.instance.primaryFocus, bar), isTrue);
+
+      // LEFT back to 加入时间 (专辑 -> 艺人 -> 标题 -> 加入时间); OK there
+      // changes nothing (no reverse order for the added time), and LEFT again
+      // goes to the rail.
+      for (var i = 0; i < 3; i++) {
+        await _press(t, LogicalKeyboardKey.arrowLeft);
+      }
+      expect(app.songSort, LibrarySongSort.added);
+      await _press(t, LogicalKeyboardKey.select);
+      expect(app.songSort, LibrarySongSort.added);
+      expect(app.songSortDescending, isFalse);
+      expect(find.text('加入时间'), findsOneWidget);
+      expect(identical(FocusManager.instance.primaryFocus, bar), isTrue);
+      await _press(t, LogicalKeyboardKey.arrowLeft);
+      expect(_focusIn<Rail>(), isTrue, reason: 'focus: ${_focusedKey()}');
+      await _frames(t, 12);
+      await t.pump(const Duration(seconds: 1));
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'TV library albums: DOWN from the sort row lands on the shelf and the shelf scales up',
+    (t) async {
+      final app = libraryApp();
+      addTearDown(app.dispose);
+      app.replace('/library/albums');
+      await boot(t, app);
+      double shelfScale() => t
+          .widget<Transform>(find.byKey(const ValueKey('library-shelf-scale')))
+          .transform
+          .entry(0, 0);
+      Future<void> settle() => _frames(t, 8);
+
+      // Launch: the rail holds the focus, so the shelf sits slightly smaller.
+      expect(_focusIn<Rail>(), isTrue);
+      expect(shelfScale(), closeTo(0.94, 0.001));
+
+      // RIGHT from the rail enters the shelf: it grows to full size.
+      await _press(t, LogicalKeyboardKey.arrowRight);
+      expect(_inContent(), isTrue, reason: 'focus: ${_focusedKey()}');
+      expect(_focusIn<LineTabs>(), isFalse);
+      expect(_focusIn<TextTabs>(), isFalse);
+      await settle();
+      expect(shelfScale(), closeTo(1.0, 0.001));
+
+      // UP -> the sort/filter row directly above the content: the shelf relaxes.
+      await _press(t, LogicalKeyboardKey.arrowUp);
+      expect(_focusIn<TextTabs>(), isTrue, reason: 'focus: ${_focusedKey()}');
+      await settle();
+      expect(shelfScale(), closeTo(0.94, 0.001));
+      // Albums sort bar: 标题 A-Z | 发行时间, and OK does not flip anything
+      // (only the Songs and playlist sort bars flip).
+      final bar = t.widget<TextTabs>(find.byType(TextTabs));
+      expect(bar.labels, ['标题 A-Z', '发行时间']);
+      expect(bar.selected, 1);
+      final node = FocusManager.instance.primaryFocus;
+      await _press(t, LogicalKeyboardKey.select);
+      expect(t.widget<TextTabs>(find.byType(TextTabs)).labels, [
+        '标题 A-Z',
+        '发行时间',
+      ]);
+      expect(identical(FocusManager.instance.primaryFocus, node), isTrue);
+      // LEFT / RIGHT pick the other sort key at once, no OK; LEFT at the first
+      // key goes to the rail.
+      await _press(t, LogicalKeyboardKey.arrowLeft);
+      expect(t.widget<TextTabs>(find.byType(TextTabs)).selected, 0);
+      expect(identical(FocusManager.instance.primaryFocus, node), isTrue);
+      await _press(t, LogicalKeyboardKey.arrowLeft);
+      expect(_focusIn<Rail>(), isTrue, reason: 'focus: ${_focusedKey()}');
+
+      // RIGHT returns to the remembered sort bar; UP to the tab row; DOWN twice
+      // lands on the shelf again and it grows back to full size.
+      await _press(t, LogicalKeyboardKey.arrowRight);
+      expect(_focusIn<TextTabs>(), isTrue, reason: 'focus: ${_focusedKey()}');
+      await _press(t, LogicalKeyboardKey.arrowUp);
+      expect(_focusIn<LineTabs>(), isTrue, reason: 'focus: ${_focusedKey()}');
+      await _press(t, LogicalKeyboardKey.arrowDown);
+      expect(_focusIn<TextTabs>(), isTrue, reason: 'focus: ${_focusedKey()}');
+      await _press(t, LogicalKeyboardKey.arrowDown);
+      expect(_inContent(), isTrue, reason: 'focus: ${_focusedKey()}');
+      expect(_focusIn<TextTabs>(), isFalse);
+      expect(_focusIn<LineTabs>(), isFalse);
+      await settle();
+      expect(shelfScale(), closeTo(1.0, 0.001));
+
+      // The shelf is one focus target: RIGHT walks its records, LEFT back to the
+      // first record and one more LEFT goes to the rail; RIGHT at the last
+      // record stays put.
+      for (var i = 0; i < 14; i++) {
+        await _press(t, LogicalKeyboardKey.arrowRight);
+        expect(
+          _inContent(),
+          isTrue,
+          reason: 'after right $i: ${_focusedKey()}',
+        );
+      }
+      final last = FocusManager.instance.primaryFocus;
+      await _press(t, LogicalKeyboardKey.arrowRight);
+      expect(identical(FocusManager.instance.primaryFocus, last), isTrue);
+      await _pressUntil(
+        t,
+        LogicalKeyboardKey.arrowLeft,
+        () => _focusIn<Rail>(),
+        max: 16,
+      );
+      expect(_focusIn<Rail>(), isTrue, reason: 'focus: ${_focusedKey()}');
+      await settle();
+      expect(shelfScale(), closeTo(0.94, 0.001));
+      await t.pump(const Duration(seconds: 1));
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'TV library albums: OK on the shelf opens the focused album (select and gamepad A)',
+    (t) async {
+      final app = libraryApp();
+      addTearDown(app.dispose);
+      app.replace('/library/albums');
+      await boot(t, app);
+      // RIGHT from the rail: the shelf takes the focus.
+      await _press(t, LogicalKeyboardKey.arrowRight);
+      expect(_inContent(), isTrue, reason: 'focus: ${_focusedKey()}');
+      // The remote's OK is `select` (the D-pad centre), not the keyboard's Enter.
+      await _press(t, LogicalKeyboardKey.select);
+      await _frames(t, 8);
+      expect(
+        app.path,
+        startsWith('/album/'),
+        reason: 'select opens the focused album',
+      );
+
+      // Back to the library: the shelf is focused again and gamepad A (or
+      // space) also opens the album.
+      app.back();
+      await _frames(t, 12);
+      expect(app.path, '/library/albums');
+      await _enterContent(t);
+      expect(_inContent(), isTrue, reason: 'focus: ${_focusedKey()}');
+      await _press(t, LogicalKeyboardKey.gameButtonA);
+      await _frames(t, 8);
+      expect(
+        app.path,
+        startsWith('/album/'),
+        reason: 'gamepad A opens the focused album',
+      );
+      await t.pump(const Duration(seconds: 1));
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'TV library: content rows stop at the right end and leave left to rail',
+    (t) async {
+      final app = libraryApp();
+      addTearDown(app.dispose);
+      app.replace('/library/albums');
+      await boot(t, app);
+      await _enterContent(t);
+      expect(_inContent(), isTrue);
+
+      // RIGHT moves along the album shelf but never leaves the page content.
+      for (var i = 0; i < 14; i++) {
+        await _press(t, LogicalKeyboardKey.arrowRight);
+        expect(_focusIn<PageHost>(), isTrue);
+        expect(_focusIn<LineTabs>(), isFalse);
+        expect(_focusIn<TextTabs>(), isFalse);
+        expect(_focusIn<Rail>(), isFalse);
+      }
+      // LEFT eventually leaves the row for the rail.
+      await _pressUntil(
+        t,
+        LogicalKeyboardKey.arrowLeft,
+        () => _focusIn<Rail>(),
+        max: 16,
+      );
+      expect(_focusIn<Rail>(), isTrue, reason: 'focus: ${_focusedKey()}');
+      await t.pump(const Duration(seconds: 1));
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'TV home: mode cards move right along the row and stop at the end',
+    (t) async {
+      final app = AppState()..clearQueue();
+      addTearDown(app.dispose);
+      app.sources.add(_DemoSource());
+      app.setSource('demo');
+      await boot(t, app);
+      expect(app.path, '/home');
+      await _waitFor(t, find.byType(ModesSection));
+      expect(_focusIn<Rail>(), isTrue);
+      await _enterContent(t);
+      expect(_focusIn<PageHost>(), isTrue);
+      expect(_focusIn<ModesSection>(), isTrue);
+
+      // First hero (私人FM, left column).
+      final first = _focusedRect();
+      expect(first, isNotNull);
+      final modes = t.getRect(find.byType(ModesSection));
+      expect(first!.center.dx, lessThan(modes.center.dx));
+
+      // RIGHT -> 心动模式 (second hero, right column).
+      await _press(t, LogicalKeyboardKey.arrowRight);
+      final second = _focusedRect();
+      expect(second, isNotNull);
+      expect(second!.center.dx, greaterThan(modes.center.dx));
+      expect(_focusIn<ModesSection>(), isTrue);
+
+      // RIGHT at the row end does nothing: no jump down to a shelf or row below.
+      final end = FocusManager.instance.primaryFocus;
+      for (var i = 0; i < 4; i++) {
+        await _press(t, LogicalKeyboardKey.arrowRight);
+        expect(identical(FocusManager.instance.primaryFocus, end), isTrue);
+      }
+      expect(_focusIn<ModesSection>(), isTrue);
+
+      // LEFT -> back to 私人FM; LEFT again -> rail.
+      await _press(t, LogicalKeyboardKey.arrowLeft);
+      expect(_focusIn<ModesSection>(), isTrue);
+      expect(_focusedRect()!.center.dx, lessThan(modes.center.dx));
+      final remembered = FocusManager.instance.primaryFocus;
+      await _press(t, LogicalKeyboardKey.arrowLeft);
+      expect(_focusIn<Rail>(), isTrue, reason: 'focus: ${_focusedKey()}');
+      // RIGHT from the rail returns to the remembered card (私人FM), not to the
+      // first card of the page.
+      await _press(t, LogicalKeyboardKey.arrowRight);
+      expect(_focusIn<ModesSection>(), isTrue);
+      expect(identical(FocusManager.instance.primaryFocus, remembered), isTrue);
+      await t.pump(const Duration(seconds: 1));
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'TV rail: switching tabs starts a fresh back stack (Back on Home is the home rule)',
+    (t) async {
+      final app = AppState()..clearQueue();
+      addTearDown(app.dispose);
+      app.sources.add(_DemoSource(dailyFirst: true));
+      app.setSource('demo');
+      if (app.path != '/home') app.replace('/home');
+      await boot(t, app);
+      expect(app.path, '/home');
+      expect(_focusIn<Rail>(), isTrue);
+      // DOWN along the rail: Home -> Discover -> Library.
+      await _press(t, LogicalKeyboardKey.arrowDown);
+      expect(app.path, '/discover');
+      await _press(t, LogicalKeyboardKey.arrowDown);
+      expect(app.path.startsWith('/library'), isTrue);
+      // UP twice back to Home. The tabs are peers: the history is not a trail
+      // of visited tabs, so Back at Home reaches the home rule (Now Playing +
+      // exit hint) instead of walking back to Library / Discover.
+      await _press(t, LogicalKeyboardKey.arrowUp);
+      expect(app.path, '/discover');
+      await _press(t, LogicalKeyboardKey.arrowUp);
+      expect(app.path, '/home');
+      expect(app.canBack, isFalse);
+      await t.pump(const Duration(seconds: 1));
+      expect(t.takeException(), isNull);
+    },
+  );
 
   testWidgets('TV home: Continue Playing card copies the Heartbeat hero card', (
     t,
@@ -1054,532 +1120,569 @@ void main() {
     },
   );
 
-  testWidgets('TV home: OK on the station hero card starts the station; OK again toggles playback', (
-    t,
-  ) async {
-    final app = AppState()..clearQueue();
-    addTearDown(app.dispose);
-    final prevEngine = AppState.engineFactory;
-    AppState.engineFactory = _StubEngine.new;
-    addTearDown(() => AppState.engineFactory = prevEngine);
-    app.sources.add(_StationSource());
-    app.setSource('stations');
-    if (app.path != '/home') app.replace('/home');
-    await boot(t, app);
-    await _waitFor(t, find.byType(ModesSection));
-    await _enterContent(t);
-    expect(_focusIn<ModesSection>(), isTrue, reason: 'focus: ${_focusedKey()}');
-    // First hero is 每日推荐 (a playlist card), RIGHT moves to the 私人FM
-    // station hero.
-    await _press(t, LogicalKeyboardKey.arrowRight);
-    expect(_focusIn<ModesSection>(), isTrue, reason: 'focus: ${_focusedKey()}');
-    final card = FocusManager.instance.primaryFocus;
-    expect(card, isNotNull);
-    expect(app.station, isNull);
-
-    // OK (select) on the card starts the station: the queue fills with the
-    // station's preview tracks, the card is now the playing station.
-    await t.sendKeyEvent(LogicalKeyboardKey.select);
-    await _frames(t, 16);
-    expect(app.station, ('stations', 'fm'));
-    expect(app.queue, isNotEmpty);
-    expect(app.queueName, '私人FM');
-    expect(identical(FocusManager.instance.primaryFocus, card), isTrue);
-
-    // OK on the card of the current station toggles playback (like the Play
-    // pill, which the D-pad skips), it does not restart the station.
-    final before = app.index;
-    final wasPlaying = app.playing;
-    await t.sendKeyEvent(LogicalKeyboardKey.select);
-    await _frames(t, 8);
-    expect(app.playing, !wasPlaying);
-    expect(app.index, before);
-    await t.sendKeyEvent(LogicalKeyboardKey.select);
-    await _frames(t, 8);
-    expect(app.playing, wasPlaying);
-    expect(app.index, before);
-    await t.pump(const Duration(seconds: 3));
-    expect(t.takeException(), isNull);
-  });
-
-  testWidgets('TV discover: category rows keep their edges and the grid moves row by row', (
-    t,
-  ) async {
-    final app = AppState()..clearQueue();
-    addTearDown(app.dispose);
-    app.sources.add(_DemoSource());
-    app.setSource('demo');
-    await boot(t, app);
-    app.go('/discover');
-    await _frames(t);
-    await _waitFor(t, find.byType(CategoryCards));
-    await _enterContent(t);
-    expect(_focusIn<PageHost>(), isTrue);
-    // Entering the content lands on the first category card.
-    expect(_focusIn<CategoryCards>(), isTrue, reason: 'focus: ${_focusedKey()}');
-
-    // RIGHT walks the category row and stops at its end — never drops into
-    // the category chips or the grid below.
-    var last = FocusManager.instance.primaryFocus;
-    for (var i = 0; i < 8; i++) {
+  testWidgets(
+    'TV home: OK on the station hero card starts the station; OK again toggles playback',
+    (t) async {
+      final app = AppState()..clearQueue();
+      addTearDown(app.dispose);
+      final prevEngine = AppState.engineFactory;
+      AppState.engineFactory = _StubEngine.new;
+      addTearDown(() => AppState.engineFactory = prevEngine);
+      app.sources.add(_StationSource());
+      app.setSource('stations');
+      if (app.path != '/home') app.replace('/home');
+      await boot(t, app);
+      await _waitFor(t, find.byType(ModesSection));
+      await _enterContent(t);
+      expect(
+        _focusIn<ModesSection>(),
+        isTrue,
+        reason: 'focus: ${_focusedKey()}',
+      );
+      // First hero is 每日推荐 (a playlist card), RIGHT moves to the 私人FM
+      // station hero.
       await _press(t, LogicalKeyboardKey.arrowRight);
-      expect(_focusIn<CategoryCards>(), isTrue, reason: 'after right $i');
-      last = FocusManager.instance.primaryFocus;
-    }
-    expect(identical(FocusManager.instance.primaryFocus, last), isTrue);
+      expect(
+        _focusIn<ModesSection>(),
+        isTrue,
+        reason: 'focus: ${_focusedKey()}',
+      );
+      final card = FocusManager.instance.primaryFocus;
+      expect(card, isNotNull);
+      expect(app.station, isNull);
 
-    // LEFT at the start of the row goes to the rail.
-    await _pressUntil(
-      t,
-      LogicalKeyboardKey.arrowLeft,
-      () => _focusIn<Rail>(),
-      max: 10,
-    );
-    expect(_focusIn<Rail>(), isTrue, reason: 'focus: ${_focusedKey()}');
-    await _press(t, LogicalKeyboardKey.arrowRight);
-    expect(_focusIn<PageHost>(), isTrue);
+      // OK (select) on the card starts the station: the queue fills with the
+      // station's preview tracks, the card is now the playing station.
+      await t.sendKeyEvent(LogicalKeyboardKey.select);
+      await _frames(t, 16);
+      expect(app.station, ('stations', 'fm'));
+      expect(app.queue, isNotEmpty);
+      expect(app.queueName, '私人FM');
+      expect(identical(FocusManager.instance.primaryFocus, card), isTrue);
 
-    // DOWN reaches the filter chips row; RIGHT stays within the chip rows and
-    // stops at the end of the last row.
-    await _pressUntil(
-      t,
-      LogicalKeyboardKey.arrowDown,
-      () => _focusIn<CategoryChip>(),
-      max: 4,
-    );
-    expect(_focusIn<CategoryChip>(), isTrue, reason: 'focus: ${_focusedKey()}');
-    for (var i = 0; i < 10; i++) {
+      // OK on the card of the current station toggles playback (like the Play
+      // pill, which the D-pad skips), it does not restart the station.
+      final before = app.index;
+      final wasPlaying = app.playing;
+      await t.sendKeyEvent(LogicalKeyboardKey.select);
+      await _frames(t, 8);
+      expect(app.playing, !wasPlaying);
+      expect(app.index, before);
+      await t.sendKeyEvent(LogicalKeyboardKey.select);
+      await _frames(t, 8);
+      expect(app.playing, wasPlaying);
+      expect(app.index, before);
+      await t.pump(const Duration(seconds: 3));
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'TV discover: category rows keep their edges and the grid moves row by row',
+    (t) async {
+      final app = AppState()..clearQueue();
+      addTearDown(app.dispose);
+      app.sources.add(_DemoSource());
+      app.setSource('demo');
+      await boot(t, app);
+      app.go('/discover');
+      await _frames(t);
+      await _waitFor(t, find.byType(CategoryCards));
+      await _enterContent(t);
+      expect(_focusIn<PageHost>(), isTrue);
+      // Entering the content lands on the first category card.
+      expect(
+        _focusIn<CategoryCards>(),
+        isTrue,
+        reason: 'focus: ${_focusedKey()}',
+      );
+
+      // RIGHT walks the category row and stops at its end — never drops into
+      // the category chips or the grid below.
+      var last = FocusManager.instance.primaryFocus;
+      for (var i = 0; i < 8; i++) {
+        await _press(t, LogicalKeyboardKey.arrowRight);
+        expect(_focusIn<CategoryCards>(), isTrue, reason: 'after right $i');
+        last = FocusManager.instance.primaryFocus;
+      }
+      expect(identical(FocusManager.instance.primaryFocus, last), isTrue);
+
+      // LEFT at the start of the row goes to the rail.
+      await _pressUntil(
+        t,
+        LogicalKeyboardKey.arrowLeft,
+        () => _focusIn<Rail>(),
+        max: 10,
+      );
+      expect(_focusIn<Rail>(), isTrue, reason: 'focus: ${_focusedKey()}');
       await _press(t, LogicalKeyboardKey.arrowRight);
-      expect(_focusIn<CategoryChip>(), isTrue, reason: 'chip after right $i');
-    }
-    final chipEnd = FocusManager.instance.primaryFocus;
-    await _press(t, LogicalKeyboardKey.arrowRight);
-    expect(identical(FocusManager.instance.primaryFocus, chipEnd), isTrue);
+      expect(_focusIn<PageHost>(), isTrue);
 
-    // DOWN into the grid: RIGHT stays on the grid's row.
-    await _pressUntil(
-      t,
-      LogicalKeyboardKey.arrowDown,
-      () => _focusIn<CardGrid>(),
-      max: 4,
-    );
-    expect(_focusIn<CardGrid>(), isTrue, reason: 'focus: ${_focusedKey()}');
-    for (var i = 0; i < 10; i++) {
+      // DOWN reaches the filter chips row; RIGHT stays within the chip rows and
+      // stops at the end of the last row.
+      await _pressUntil(
+        t,
+        LogicalKeyboardKey.arrowDown,
+        () => _focusIn<CategoryChip>(),
+        max: 4,
+      );
+      expect(
+        _focusIn<CategoryChip>(),
+        isTrue,
+        reason: 'focus: ${_focusedKey()}',
+      );
+      for (var i = 0; i < 10; i++) {
+        await _press(t, LogicalKeyboardKey.arrowRight);
+        expect(_focusIn<CategoryChip>(), isTrue, reason: 'chip after right $i');
+      }
+      final chipEnd = FocusManager.instance.primaryFocus;
       await _press(t, LogicalKeyboardKey.arrowRight);
-      expect(_focusIn<CardGrid>(), isTrue, reason: 'grid after right $i');
-    }
-    // DOWN moves to the next row (same grid).
-    final row1 = _focusedRect();
-    await _press(t, LogicalKeyboardKey.arrowDown);
-    final row2 = _focusedRect();
-    expect(_focusIn<CardGrid>(), isTrue);
-    expect(row2!.top, greaterThan(row1!.top));
-    await t.pump(const Duration(seconds: 1));
-    expect(t.takeException(), isNull);
-  });
+      expect(identical(FocusManager.instance.primaryFocus, chipEnd), isTrue);
 
-  testWidgets('TV playlist page: sort bar is focus = select, OK flips the direction', (
-    t,
-  ) async {
-    final app = AppState()..clearQueue();
-    addTearDown(app.dispose);
-    app.sources.add(_DemoSource());
-    app.setSource('demo');
-    await boot(t, app);
-    app.go(AppState.remoteRoute('playlist', 'demo', 'pl1'));
-    await _frames(t, 12);
-    await _waitFor(t, find.byType(PlaylistPage));
-    await _frames(t, 12);
-    // The page opens on its Play button (TvFocusFirst), no keyboard.
-    expect(find.byType(EditableText), findsNothing);
-    expect(_focusIn<PlayPill>(), isTrue, reason: 'focus: ${_focusedKey()}');
+      // DOWN into the grid: RIGHT stays on the grid's row.
+      await _pressUntil(
+        t,
+        LogicalKeyboardKey.arrowDown,
+        () => _focusIn<CardGrid>(),
+        max: 4,
+      );
+      expect(_focusIn<CardGrid>(), isTrue, reason: 'focus: ${_focusedKey()}');
+      for (var i = 0; i < 10; i++) {
+        await _press(t, LogicalKeyboardKey.arrowRight);
+        expect(_focusIn<CardGrid>(), isTrue, reason: 'grid after right $i');
+      }
+      // DOWN moves to the next row (same grid).
+      final row1 = _focusedRect();
+      await _press(t, LogicalKeyboardKey.arrowDown);
+      final row2 = _focusedRect();
+      expect(_focusIn<CardGrid>(), isTrue);
+      expect(row2!.top, greaterThan(row1!.top));
+      await t.pump(const Duration(seconds: 1));
+      expect(t.takeException(), isNull);
+    },
+  );
 
-    // DOWN -> the sort row (a Navigation bar): 默认 | 标题 A-Z | 专辑 A-Z.
-    await _press(t, LogicalKeyboardKey.arrowDown);
-    expect(_focusIn<TextTabs>(), isTrue, reason: 'focus: ${_focusedKey()}');
-    TextTabs bar() => t.widget<TextTabs>(find.byType(TextTabs));
-    expect(bar().labels, ['默认', '标题 A-Z', '专辑 A-Z']);
-    final node = FocusManager.instance.primaryFocus;
+  testWidgets(
+    'TV playlist page: sort bar is focus = select, OK flips the direction',
+    (t) async {
+      final app = AppState()..clearQueue();
+      addTearDown(app.dispose);
+      app.sources.add(_DemoSource());
+      app.setSource('demo');
+      await boot(t, app);
+      app.go(AppState.remoteRoute('playlist', 'demo', 'pl1'));
+      await _frames(t, 12);
+      await _waitFor(t, find.byType(PlaylistPage));
+      await _frames(t, 12);
+      // The page opens on its Play button (TvFocusFirst), no keyboard.
+      expect(find.byType(EditableText), findsNothing);
+      expect(_focusIn<PlayPill>(), isTrue, reason: 'focus: ${_focusedKey()}');
 
-    // RIGHT / LEFT pick another sort key at once, no OK, focus stays on the bar.
-    await _press(t, LogicalKeyboardKey.arrowRight);
-    expect(bar().selected, 1);
-    await _press(t, LogicalKeyboardKey.arrowRight);
-    expect(bar().selected, 2);
-    // RIGHT at the end of the row stays (nothing to the right of the bar).
-    await _press(t, LogicalKeyboardKey.arrowRight);
-    expect(bar().selected, 2);
-    expect(identical(FocusManager.instance.primaryFocus, node), isTrue);
+      // DOWN -> the sort row (a Navigation bar): 默认 | 标题 A-Z | 专辑 A-Z.
+      await _press(t, LogicalKeyboardKey.arrowDown);
+      expect(_focusIn<TextTabs>(), isTrue, reason: 'focus: ${_focusedKey()}');
+      TextTabs bar() => t.widget<TextTabs>(find.byType(TextTabs));
+      expect(bar().labels, ['默认', '标题 A-Z', '专辑 A-Z']);
+      final node = FocusManager.instance.primaryFocus;
 
-    // OK flips the direction of the active key: 专辑 A-Z -> 专辑 Z-A.
-    await _press(t, LogicalKeyboardKey.select);
-    expect(bar().labels[2], '专辑 Z-A');
-    expect(bar().selected, 2);
-    expect(identical(FocusManager.instance.primaryFocus, node), isTrue);
-    // OK again flips back.
-    await _press(t, LogicalKeyboardKey.select);
-    expect(bar().labels[2], '专辑 A-Z');
-    expect(identical(FocusManager.instance.primaryFocus, node), isTrue);
-    // Moving to another key leaves it A-Z.
-    await _press(t, LogicalKeyboardKey.arrowLeft);
-    expect(bar().selected, 1);
-    expect(bar().labels[1], '标题 A-Z');
+      // RIGHT / LEFT pick another sort key at once, no OK, focus stays on the bar.
+      await _press(t, LogicalKeyboardKey.arrowRight);
+      expect(bar().selected, 1);
+      await _press(t, LogicalKeyboardKey.arrowRight);
+      expect(bar().selected, 2);
+      // RIGHT at the end of the row stays (nothing to the right of the bar).
+      await _press(t, LogicalKeyboardKey.arrowRight);
+      expect(bar().selected, 2);
+      expect(identical(FocusManager.instance.primaryFocus, node), isTrue);
 
-    // LEFT back to 默认; LEFT at the first key goes to the filter button of
-    // the same row, LEFT again goes to the rail.
-    await _press(t, LogicalKeyboardKey.arrowLeft);
-    expect(bar().selected, 0);
-    expect(identical(FocusManager.instance.primaryFocus, node), isTrue);
-    await _press(t, LogicalKeyboardKey.arrowLeft);
-    expect(_focusIn<TvFilterButton>(), isTrue, reason: 'focus: ${_focusedKey()}');
-    await _press(t, LogicalKeyboardKey.arrowLeft);
-    expect(_focusIn<Rail>(), isTrue, reason: 'focus: ${_focusedKey()}');
+      // OK flips the direction of the active key: 专辑 A-Z -> 专辑 Z-A.
+      await _press(t, LogicalKeyboardKey.select);
+      expect(bar().labels[2], '专辑 Z-A');
+      expect(bar().selected, 2);
+      expect(identical(FocusManager.instance.primaryFocus, node), isTrue);
+      // OK again flips back.
+      await _press(t, LogicalKeyboardKey.select);
+      expect(bar().labels[2], '专辑 A-Z');
+      expect(identical(FocusManager.instance.primaryFocus, node), isTrue);
+      // Moving to another key leaves it A-Z.
+      await _press(t, LogicalKeyboardKey.arrowLeft);
+      expect(bar().selected, 1);
+      expect(bar().labels[1], '标题 A-Z');
 
-    // RIGHT from the rail returns to the remembered control (the filter
-    // button); RIGHT again lands on the sort bar, still at 默认.
-    await _press(t, LogicalKeyboardKey.arrowRight);
-    expect(_focusIn<TvFilterButton>(), isTrue, reason: 'focus: ${_focusedKey()}');
-    await _press(t, LogicalKeyboardKey.arrowRight);
-    expect(_focusIn<TextTabs>(), isTrue, reason: 'focus: ${_focusedKey()}');
-    expect(bar().selected, 0);
+      // LEFT back to 默认; LEFT at the first key goes to the filter button of
+      // the same row, LEFT again goes to the rail.
+      await _press(t, LogicalKeyboardKey.arrowLeft);
+      expect(bar().selected, 0);
+      expect(identical(FocusManager.instance.primaryFocus, node), isTrue);
+      await _press(t, LogicalKeyboardKey.arrowLeft);
+      expect(
+        _focusIn<TvFilterButton>(),
+        isTrue,
+        reason: 'focus: ${_focusedKey()}',
+      );
+      await _press(t, LogicalKeyboardKey.arrowLeft);
+      expect(_focusIn<Rail>(), isTrue, reason: 'focus: ${_focusedKey()}');
 
-    // DOWN from the bar -> the first song row; LEFT at the row start -> rail.
-    await _press(t, LogicalKeyboardKey.arrowDown);
-    expect(_inContent(), isTrue, reason: 'focus: ${_focusedKey()}');
-    await _press(t, LogicalKeyboardKey.arrowLeft);
-    expect(_focusIn<Rail>(), isTrue, reason: 'focus: ${_focusedKey()}');
-    await _frames(t, 12);
-    await t.pump(const Duration(seconds: 1));
-    expect(t.takeException(), isNull);
-  });
+      // RIGHT from the rail returns to the remembered control (the filter
+      // button); RIGHT again lands on the sort bar, still at 默认.
+      await _press(t, LogicalKeyboardKey.arrowRight);
+      expect(
+        _focusIn<TvFilterButton>(),
+        isTrue,
+        reason: 'focus: ${_focusedKey()}',
+      );
+      await _press(t, LogicalKeyboardKey.arrowRight);
+      expect(_focusIn<TextTabs>(), isTrue, reason: 'focus: ${_focusedKey()}');
+      expect(bar().selected, 0);
 
-  testWidgets('TV playlist: OK on the currently playing row reopens Now Playing', (
-    t,
-  ) async {
-    final app = AppState()..clearQueue();
-    addTearDown(app.dispose);
-    app.sources.add(_DemoSource());
-    app.setSource('demo');
-    await boot(t, app, tvInput: true);
-    // The first track of the demo playlist is already the current track (set
-    // after launch: a restored queue would open Now Playing right away).
-    app.queue = [
-      Track.of(
-        m.Track(
-          id: 'pt0',
-          name: 'Track 00',
-          source: 'demo',
-          duration: 180000,
+      // DOWN from the bar -> the first song row; LEFT at the row start -> rail.
+      await _press(t, LogicalKeyboardKey.arrowDown);
+      expect(_inContent(), isTrue, reason: 'focus: ${_focusedKey()}');
+      await _press(t, LogicalKeyboardKey.arrowLeft);
+      expect(_focusIn<Rail>(), isTrue, reason: 'focus: ${_focusedKey()}');
+      await _frames(t, 12);
+      await t.pump(const Duration(seconds: 1));
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'TV playlist: OK on the currently playing row reopens Now Playing',
+    (t) async {
+      final app = AppState()..clearQueue();
+      addTearDown(app.dispose);
+      app.sources.add(_DemoSource());
+      app.setSource('demo');
+      await boot(t, app, tvInput: true);
+      // The first track of the demo playlist is already the current track (set
+      // after launch: a restored queue would open Now Playing right away).
+      app.queue = [
+        Track.of(
+          m.Track(
+            id: 'pt0',
+            name: 'Track 00',
+            source: 'demo',
+            duration: 180000,
+          ),
         ),
-      ),
-    ];
-    app.index = 0;
-    app.go(AppState.remoteRoute('playlist', 'demo', 'pl1'));
-    await _frames(t, 12);
-    await _waitFor(t, find.byType(PlaylistPage));
-    await _frames(t, 12);
-    expect(_focusIn<PlayPill>(), isTrue, reason: 'focus: ${_focusedKey()}');
-    // The playing row is marked (accent title) — the first song row.
-    expect(find.text('Track 00'), findsOneWidget);
+      ];
+      app.index = 0;
+      app.go(AppState.remoteRoute('playlist', 'demo', 'pl1'));
+      await _frames(t, 12);
+      await _waitFor(t, find.byType(PlaylistPage));
+      await _frames(t, 12);
+      expect(_focusIn<PlayPill>(), isTrue, reason: 'focus: ${_focusedKey()}');
+      // The playing row is marked (accent title) — the first song row.
+      expect(find.text('Track 00'), findsOneWidget);
 
-    // DOWN -> sort row, DOWN -> the first song row (the playing one).
-    await _press(t, LogicalKeyboardKey.arrowDown);
-    expect(_focusIn<TextTabs>(), isTrue, reason: 'focus: ${_focusedKey()}');
-    await _press(t, LogicalKeyboardKey.arrowDown);
-    expect(_inContent(), isTrue, reason: 'focus: ${_focusedKey()}');
-    expect(_focusIn<TextTabs>(), isFalse);
-    expect(_focusIn<PlayPill>(), isFalse);
+      // DOWN -> sort row, DOWN -> the first song row (the playing one).
+      await _press(t, LogicalKeyboardKey.arrowDown);
+      expect(_focusIn<TextTabs>(), isTrue, reason: 'focus: ${_focusedKey()}');
+      await _press(t, LogicalKeyboardKey.arrowDown);
+      expect(_inContent(), isTrue, reason: 'focus: ${_focusedKey()}');
+      expect(_focusIn<TextTabs>(), isFalse);
+      expect(_focusIn<PlayPill>(), isFalse);
 
-    // OK (select, through the real remote handler) on the playing row opens
-    // Now Playing instead of pausing; the playlist page stays underneath.
-    expect(app.npOpen, isFalse);
-    await t.sendKeyEvent(LogicalKeyboardKey.select);
-    await _frames(t, 16);
-    expect(app.npOpen, isTrue, reason: 'OK on the playing row reopens Now Playing');
-    expect(app.path, AppState.remoteRoute('playlist', 'demo', 'pl1'));
-    expect(app.index, 0);
-    await t.pump(const Duration(seconds: 3));
-    expect(t.takeException(), isNull);
-  });
+      // OK (select, through the real remote handler) on the playing row opens
+      // Now Playing instead of pausing; the playlist page stays underneath.
+      expect(app.npOpen, isFalse);
+      await t.sendKeyEvent(LogicalKeyboardKey.select);
+      await _frames(t, 16);
+      expect(
+        app.npOpen,
+        isTrue,
+        reason: 'OK on the playing row reopens Now Playing',
+      );
+      expect(app.path, AppState.remoteRoute('playlist', 'demo', 'pl1'));
+      expect(app.index, 0);
+      await t.pump(const Duration(seconds: 3));
+      expect(t.takeException(), isNull);
+    },
+  );
 
-  testWidgets('TV rail: tabs are a vertical focus = select bar — UP/DOWN switch tabs at once', (
-    t,
-  ) async {
-    final app = AppState()..clearQueue();
-    addTearDown(app.dispose);
-    app.sources.add(_DemoSource());
-    app.setSource('demo');
-    await boot(t, app);
-    app.go('/home');
-    await _frames(t);
-    expect(app.path, '/home');
-    expect(_focusIn<Rail>(), isTrue, reason: 'focus: ${_focusedKey()}');
-    final bar = FocusManager.instance.primaryFocus;
-    bool lit(String icon) => t
-        .widget<TvFocusSelectHighlight>(
-          find.descendant(
-            of: find.byKey(ValueKey('nav-$icon')),
-            matching: find.byType(TvFocusSelectHighlight),
-          ),
-        )
-        .focused;
-    expect(lit('home'), isTrue);
-    expect(lit('compass'), isFalse);
-    expect(lit('library'), isFalse);
+  testWidgets(
+    'TV rail: tabs are a vertical focus = select bar — UP/DOWN switch tabs at once',
+    (t) async {
+      final app = AppState()..clearQueue();
+      addTearDown(app.dispose);
+      app.sources.add(_DemoSource());
+      app.setSource('demo');
+      await boot(t, app);
+      app.go('/home');
+      await _frames(t);
+      expect(app.path, '/home');
+      expect(_focusIn<Rail>(), isTrue, reason: 'focus: ${_focusedKey()}');
+      final bar = FocusManager.instance.primaryFocus;
+      bool lit(String icon) => t
+          .widget<TvFocusSelectHighlight>(
+            find.descendant(
+              of: find.byKey(ValueKey('nav-$icon')),
+              matching: find.byType(TvFocusSelectHighlight),
+            ),
+          )
+          .focused;
+      expect(lit('home'), isTrue);
+      expect(lit('compass'), isFalse);
+      expect(lit('library'), isFalse);
 
-    // No OK: DOWN switches to Discover at once and the bar keeps the focus.
-    await _press(t, LogicalKeyboardKey.arrowDown);
-    expect(app.path, '/discover');
-    expect(identical(FocusManager.instance.primaryFocus, bar), isTrue);
-    expect(lit('compass'), isTrue);
-    expect(lit('home'), isFalse);
+      // No OK: DOWN switches to Discover at once and the bar keeps the focus.
+      await _press(t, LogicalKeyboardKey.arrowDown);
+      expect(app.path, '/discover');
+      expect(identical(FocusManager.instance.primaryFocus, bar), isTrue);
+      expect(lit('compass'), isTrue);
+      expect(lit('home'), isFalse);
 
-    // DOWN again: Library, then Search, then Settings.
-    await _press(t, LogicalKeyboardKey.arrowDown);
-    expect(app.path, app.defaultLibraryPath);
-    expect(lit('library'), isTrue);
-    await _press(t, LogicalKeyboardKey.arrowDown);
-    expect(app.path, '/search');
-    expect(lit('search'), isTrue);
-    await _press(t, LogicalKeyboardKey.arrowDown);
-    expect(app.path, '/settings');
-    expect(lit('gear'), isTrue);
-    expect(identical(FocusManager.instance.primaryFocus, bar), isTrue);
+      // DOWN again: Library, then Search, then Settings.
+      await _press(t, LogicalKeyboardKey.arrowDown);
+      expect(app.path, app.defaultLibraryPath);
+      expect(lit('library'), isTrue);
+      await _press(t, LogicalKeyboardKey.arrowDown);
+      expect(app.path, '/search');
+      expect(lit('search'), isTrue);
+      await _press(t, LogicalKeyboardKey.arrowDown);
+      expect(app.path, '/settings');
+      expect(lit('gear'), isTrue);
+      expect(identical(FocusManager.instance.primaryFocus, bar), isTrue);
 
-    // DOWN at Settings leaves the bar for the avatar (an Action stop, like
-    // the Now Playing cover): the focus block goes off.
-    await _press(t, LogicalKeyboardKey.arrowDown);
-    expect(_focusedKey(), 'sidebar-avatar');
-    expect(lit('gear'), isFalse);
-    expect(lit('home'), isFalse);
-    expect(app.path, '/settings');
+      // DOWN at Settings leaves the bar for the avatar (an Action stop, like
+      // the Now Playing cover): the focus block goes off.
+      await _press(t, LogicalKeyboardKey.arrowDown);
+      expect(_focusedKey(), 'sidebar-avatar');
+      expect(lit('gear'), isFalse);
+      expect(lit('home'), isFalse);
+      expect(app.path, '/settings');
 
-    // UP returns to the bar on the active tab (Settings) — no tab change.
-    await _press(t, LogicalKeyboardKey.arrowUp);
-    expect(_focusIn<Rail>(), isTrue);
-    expect(identical(FocusManager.instance.primaryFocus, bar), isTrue);
-    expect(lit('gear'), isTrue);
-    expect(app.path, '/settings');
+      // UP returns to the bar on the active tab (Settings) — no tab change.
+      await _press(t, LogicalKeyboardKey.arrowUp);
+      expect(_focusIn<Rail>(), isTrue);
+      expect(identical(FocusManager.instance.primaryFocus, bar), isTrue);
+      expect(lit('gear'), isTrue);
+      expect(app.path, '/settings');
 
-    // UP walks back through the tabs, switching them on the way.
-    await _press(t, LogicalKeyboardKey.arrowUp);
-    expect(app.path, '/search');
-    expect(lit('search'), isTrue);
-    await _press(t, LogicalKeyboardKey.arrowUp);
-    expect(app.path, app.defaultLibraryPath);
-    expect(lit('library'), isTrue);
-    await _press(t, LogicalKeyboardKey.arrowUp);
-    expect(app.path, '/discover');
-    await _press(t, LogicalKeyboardKey.arrowUp);
-    expect(app.path, '/home');
-    expect(lit('home'), isTrue);
-    expect(identical(FocusManager.instance.primaryFocus, bar), isTrue);
+      // UP walks back through the tabs, switching them on the way.
+      await _press(t, LogicalKeyboardKey.arrowUp);
+      expect(app.path, '/search');
+      expect(lit('search'), isTrue);
+      await _press(t, LogicalKeyboardKey.arrowUp);
+      expect(app.path, app.defaultLibraryPath);
+      expect(lit('library'), isTrue);
+      await _press(t, LogicalKeyboardKey.arrowUp);
+      expect(app.path, '/discover');
+      await _press(t, LogicalKeyboardKey.arrowUp);
+      expect(app.path, '/home');
+      expect(lit('home'), isTrue);
+      expect(identical(FocusManager.instance.primaryFocus, bar), isTrue);
 
-    // UP at the top of the tab list leaves the bar: with no queue there is no
-    // cover, so the rail wraps to the bottom (the avatar); DOWN wraps back to
-    // the top (the bar, active tab = Home).
-    await _press(t, LogicalKeyboardKey.arrowUp);
-    expect(_focusedKey(), 'sidebar-avatar');
-    expect(lit('home'), isFalse);
-    await _press(t, LogicalKeyboardKey.arrowDown);
-    expect(_focusIn<Rail>(), isTrue);
-    expect(identical(FocusManager.instance.primaryFocus, bar), isTrue);
-    expect(lit('home'), isTrue);
-    await t.pump(const Duration(seconds: 1));
-    expect(t.takeException(), isNull);
-  });
+      // UP at the top of the tab list leaves the bar: with no queue there is no
+      // cover, so the rail wraps to the bottom (the avatar); DOWN wraps back to
+      // the top (the bar, active tab = Home).
+      await _press(t, LogicalKeyboardKey.arrowUp);
+      expect(_focusedKey(), 'sidebar-avatar');
+      expect(lit('home'), isFalse);
+      await _press(t, LogicalKeyboardKey.arrowDown);
+      expect(_focusIn<Rail>(), isTrue);
+      expect(identical(FocusManager.instance.primaryFocus, bar), isTrue);
+      expect(lit('home'), isTrue);
+      await t.pump(const Duration(seconds: 1));
+      expect(t.takeException(), isNull);
+    },
+  );
 
-  testWidgets('TV rail: UP from Home reaches the Now Playing cover (OK opens), DOWN returns to Home', (
-    t,
-  ) async {
-    final app = AppState()..clearQueue();
-    addTearDown(app.dispose);
-    app.sources.add(_DemoSource());
-    app.setSource('demo');
-    await boot(t, app);
-    app.go('/home');
-    await _frames(t);
-    expect(app.npOpen, isFalse);
-    app.queue = [_track('a')];
-    app.notifyListeners();
-    await _frames(t);
-    expect(find.byKey(const ValueKey('rail-now')), findsOneWidget);
-    final bar = FocusManager.instance.primaryFocus;
-    bool lit(String icon) => t
-        .widget<TvFocusSelectHighlight>(
-          find.descendant(
-            of: find.byKey(ValueKey('nav-$icon')),
-            matching: find.byType(TvFocusSelectHighlight),
-          ),
-        )
-        .focused;
-    expect(lit('home'), isTrue);
+  testWidgets(
+    'TV rail: UP from Home reaches the Now Playing cover (OK opens), DOWN returns to Home',
+    (t) async {
+      final app = AppState()..clearQueue();
+      addTearDown(app.dispose);
+      app.sources.add(_DemoSource());
+      app.setSource('demo');
+      await boot(t, app);
+      app.go('/home');
+      await _frames(t);
+      expect(app.npOpen, isFalse);
+      app.queue = [_track('a')];
+      app.notifyListeners();
+      await _frames(t);
+      expect(find.byKey(const ValueKey('rail-now')), findsOneWidget);
+      final bar = FocusManager.instance.primaryFocus;
+      bool lit(String icon) => t
+          .widget<TvFocusSelectHighlight>(
+            find.descendant(
+              of: find.byKey(ValueKey('nav-$icon')),
+              matching: find.byType(TvFocusSelectHighlight),
+            ),
+          )
+          .focused;
+      expect(lit('home'), isTrue);
 
-    // UP at Home: the cover (Action stop) takes the focus; the tab list
-    // highlight goes off and nothing switches.
-    await _press(t, LogicalKeyboardKey.arrowUp);
-    expect(_focusedKey(), 'rail-now');
-    expect(lit('home'), isFalse);
-    expect(app.path, '/home');
-    expect(app.npOpen, isFalse);
+      // UP at Home: the cover (Action stop) takes the focus; the tab list
+      // highlight goes off and nothing switches.
+      await _press(t, LogicalKeyboardKey.arrowUp);
+      expect(_focusedKey(), 'rail-now');
+      expect(lit('home'), isFalse);
+      expect(app.path, '/home');
+      expect(app.npOpen, isFalse);
 
-    // DOWN from the cover returns to the tab bar on Home.
-    await _press(t, LogicalKeyboardKey.arrowDown);
-    expect(_focusIn<Rail>(), isTrue);
-    expect(identical(FocusManager.instance.primaryFocus, bar), isTrue);
-    expect(lit('home'), isTrue);
+      // DOWN from the cover returns to the tab bar on Home.
+      await _press(t, LogicalKeyboardKey.arrowDown);
+      expect(_focusIn<Rail>(), isTrue);
+      expect(identical(FocusManager.instance.primaryFocus, bar), isTrue);
+      expect(lit('home'), isTrue);
 
-    // UP again, then OK opens Now Playing.
-    await _press(t, LogicalKeyboardKey.arrowUp);
-    expect(_focusedKey(), 'rail-now');
-    await t.sendKeyEvent(LogicalKeyboardKey.select);
-    await _frames(t);
-    expect(app.npOpen, isTrue);
-    expect(_focusIn<NowPlayingHost>(), isTrue);
+      // UP again, then OK opens Now Playing.
+      await _press(t, LogicalKeyboardKey.arrowUp);
+      expect(_focusedKey(), 'rail-now');
+      await t.sendKeyEvent(LogicalKeyboardKey.select);
+      await _frames(t);
+      expect(app.npOpen, isTrue);
+      expect(_focusIn<NowPlayingHost>(), isTrue);
 
-    // Closing Now Playing returns to the cover; DOWN goes back to Home.
-    app.closeNowPlaying();
-    await _frames(t);
-    expect(_focusedKey(), 'rail-now');
-    await _press(t, LogicalKeyboardKey.arrowDown);
-    expect(_focusIn<Rail>(), isTrue);
-    expect(identical(FocusManager.instance.primaryFocus, bar), isTrue);
-    expect(lit('home'), isTrue);
-    await t.pump(const Duration(seconds: 3));
-    expect(t.takeException(), isNull);
-  });
+      // Closing Now Playing returns to the cover; DOWN goes back to Home.
+      app.closeNowPlaying();
+      await _frames(t);
+      expect(_focusedKey(), 'rail-now');
+      await _press(t, LogicalKeyboardKey.arrowDown);
+      expect(_focusIn<Rail>(), isTrue);
+      expect(identical(FocusManager.instance.primaryFocus, bar), isTrue);
+      expect(lit('home'), isTrue);
+      await t.pump(const Duration(seconds: 3));
+      expect(t.takeException(), isNull);
+    },
+  );
 
-  testWidgets('TV rail: LEFT from content lands on the tab bar (active tab), not the cover', (
-    t,
-  ) async {
-    final app = AppState()..clearQueue();
-    addTearDown(app.dispose);
-    app.sources.add(_DemoSource());
-    app.setSource('demo');
-    await boot(t, app);
-    app.go('/home');
-    await _frames(t);
-    app.queue = [_track('a')];
-    app.notifyListeners();
-    await _frames(t);
-    final bar = FocusManager.instance.primaryFocus;
-    bool lit(String icon) => t
-        .widget<TvFocusSelectHighlight>(
-          find.descendant(
-            of: find.byKey(ValueKey('nav-$icon')),
-            matching: find.byType(TvFocusSelectHighlight),
-          ),
-        )
-        .focused;
+  testWidgets(
+    'TV rail: LEFT from content lands on the tab bar (active tab), not the cover',
+    (t) async {
+      final app = AppState()..clearQueue();
+      addTearDown(app.dispose);
+      app.sources.add(_DemoSource());
+      app.setSource('demo');
+      await boot(t, app);
+      app.go('/home');
+      await _frames(t);
+      app.queue = [_track('a')];
+      app.notifyListeners();
+      await _frames(t);
+      final bar = FocusManager.instance.primaryFocus;
+      bool lit(String icon) => t
+          .widget<TvFocusSelectHighlight>(
+            find.descendant(
+              of: find.byKey(ValueKey('nav-$icon')),
+              matching: find.byType(TvFocusSelectHighlight),
+            ),
+          )
+          .focused;
 
-    // RIGHT enters the page content.
-    await _press(t, LogicalKeyboardKey.arrowRight);
-    expect(_inContent(), isTrue, reason: 'focus: ${_focusedKey()}');
+      // RIGHT enters the page content.
+      await _press(t, LogicalKeyboardKey.arrowRight);
+      expect(_inContent(), isTrue, reason: 'focus: ${_focusedKey()}');
 
-    // LEFT from the content's first control: the rail tab bar (active tab =
-    // Home, highlighted), never the Now Playing cover at the top.
-    await _press(t, LogicalKeyboardKey.arrowLeft);
-    expect(_focusIn<Rail>(), isTrue);
-    expect(identical(FocusManager.instance.primaryFocus, bar), isTrue);
-    expect(_focusedKey(), isNull);
-    expect(lit('home'), isTrue);
-    expect(app.path, '/home');
+      // LEFT from the content's first control: the rail tab bar (active tab =
+      // Home, highlighted), never the Now Playing cover at the top.
+      await _press(t, LogicalKeyboardKey.arrowLeft);
+      expect(_focusIn<Rail>(), isTrue);
+      expect(identical(FocusManager.instance.primaryFocus, bar), isTrue);
+      expect(_focusedKey(), isNull);
+      expect(lit('home'), isTrue);
+      expect(app.path, '/home');
 
-    // RIGHT returns to the content (the remembered control).
-    await _press(t, LogicalKeyboardKey.arrowRight);
-    expect(_inContent(), isTrue, reason: 'focus: ${_focusedKey()}');
-    expect(identical(FocusManager.instance.primaryFocus, bar), isFalse);
-    expect(t.takeException(), isNull);
-  });
+      // RIGHT returns to the content (the remembered control).
+      await _press(t, LogicalKeyboardKey.arrowRight);
+      expect(_inContent(), isTrue, reason: 'focus: ${_focusedKey()}');
+      expect(identical(FocusManager.instance.primaryFocus, bar), isFalse);
+      expect(t.takeException(), isNull);
+    },
+  );
 
-  testWidgets('TV rail: ♫ logo sits at the top in the avatar column; the cover follows below it', (
-    t,
-  ) async {
-    final app = AppState()..clearQueue();
-    addTearDown(app.dispose);
-    app.sources.add(_DemoSource());
-    app.setSource('demo');
-    await boot(t, app);
-    app.queue = [_track('a')];
-    app.notifyListeners();
-    await _frames(t);
-    final logo = t.getRect(find.byKey(const ValueKey('rail-logo')));
-    final avatar = t.getRect(find.byKey(const ValueKey('sidebar-avatar')));
-    final cover = t.getRect(find.byKey(const ValueKey('rail-now')));
-    final home = t.getRect(find.byKey(const ValueKey('nav-home')));
-    // 48×48 badge (same tile as the tabs) at the very top (16 px inset),
-    // centred in the 72 px rail — the same column as the 40 px avatar at the
-    // bottom (24 px inset).
-    expect(logo.size, const Size(48, 48));
-    expect(logo.top, closeTo(16, 0.01));
-    expect(logo.center.dx, closeTo(36, 0.01));
-    expect(avatar.size, const Size(40, 40));
-    expect(avatar.center.dx, closeTo(36, 0.01));
-    expect(avatar.bottom, closeTo(800 - 24, 0.01));
-    // Order top -> bottom: logo, Now Playing cover, then the tab list, then
-    // the avatar at the bottom.
-    expect(cover.top, greaterThanOrEqualTo(logo.bottom));
-    expect(home.top, greaterThanOrEqualTo(cover.bottom));
-    expect(avatar.top, greaterThanOrEqualTo(home.bottom));
-    expect(t.takeException(), isNull);
-  });
+  testWidgets(
+    'TV rail: ♫ logo sits at the top in the avatar column; the cover follows below it',
+    (t) async {
+      final app = AppState()..clearQueue();
+      addTearDown(app.dispose);
+      app.sources.add(_DemoSource());
+      app.setSource('demo');
+      await boot(t, app);
+      app.queue = [_track('a')];
+      app.notifyListeners();
+      await _frames(t);
+      final logo = t.getRect(find.byKey(const ValueKey('rail-logo')));
+      final avatar = t.getRect(find.byKey(const ValueKey('sidebar-avatar')));
+      final cover = t.getRect(find.byKey(const ValueKey('rail-now')));
+      final home = t.getRect(find.byKey(const ValueKey('nav-home')));
+      // 48×48 badge (same tile as the tabs) at the very top (16 px inset),
+      // centred in the 72 px rail — the same column as the 40 px avatar at the
+      // bottom (24 px inset).
+      expect(logo.size, const Size(48, 48));
+      expect(logo.top, closeTo(16, 0.01));
+      expect(logo.center.dx, closeTo(36, 0.01));
+      expect(avatar.size, const Size(40, 40));
+      expect(avatar.center.dx, closeTo(36, 0.01));
+      expect(avatar.bottom, closeTo(800 - 24, 0.01));
+      // Order top -> bottom: logo, Now Playing cover, then the tab list, then
+      // the avatar at the bottom.
+      expect(cover.top, greaterThanOrEqualTo(logo.bottom));
+      expect(home.top, greaterThanOrEqualTo(cover.bottom));
+      expect(avatar.top, greaterThanOrEqualTo(home.bottom));
+      expect(t.takeException(), isNull);
+    },
+  );
 
-  testWidgets('TV artist page: UP from the first hot track lands on 全部 (single-control band)', (
-    t,
-  ) async {
-    final app = AppState()..clearQueue();
-    addTearDown(app.dispose);
-    app.sources.add(_DemoSource(hotCount: 8));
-    app.setSource('demo');
-    await boot(t, app);
-    app.go(AppState.remoteRoute('artist', 'demo', 'ar1'));
-    await _frames(t, 12);
-    await _waitFor(t, find.byType(ArtistPage));
-    await _frames(t, 12);
-    final allLabel = find.byWidgetPredicate(
-      (w) => w is RichText && w.text.toPlainText() == '全部',
-    );
-    Rect allRect() => t.getRect(allLabel);
-    bool onAll() {
-      final r = _focusedRect();
-      return r != null && r.overlaps(allRect());
-    }
+  testWidgets(
+    'TV artist page: UP from the first hot track lands on 全部 (single-control band)',
+    (t) async {
+      final app = AppState()..clearQueue();
+      addTearDown(app.dispose);
+      app.sources.add(_DemoSource(hotCount: 8));
+      app.setSource('demo');
+      await boot(t, app);
+      app.go(AppState.remoteRoute('artist', 'demo', 'ar1'));
+      await _frames(t, 12);
+      await _waitFor(t, find.byType(ArtistPage));
+      await _frames(t, 12);
+      final allLabel = find.byWidgetPredicate(
+        (w) => w is RichText && w.text.toPlainText() == '全部',
+      );
+      Rect allRect() => t.getRect(allLabel);
+      bool onAll() {
+        final r = _focusedRect();
+        return r != null && r.overlaps(allRect());
+      }
 
-    // Launch focus is the actions row (Play). DOWN lands on 全部 in the
-    // hot-tracks heading, DOWN again on the first hot track row.
-    expect(onAll(), isFalse);
-    await _press(t, LogicalKeyboardKey.arrowDown);
-    expect(onAll(), isTrue, reason: 'focus: ${_focusedRect()}');
-    await _press(t, LogicalKeyboardKey.arrowDown);
-    expect(_inContent(), isTrue);
-    expect(onAll(), isFalse);
-    expect(_focusedRect()!.width, greaterThan(400), reason: 'hot track row');
-    expect(_focusedRect()!.top, greaterThan(allRect().bottom));
+      // Launch focus is the actions row (Play). DOWN lands on 全部 in the
+      // hot-tracks heading, DOWN again on the first hot track row.
+      expect(onAll(), isFalse);
+      await _press(t, LogicalKeyboardKey.arrowDown);
+      expect(onAll(), isTrue, reason: 'focus: ${_focusedRect()}');
+      await _press(t, LogicalKeyboardKey.arrowDown);
+      expect(_inContent(), isTrue);
+      expect(onAll(), isFalse);
+      expect(_focusedRect()!.width, greaterThan(400), reason: 'hot track row');
+      expect(_focusedRect()!.top, greaterThan(allRect().bottom));
 
-    // UP from the first hot track: the band directly above it holds exactly
-    // one focusable control (全部, far right of the heading), so UP lands on
-    // it regardless of the column alignment.
-    await _press(t, LogicalKeyboardKey.arrowUp);
-    expect(onAll(), isTrue, reason: 'focus: ${_focusedRect()}');
-    // DOWN returns to the hot track rows.
-    await _press(t, LogicalKeyboardKey.arrowDown);
-    expect(_inContent(), isTrue);
-    expect(onAll(), isFalse);
-    expect(_focusedRect()!.top, greaterThan(allRect().bottom));
+      // UP from the first hot track: the band directly above it holds exactly
+      // one focusable control (全部, far right of the heading), so UP lands on
+      // it regardless of the column alignment.
+      await _press(t, LogicalKeyboardKey.arrowUp);
+      expect(onAll(), isTrue, reason: 'focus: ${_focusedRect()}');
+      // DOWN returns to the hot track rows.
+      await _press(t, LogicalKeyboardKey.arrowDown);
+      expect(_inContent(), isTrue);
+      expect(onAll(), isFalse);
+      expect(_focusedRect()!.top, greaterThan(allRect().bottom));
 
-    // UP from 全部 reaches the actions row above (Play / Follow / More) and
-    // DOWN comes back to 全部.
-    await _press(t, LogicalKeyboardKey.arrowUp);
-    expect(onAll(), isTrue, reason: 'focus: ${_focusedRect()}');
-    await _press(t, LogicalKeyboardKey.arrowUp);
-    expect(onAll(), isFalse);
-    expect(_inContent(), isTrue);
-    expect(_focusedRect()!.bottom, lessThan(allRect().top));
-    await _press(t, LogicalKeyboardKey.arrowDown);
-    expect(onAll(), isTrue, reason: 'focus: ${_focusedRect()}');
-    await t.pump(const Duration(seconds: 1));
-    expect(t.takeException(), isNull);
-  });
+      // UP from 全部 reaches the actions row above (Play / Follow / More) and
+      // DOWN comes back to 全部.
+      await _press(t, LogicalKeyboardKey.arrowUp);
+      expect(onAll(), isTrue, reason: 'focus: ${_focusedRect()}');
+      await _press(t, LogicalKeyboardKey.arrowUp);
+      expect(onAll(), isFalse);
+      expect(_inContent(), isTrue);
+      expect(_focusedRect()!.bottom, lessThan(allRect().top));
+      await _press(t, LogicalKeyboardKey.arrowDown);
+      expect(onAll(), isTrue, reason: 'focus: ${_focusedRect()}');
+      await t.pump(const Duration(seconds: 1));
+      expect(t.takeException(), isNull);
+    },
+  );
 
   testWidgets('TV artist page: only one Back button is focusable at a time', (
     t,
@@ -1652,14 +1755,8 @@ void main() {
     // The page scrolls as the focus moves, so compare the two rects as they
     // are at the same moment.
     bool belowTabs() =>
-        (_focusedRect()?.top ?? 0) >
-        t.getRect(find.byType(LineTabs)).top + 10;
-    await _pressUntil(
-      t,
-      LogicalKeyboardKey.arrowDown,
-      belowTabs,
-      max: 8,
-    );
+        (_focusedRect()?.top ?? 0) > t.getRect(find.byType(LineTabs)).top + 10;
+    await _pressUntil(t, LogicalKeyboardKey.arrowDown, belowTabs, max: 8);
     expect(belowTabs(), isTrue, reason: 'focus: ${_focusedRect()}');
     await _pressUntil(
       t,
@@ -1712,87 +1809,95 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  testWidgets('TV search: field is a button (no keyboard), result tabs are focus = select', (
-    t,
-  ) async {
-    final app = AppState()..clearQueue();
-    addTearDown(app.dispose);
-    app.sources.add(_DemoSource());
-    app.setSource('demo');
-    await boot(t, app);
-    app.go('/search');
-    await _frames(t, 12);
-    // No text field until the user presses OK on the search button.
-    expect(find.byType(EditableText), findsNothing);
-    expect(_focusIn<PageHost>(), isFalse);
-    await _press(t, LogicalKeyboardKey.arrowRight);
-    expect(_focusIn<TvFilterButton>(), isTrue, reason: 'focus: ${_focusedKey()}');
-    expect(find.byType(EditableText), findsNothing);
+  testWidgets(
+    'TV search: field is a button (no keyboard), result tabs are focus = select',
+    (t) async {
+      final app = AppState()..clearQueue();
+      addTearDown(app.dispose);
+      app.sources.add(_DemoSource());
+      app.setSource('demo');
+      await boot(t, app);
+      app.go('/search');
+      await _frames(t, 12);
+      // No text field until the user presses OK on the search button.
+      expect(find.byType(EditableText), findsNothing);
+      expect(_focusIn<PageHost>(), isFalse);
+      await _press(t, LogicalKeyboardKey.arrowRight);
+      expect(
+        _focusIn<TvFilterButton>(),
+        isTrue,
+        reason: 'focus: ${_focusedKey()}',
+      );
+      expect(find.byType(EditableText), findsNothing);
 
-    // OK on the search button opens the dialog; typing and submitting runs
-    // the search and closes the dialog.
-    await t.sendKeyEvent(LogicalKeyboardKey.select);
-    await _frames(t, 12);
-    expect(find.byType(EditableText), findsOneWidget);
-    await t.enterText(find.byType(EditableText), 'demo');
-    await _frames(t, 4);
-    await t.testTextInput.receiveAction(TextInputAction.done);
-    await _frames(t, 30);
-    expect(find.byType(EditableText), findsNothing);
-    final lines = find.byType(LineTabs);
-    expect(lines, findsOneWidget);
-    LineTabs bar() => t.widget<LineTabs>(find.byType(LineTabs));
-    expect(bar().items.length, greaterThan(1));
+      // OK on the search button opens the dialog; typing and submitting runs
+      // the search and closes the dialog.
+      await t.sendKeyEvent(LogicalKeyboardKey.select);
+      await _frames(t, 12);
+      expect(find.byType(EditableText), findsOneWidget);
+      await t.enterText(find.byType(EditableText), 'demo');
+      await _frames(t, 4);
+      await t.testTextInput.receiveAction(TextInputAction.done);
+      await _frames(t, 30);
+      expect(find.byType(EditableText), findsNothing);
+      final lines = find.byType(LineTabs);
+      expect(lines, findsOneWidget);
+      LineTabs bar() => t.widget<LineTabs>(find.byType(LineTabs));
+      expect(bar().items.length, greaterThan(1));
 
-    // DOWN from the search button lands on the result tabs (Navigation bar).
-    expect(_focusIn<TvFilterButton>(), isTrue, reason: 'focus: ${_focusedKey()}');
-    await _press(t, LogicalKeyboardKey.arrowDown);
-    expect(_focusIn<LineTabs>(), isTrue, reason: 'focus: ${_focusedKey()}');
-    expect(bar().selected, 0);
-    final node = FocusManager.instance.primaryFocus;
+      // DOWN from the search button lands on the result tabs (Navigation bar).
+      expect(
+        _focusIn<TvFilterButton>(),
+        isTrue,
+        reason: 'focus: ${_focusedKey()}',
+      );
+      await _press(t, LogicalKeyboardKey.arrowDown);
+      expect(_focusIn<LineTabs>(), isTrue, reason: 'focus: ${_focusedKey()}');
+      expect(bar().selected, 0);
+      final node = FocusManager.instance.primaryFocus;
 
-    // RIGHT / LEFT switch the result tab at once (no OK) and keep the focus on
-    // the bar; RIGHT at the end stays.
-    await _press(t, LogicalKeyboardKey.arrowRight);
-    expect(bar().selected, 1);
-    expect(identical(FocusManager.instance.primaryFocus, node), isTrue);
-    await _pressUntil(
-      t,
-      LogicalKeyboardKey.arrowRight,
-      () => bar().selected >= bar().items.length - 1,
-      max: 8,
-    );
-    final last = bar().selected;
-    expect(last, bar().items.length - 1);
-    await _press(t, LogicalKeyboardKey.arrowRight);
-    expect(bar().selected, last);
-    expect(identical(FocusManager.instance.primaryFocus, node), isTrue);
-    // OK on the tab bar is a no-op.
-    await _press(t, LogicalKeyboardKey.select);
-    expect(bar().selected, last);
-    expect(identical(FocusManager.instance.primaryFocus, node), isTrue);
+      // RIGHT / LEFT switch the result tab at once (no OK) and keep the focus on
+      // the bar; RIGHT at the end stays.
+      await _press(t, LogicalKeyboardKey.arrowRight);
+      expect(bar().selected, 1);
+      expect(identical(FocusManager.instance.primaryFocus, node), isTrue);
+      await _pressUntil(
+        t,
+        LogicalKeyboardKey.arrowRight,
+        () => bar().selected >= bar().items.length - 1,
+        max: 8,
+      );
+      final last = bar().selected;
+      expect(last, bar().items.length - 1);
+      await _press(t, LogicalKeyboardKey.arrowRight);
+      expect(bar().selected, last);
+      expect(identical(FocusManager.instance.primaryFocus, node), isTrue);
+      // OK on the tab bar is a no-op.
+      await _press(t, LogicalKeyboardKey.select);
+      expect(bar().selected, last);
+      expect(identical(FocusManager.instance.primaryFocus, node), isTrue);
 
-    // LEFT back to the first tab; LEFT again goes to the rail; RIGHT returns.
-    await _pressUntil(
-      t,
-      LogicalKeyboardKey.arrowLeft,
-      () => bar().selected == 0,
-      max: 8,
-    );
-    expect(bar().selected, 0);
-    expect(identical(FocusManager.instance.primaryFocus, node), isTrue);
-    await _press(t, LogicalKeyboardKey.arrowLeft);
-    expect(_focusIn<Rail>(), isTrue, reason: 'focus: ${_focusedKey()}');
-    await _press(t, LogicalKeyboardKey.arrowRight);
-    expect(_focusIn<LineTabs>(), isTrue, reason: 'focus: ${_focusedKey()}');
+      // LEFT back to the first tab; LEFT again goes to the rail; RIGHT returns.
+      await _pressUntil(
+        t,
+        LogicalKeyboardKey.arrowLeft,
+        () => bar().selected == 0,
+        max: 8,
+      );
+      expect(bar().selected, 0);
+      expect(identical(FocusManager.instance.primaryFocus, node), isTrue);
+      await _press(t, LogicalKeyboardKey.arrowLeft);
+      expect(_focusIn<Rail>(), isTrue, reason: 'focus: ${_focusedKey()}');
+      await _press(t, LogicalKeyboardKey.arrowRight);
+      expect(_focusIn<LineTabs>(), isTrue, reason: 'focus: ${_focusedKey()}');
 
-    // DOWN from the tabs enters the results; UP returns to the tabs.
-    await _press(t, LogicalKeyboardKey.arrowDown);
-    expect(_focusIn<LineTabs>(), isFalse);
-    expect(_inContent(), isTrue, reason: 'focus: ${_focusedKey()}');
-    await _frames(t, 12);
-    await t.pump(const Duration(seconds: 1));
-    expect(t.takeException(), isNull);
-  });
-
+      // DOWN from the tabs enters the results; UP returns to the tabs.
+      await _press(t, LogicalKeyboardKey.arrowDown);
+      expect(_focusIn<LineTabs>(), isFalse);
+      expect(_inContent(), isTrue, reason: 'focus: ${_focusedKey()}');
+      await _frames(t, 12);
+      await t.pump(const Duration(seconds: 1));
+      expect(t.takeException(), isNull);
+    },
+  );
 }

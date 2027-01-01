@@ -320,14 +320,32 @@ class AppState extends ChangeNotifier {
 
   /// The [i]th sidebar page (0 home, 1 Discover, 2 library, 3 search), going to the same place as the sidebar button.
   /// Goes to the library when the current source has no home or Discover (local mode has neither).
-  void goTab(int i) => go(switch (i) {
-    0 when !hasHome => defaultLibraryPath,
-    1 when !hasDiscover => defaultLibraryPath,
-    0 => '/home',
-    1 => '/discover',
-    2 => defaultLibraryPath,
-    _ => '/search',
-  });
+  void goTab(int i) {
+    final target = switch (i) {
+      0 when !hasHome => defaultLibraryPath,
+      1 when !hasDiscover => defaultLibraryPath,
+      0 => '/home',
+      1 => '/discover',
+      2 => defaultLibraryPath,
+      _ => '/search',
+    };
+    if (!tvLayout) {
+      go(target);
+      return;
+    }
+    // TV: the rail tabs are peers, not a history. Switching tabs starts a fresh
+    // stack so Back from Home runs the home rule (Now Playing + exit hint)
+    // instead of walking back through previously visited tabs.
+    if (path == target) return;
+    _forward.clear();
+    _stack
+      ..clear()
+      ..add(target);
+    navSerial++;
+    navBack = false;
+    _refreshLibraryIfShown();
+    notifyListeners();
+  }
 
   /// Top-level pages shown in the sidebar (goTab indices). ⌘1–4 follow this order.
   List<int> get visibleTabs => [if (hasHome) 0, if (hasDiscover) 1, 2, 3];

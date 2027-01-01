@@ -176,6 +176,16 @@ class TvShellFocusAction extends Action<DirectionalFocusIntent> {
   }
 
   void _railMove(FocusNode focused, TraversalDirection dir) {
+    if (dir == TraversalDirection.right) {
+      // RIGHT enters the page at its remembered control (the one that held
+      // the focus before LEFT went to the rail), not at whatever item happens
+      // to sit to the right of the rail bar.
+      final remembered = _scopeTarget(regions.content);
+      if (remembered != null) {
+        remembered.requestFocus();
+        return;
+      }
+    }
     if (focused.focusInDirection(dir)) return;
     switch (dir) {
       case TraversalDirection.right:
