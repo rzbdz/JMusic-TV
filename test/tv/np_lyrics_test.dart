@@ -482,4 +482,29 @@ void main() {
     final n = _mainStyle(tester, 1).fontSize!;
     expect(_rowHeight(tester, 1), greaterThan(n * 1.24 * 2.5));
   });
+
+  testWidgets('animations keep their real duration when the TV disables animations',
+      (tester) async {
+    await _start(tester, rows: _zh, singing: 2);
+    tester.binding.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(
+      tester.binding.platformDispatcher.clearAccessibilityFeaturesTestValue,
+    );
+    final old0 = _rowTop(tester, 0);
+    await tester.pumpWidget(_app(rows: _zh, singing: 3));
+    await tester.pump(const Duration(milliseconds: 300));
+    final mid0 = _rowTop(tester, 0);
+    await tester.pump(const Duration(milliseconds: 800));
+    final fin0 = _rowTop(tester, 0);
+    final p = _progress(mid0, old0, fin0);
+    expect(p, greaterThan(0.2));
+    expect(p, lessThan(0.95));
+    // Fade also runs its real 420 ms.
+    await tester.pumpWidget(_app(rows: _zh, singing: 3, controlsShown: true));
+    await tester.pump(const Duration(milliseconds: 210));
+    final m = tester.widget<NpLyricsFadeMask>(find.byKey(_fadeKey)).stops[2];
+    expect(m, greaterThan(0.76));
+    expect(m, lessThan(0.86));
+  });
 }
