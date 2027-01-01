@@ -153,6 +153,7 @@ class TextTabs extends StatelessWidget {
     required this.labels,
     required this.selected,
     required this.onChanged,
+    this.onActivate,
     this.gap = 20,
     this.variants,
     this.color,
@@ -177,6 +178,11 @@ class TextTabs extends StatelessWidget {
   /// label moves the underline without shifting the rest of the row.
   final List<List<String>>? variants;
 
+  /// TV only: called when OK is pressed on the bar. Leave null for a plain
+  /// tab bar (OK is a no-op); a sort bar passes the direction toggle so the
+  /// remote can flip A-Z / Z-A. See [TvFocusSelectBar.onActivate].
+  final VoidCallback? onActivate;
+
   /// TV only: focus node of the bar's single focus stop (created internally
   /// when null). See [TvFocusSelectBar] for when to pass a stable one.
   final FocusNode? focusNode;
@@ -189,6 +195,7 @@ class TextTabs extends StatelessWidget {
       return TvFocusSelectBar(
         focusNode: focusNode,
         semanticLabel: n == 0 ? null : labels[sel],
+        onActivate: onActivate,
         onStep: (delta) {
           final next = (sel + delta).clamp(0, n - 1);
           if (next == sel) return false;

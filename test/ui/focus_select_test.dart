@@ -297,6 +297,80 @@ void main() {
     expect(_focusIn<TextTabs>(), isTrue, reason: 'pointer tap keeps bar focus');
   });
 
+  testWidgets('TV TextTabs: OK runs onActivate for a sort bar, stays a no-op without it', (
+    tester,
+  ) async {
+    tvLayout = true;
+    var selected = 0;
+    var flips = 0;
+    final changes = <int>[];
+    await tester.pumpWidget(
+      _app(
+        StatefulBuilder(
+          builder: (context, setState) => Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _neighbour('above', autofocus: true),
+              // A sort bar: LEFT/RIGHT pick the key, OK flips its direction.
+              TextTabs(
+                key: const Key('sort'),
+                labels: ['标题 ${flips.isEven ? 'A-Z' : 'Z-A'}', '发行时间'],
+                selected: selected,
+                onChanged: (i) {
+                  changes.add(i);
+                  setState(() => selected = i);
+                },
+                onActivate: () => setState(() => flips++),
+              ),
+              // A plain tab bar: no onActivate, OK does nothing.
+              TextTabs(
+                key: const Key('tabs'),
+                labels: const ['单曲', '歌单', '专辑'],
+                selected: 0,
+                onChanged: (_) {},
+              ),
+              _neighbour('below'),
+            ],
+          ),
+        ),
+      ),
+    );
+    await _frames(tester);
+
+    await _press(tester, LogicalKeyboardKey.arrowDown);
+    TextTabs? focused() {
+      final ctx = _focused?.context;
+      return ctx?.findAncestorWidgetOfExactType<TextTabs>();
+    }
+    expect(focused()?.key, const Key('sort'));
+    expect(flips, 0);
+
+    // OK on the sort bar flips the direction (A-Z -> Z-A) and keeps focus.
+    await _press(tester, LogicalKeyboardKey.select);
+    expect(flips, 1);
+    expect(find.text('标题 Z-A'), findsOneWidget);
+    expect(focused()?.key, const Key('sort'));
+    await _press(tester, LogicalKeyboardKey.select);
+    expect(flips, 2);
+    expect(find.text('标题 A-Z'), findsOneWidget);
+
+    // LEFT/RIGHT still just pick the key (no flip), even at the ends.
+    await _press(tester, LogicalKeyboardKey.arrowRight);
+    expect(selected, 1);
+    expect(flips, 2);
+    await _press(tester, LogicalKeyboardKey.arrowLeft);
+    expect(selected, 0);
+    expect(flips, 2);
+
+    // DOWN moves to the plain tab bar, where OK is still a no-op.
+    await _press(tester, LogicalKeyboardKey.arrowDown);
+    expect(focused()?.key, const Key('tabs'));
+    await _press(tester, LogicalKeyboardKey.select);
+    expect(flips, 2);
+    expect(selected, 0);
+    expect(focused()?.key, const Key('tabs'));
+  });
+
   testWidgets('TV Segmented: one focus stop, knob follows LEFT/RIGHT, OK no-op', (
     tester,
   ) async {

@@ -30,9 +30,12 @@ const _headerH = 122.0;
 /// Phone header: tabs above the sort control instead of one wide row.
 const _headerMobileH = 92.0;
 
-/// TV header: two separate rows — the sort/filter controls on top (y 72), the
-/// primary tab bar directly above the content (y 116). The tab bar is the row
-/// the D-pad lands on when pressing UP from the content.
+/// TV header: two separate rows in hierarchy order — the primary tab bar
+/// (歌曲 | 专辑 | 歌单 | 艺人) on top (y 72), the sort/filter controls
+/// (标题 A-Z · 发行时间 | 全部 · 我创建的 · 收藏的) on their own row below it
+/// (y 110), directly above the content. UP from the content lands on the
+/// sort/filter row, then the tab row; DOWN reverses (two presses from the
+/// tabs to the content, the accepted cost of the correct hierarchy).
 const _headerTvH = 172.0;
 
 /// Header height for the current layout.
@@ -59,6 +62,21 @@ class LibraryPage extends StatelessWidget {
       switch (tab) {
         case 'songs':
           body = const _SongsBody();
+          // Picking another sort key switches to it A-Z; picking the active
+          // key again (tap on the selected tab, or OK on the bar over a remote)
+          // flips the direction. "Added" has no reverse order.
+          void chooseSort(int i) {
+            final next = LibrarySongSort.values[i];
+            app.update(() {
+              if (next != LibrarySongSort.added && app.songSort == next) {
+                app.songSortDescending = !app.songSortDescending;
+              } else {
+                app.songSort = next;
+                app.songSortDescending = false;
+              }
+            });
+          }
+
           right = TextTabs(
             labels: [
               context.l10n.sortAddedTime,
@@ -79,17 +97,12 @@ class LibraryPage extends StatelessWidget {
               ),
             ],
             selected: app.songSort.index,
-            onChanged: (i) {
-              final next = LibrarySongSort.values[i];
-              app.update(() {
-                if (next != LibrarySongSort.added && app.songSort == next) {
-                  app.songSortDescending = !app.songSortDescending;
-                } else {
-                  app.songSort = next;
-                  app.songSortDescending = false;
-                }
-              });
-            },
+            onChanged: chooseSort,
+            // On TV the bar is focus = select (LEFT/RIGHT change the key);
+            // OK flips A-Z / Z-A of the active key, like tapping it again.
+            onActivate: app.songSort == LibrarySongSort.added
+                ? null
+                : () => chooseSort(app.songSort.index),
           );
         case 'playlists':
           body = const _PlaylistsBody();
@@ -124,8 +137,8 @@ class LibraryPage extends StatelessWidget {
       child: KeyedSubtree(key: ValueKey(tab), child: body),
     );
     // On a TV the header rows and the content are separate focus scopes, so
-    // the D-pad moves explicitly from the content up to the tab row and from
-    // there to the sort/filter row.
+    // the D-pad moves explicitly: content UP -> sort/filter row (primary, the
+    // last row) -> tab row; DOWN comes back the same way.
     return TvPageFocus(
       rows: 2,
       builder: (context, sections) => Stack(
@@ -150,7 +163,8 @@ class _LibraryHeader extends StatelessWidget {
   final String active;
   final Widget? right;
 
-  /// TV focus scopes for the two header rows (sort/filter above, tabs below).
+  /// TV focus scopes for the two header rows, top to bottom: row 0 the tab
+  /// bar, row 1 the sort/filter bar.
   final TvPageSections? sections;
 
   @override
@@ -187,28 +201,28 @@ class _LibraryHeader extends StatelessWidget {
       onChanged: (i) => app.replace('/library/${tabs[i].$3}'),
     );
     if (tvLayout) {
-      // TV: two separate rows. The primary tab bar (歌曲 | 专辑 | 歌单 | 艺人)
-      // sits directly above the content, so UP from the content lands on it;
-      // the sort / filter controls (标题 A-Z | 发行时间, 全部 | 我创建的 | 收藏的)
-      // get their own row above the tabs. UP from the tabs reaches that row,
-      // DOWN comes back to the tabs and then the content. Coverflow is a
-      // desktop pointer view and is left out of the TV header.
+      // TV: two separate rows in hierarchy order. The main tab bar
+      // (歌曲 | 专辑 | 歌单 | 艺人) is on top; the sort / filter controls
+      // (标题 A-Z | 发行时间 | 加入时间, 全部 | 我创建的 | 收藏的) are their own
+      // row below the tabs, directly above the content. Coverflow is a desktop
+      // pointer view and is left out of the TV header.
+      // Focus scopes follow the same order: row 0 = tabs, row 1 = sort/filter.
       final s = sections;
       return SizedBox(
         height: _headerHeight,
         child: Stack(
           children: [
+            Positioned(
+              left: 40,
+              top: 72,
+              child: s != null ? s.row(0, tabRow) : tabRow,
+            ),
             if (right != null)
               Positioned(
                 left: 40,
-                top: 72,
-                child: s != null ? s.row(0, right!) : right!,
+                top: 110,
+                child: s != null ? s.row(1, right!) : right!,
               ),
-            Positioned(
-              left: 40,
-              top: 116,
-              child: s != null ? s.row(1, tabRow) : tabRow,
-            ),
           ],
         ),
       );
@@ -689,7 +703,10 @@ class _AlbumsBodyState extends State<_AlbumsBody>
     }
     return Focus(
       focusNode: _focus,
-      autofocus: true,
+      // TV: the shelf never takes the focus by itself — the shell and the
+      // page's TvPageFocus route the D-pad to it. Autofocus here would steal
+      // the focus from the tab row the moment LEFT/RIGHT switches to 专辑.
+      autofocus: !tvLayout,
       onKeyEvent: (_, e) {
         if (e is! KeyDownEvent && e is! KeyRepeatEvent) {
           return KeyEventResult.ignored;

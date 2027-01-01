@@ -806,6 +806,10 @@ class _PlaylistPageState extends State<PlaylistPage> {
                     variants: _sortVariants(l),
                     selected: _sort,
                     onChanged: _chooseSort,
+                    // On TV LEFT/RIGHT pick the sort key; OK flips the
+                    // direction of the active key (the same as tapping the
+                    // selected tab again). "Default" has no reverse order.
+                    onActivate: _sort == 0 ? null : () => _chooseSort(_sort),
                   ),
                   const Spacer(),
                   Text(

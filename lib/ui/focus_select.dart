@@ -64,11 +64,14 @@ class TvFocusSelectHighlight extends StatelessWidget {
 /// goes to the rail and RIGHT moves on to the next control of the same row
 /// (or stops at the end of the row, per the shell's rules).
 ///
-/// OK (remote select / enter / gamepad A) is deliberately a no-op: a
-/// Navigation bar is changed by focus, never confirmed, and pressing OK must
-/// not draw a confirm ring or trigger anything behind the bar. UP / DOWN are
-/// not intercepted, so the normal row-by-row traversal finds the bar as one
-/// stop and leaves it for the row above / below.
+/// OK (remote select / enter / gamepad A) is deliberately a no-op unless the
+/// host passes [onActivate]: a Navigation bar is changed by focus, never
+/// confirmed, and pressing OK must not draw a confirm ring or trigger anything
+/// behind the bar. A bar with a secondary action the remote could not
+/// otherwise reach — the library / playlist sort row flipping A-Z <-> Z-A —
+/// passes [onActivate] for OK. UP / DOWN are not intercepted, so the normal
+/// row-by-row traversal finds the bar as one stop and leaves it for the row
+/// above / below.
 ///
 /// Focus retention: the bar keeps its own [FocusNode] for the lifetime of its
 /// element, so ordinary rebuilds — the host rebuilding with a new selection
@@ -82,6 +85,7 @@ class TvFocusSelectBar extends StatefulWidget {
     super.key,
     required this.builder,
     required this.onStep,
+    this.onActivate,
     this.focusNode,
     this.autofocus = false,
     this.enabled = true,
@@ -94,6 +98,12 @@ class TvFocusSelectBar extends StatefulWidget {
   /// Called with -1 for LEFT and +1 for RIGHT; returns whether the selection
   /// moved (true consumes the key, false lets the shell move the focus).
   final bool Function(int delta) onStep;
+
+  /// Called when OK is pressed on the bar. Most Navigation bars leave this
+  /// null: OK is a consumed no-op and the bar is changed by focus alone. A bar
+  /// with a secondary action (the sort row toggling the sort direction) uses
+  /// it so the remote can reach that action without a pointer.
+  final VoidCallback? onActivate;
 
   /// Optional host-owned focus node (TV only). Pass a stable node when the
   /// bar may be rebuilt into another slot so the host can restore focus; when
@@ -185,8 +195,14 @@ class _TvFocusSelectBarState extends State<TvFocusSelectBar> {
       },
       child: Actions(
         actions: <Type, Action<Intent>>{
-          // OK on a Navigation bar: no confirmation, no ring, no action.
-          ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) => null),
+          // OK on a Navigation bar: no confirmation and no ring. It only runs
+          // [onActivate] when the host gave the bar a secondary action.
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              widget.onActivate?.call();
+              return null;
+            },
+          ),
         },
         child: Focus(
           focusNode: _node,
