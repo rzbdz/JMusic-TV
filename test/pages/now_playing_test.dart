@@ -407,7 +407,10 @@ void main() {
       expect(rowOpacity().opacity, closeTo(0.5, 0.01));
       expect(rowTransform().transform.storage[0], closeTo(0.55, 0.01));
 
-      // Wheel scroll during the intro should browse without throwing.
+      // Wheel scroll during the intro enters browsing: the seek row shows a
+      // hairline over the line under the anchor while the lines move, then a
+      // band once the scroll settles. Line 0 is at the top, so one notch down
+      // anchors the second line (0:40).
       final center = t.getCenter(firstText);
       final pointer = TestPointer(1, PointerDeviceKind.mouse);
       t.binding.handlePointerEvent(pointer.hover(center));
@@ -415,17 +418,69 @@ void main() {
       await t.pump(const Duration(milliseconds: 100));
       expect(t.takeException(), isNull);
 
-      // Tapping the first line seeks to its timestamp (0:25) and highlights/enlarges it.
-      await t.tap(firstText);
+      final pill = find.byKey(const ValueKey('lyric-seek-pill'));
+      expect(pill, findsOneWidget);
+      // The seek row is visible while browsing.
+      expect(
+        t
+            .widget<AnimatedOpacity>(
+              find
+                  .ancestor(of: pill, matching: find.byType(AnimatedOpacity))
+                  .first,
+            )
+            .opacity,
+        1,
+      );
+      final seekRow = find
+          .ancestor(of: pill, matching: find.byType(Stack))
+          .first;
+      List<double> seekOpacities() => [
+        for (final w in t.widgetList<AnimatedOpacity>(
+          find.descendant(of: seekRow, matching: find.byType(AnimatedOpacity)),
+        ))
+          w.opacity,
+      ];
+      // Moving: band hidden, hairline shown.
+      expect(seekOpacities(), [0.0, 1.0]);
+      await t.pump(const Duration(milliseconds: 300));
+      // Settled: band shown, hairline hidden.
+      expect(seekOpacities(), [1.0, 0.0]);
+
+      // Tapping the seek pill seeks to the anchored line (the second line,
+      // 0:40), which becomes the highlighted and enlarged line.
+      await t.tap(pill);
       for (var i = 0; i < 12; i++) {
         await t.pump(const Duration(milliseconds: 100));
       }
-      expect(app.position, closeTo(25, 0.01));
-      expect(app.lyricIndex, 0);
-      expect(rowOpacity().opacity, closeTo(1.0, 0.01));
-      expect(rowTransform().transform.storage[0], closeTo(1.0, 0.01));
+      expect(app.position, closeTo(40, 0.01));
+      expect(app.lyricIndex, 1);
+      final secondText = find.descendant(
+        of: find.byType(NowPlayingPage),
+        matching: find.text(secondLine),
+      );
+      final secondOpacity = t.widget<AnimatedOpacity>(
+        find
+            .ancestor(of: secondText, matching: find.byType(AnimatedOpacity))
+            .first,
+      );
+      final secondTransform = t.widget<Transform>(
+        find.ancestor(of: secondText, matching: find.byType(Transform)).first,
+      );
+      expect(secondOpacity.opacity, closeTo(1.0, 0.01));
+      expect(secondTransform.transform.storage[0], closeTo(1.0, 0.01));
+      // Seeking resumes following, so the seek row hides again.
+      expect(
+        t
+            .widget<AnimatedOpacity>(
+              find
+                  .ancestor(of: pill, matching: find.byType(AnimatedOpacity))
+                  .first,
+            )
+            .opacity,
+        0,
+      );
 
-      // Closing Now Playing at 0:25 shows the active line in the mini-player.
+      // Closing Now Playing at 0:40 shows the active line in the mini-player.
       app.closeNowPlaying();
       for (var i = 0; i < 10; i++) {
         await t.pump(const Duration(milliseconds: 100));
@@ -440,7 +495,7 @@ void main() {
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('lyric')),
-          matching: find.text(firstLine),
+          matching: find.text(secondLine),
         ),
         findsOneWidget,
       );
@@ -528,11 +583,50 @@ void main() {
     }
     expect(line100InViewport(), isTrue);
 
-    await t.tap(lyricRow('Virtual line 100'));
+    // Scrolling shows the seek pill over the line under the anchor; tapping
+    // the pill seeks to that line and returns the lyrics to following.
+    final pill = find.byKey(const ValueKey('lyric-seek-pill'));
+    expect(pill, findsOneWidget);
+    expect(
+      t
+          .widget<AnimatedOpacity>(
+            find
+                .ancestor(of: pill, matching: find.byType(AnimatedOpacity))
+                .first,
+          )
+          .opacity,
+      1,
+    );
+    await t.tap(pill);
     for (var i = 0; i < 21; i++) {
       await t.pump(const Duration(milliseconds: 100));
     }
-    expect(app.position, closeTo(100, 0.01));
+    // The pill seeks to the line under the anchor (a neighbour of the line
+    // scrolled into view) at its exact timestamp, and that line becomes the
+    // current, highlighted one.
+    final sought = app.position.round();
+    expect(sought, inInclusiveRange(90, 110));
+    expect(app.position, closeTo(sought.toDouble(), 0.01));
+    expect(app.lyricIndex, sought);
+    final soughtText = lyricRow('Virtual line $sought');
+    expect(soughtText, findsOneWidget);
+    final soughtOpacity = t.widget<AnimatedOpacity>(
+      find
+          .ancestor(of: soughtText, matching: find.byType(AnimatedOpacity))
+          .first,
+    );
+    expect(soughtOpacity.opacity, closeTo(1.0, 0.01));
+    // Seeking resumes following, so the seek row hides again.
+    expect(
+      t
+          .widget<AnimatedOpacity>(
+            find
+                .ancestor(of: pill, matching: find.byType(AnimatedOpacity))
+                .first,
+          )
+          .opacity,
+      0,
+    );
     expect(t.takeException(), isNull);
   });
 
