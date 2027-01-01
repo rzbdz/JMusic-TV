@@ -833,12 +833,16 @@ class _PlaylistPageState extends State<PlaylistPage> {
                         c: P.faint,
                       ),
                     )
-                  : ListView.builder(
+                  : ScrollEdgeFade(
                       controller: _tracksScroll,
-                      padding: const EdgeInsets.fromLTRB(28, 4, 28, 150),
-                      itemExtent: 68,
-                      itemCount: rows.length,
-                      itemBuilder: (_, i) => _row(rows, i, reorderable: false),
+                      child: ListView.builder(
+                        controller: _tracksScroll,
+                        padding: const EdgeInsets.fromLTRB(28, 4, 28, 150),
+                        itemExtent: 68,
+                        itemCount: rows.length,
+                        itemBuilder: (_, i) =>
+                            _row(rows, i, reorderable: false),
+                      ),
                     ),
             ),
           ],
@@ -1913,15 +1917,18 @@ class _PlRowView extends StatelessWidget {
         focusRadius: 16,
         builder: (_, h, _) => Opacity(
           opacity: off ? 0.4 : 1,
-          child: Container(
-            height: 64,
-            margin: const EdgeInsets.only(bottom: 4),
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            decoration: squircle(
-              16,
-              color: current || h ? P.surface : P.surface.withValues(alpha: 0),
-            ),
-            child: Row(
+          child: Column(
+            children: [
+              Expanded(
+                child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                decoration: squircle(
+                  16,
+                  color: current || h
+                      ? P.surface
+                      : P.surface.withValues(alpha: 0),
+                ),
+                child: Row(
               children: [
                 RowIndex(
                   n: i + 1,
@@ -1961,6 +1968,15 @@ class _PlRowView extends StatelessWidget {
                 const SizedBox(width: 8),
               ],
             ),
+          ),
+              ),
+              // 1 px hairline between TV rows (AM collection list divider).
+              Container(
+                height: 1,
+                margin: const EdgeInsets.only(top: 2, left: 14, right: 14),
+                color: wa(0.045),
+              ),
+            ],
           ),
         ),
       );

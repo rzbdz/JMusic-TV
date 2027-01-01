@@ -2053,6 +2053,9 @@ class _SongsBodyState extends State<_SongsBody> {
               return Stack(
                 children: [
                   ScrollEdgeFade(
+                    // TV: cheap controller-gated overlay (works under
+                    // reduceMotion); desktop keeps the ShaderMask.
+                    controller: tvLayout ? _scroll : null,
                     child: ListView.builder(
                       controller: _scroll,
                       padding: EdgeInsets.fromLTRB(

@@ -1031,46 +1031,61 @@ class _ShelfState extends State<Shelf> {
                 : const [],
           ),
           const SizedBox(height: 10),
-          ShaderMask(
-            blendMode: BlendMode.dstIn,
-            shaderCallback: (r) => LinearGradient(
-              colors: [
-                _prev ? const Color(0x00FFFFFF) : const Color(0xFFFFFFFF),
-                const Color(0xFFFFFFFF),
-                const Color(0xFFFFFFFF),
-                scrolls && _next
-                    ? const Color(0x00FFFFFF)
-                    : const Color(0xFFFFFFFF),
-              ],
-              stops: [0, fade / r.width, 1 - fade / r.width, 1],
-            ).createShader(r),
-            child: SingleChildScrollView(
-              controller: _c,
-              scrollDirection: Axis.horizontal,
-              // Covers grow 3% on hover; leave room above and below so they aren't clipped
-              padding: const EdgeInsets.symmetric(vertical: 6),
-              // Lay out by rows, not columns, so cover tops align exactly in each row regardless of title line count or subtitle
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  for (var r = 0; r < rows; r++) ...[
-                    if (r > 0) const SizedBox(height: 28),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        for (var col = 0; col < cols; col++) ...[
-                          if (col > 0) const SizedBox(width: gap),
-                          if (col * rows + r < cards.length)
-                            cards[col * rows + r]
-                          else
-                            SizedBox(width: w),
+          Builder(
+            builder: (_) {
+              final strip = SingleChildScrollView(
+                controller: _c,
+                scrollDirection: Axis.horizontal,
+                // Covers grow 3% on hover; leave room above and below so they aren't clipped
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                // Lay out by rows, not columns, so cover tops align exactly in each row regardless of title line count or subtitle
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (var r = 0; r < rows; r++) ...[
+                      if (r > 0) const SizedBox(height: 28),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          for (var col = 0; col < cols; col++) ...[
+                            if (col > 0) const SizedBox(width: gap),
+                            if (col * rows + r < cards.length)
+                              cards[col * rows + r]
+                            else
+                              SizedBox(width: w),
+                          ],
                         ],
-                      ],
-                    ),
+                      ),
+                    ],
                   ],
-                ],
-              ),
-            ),
+                ),
+              );
+              // TV: cheap controller-gated gradient overlay instead of the
+              // ShaderMask (which re-rasterizes the whole shelf while scrolling
+              // and is skipped under reduceMotion anyway).
+              if (tvLayout) {
+                return ScrollEdgeFade(
+                  controller: _c,
+                  axis: Axis.horizontal,
+                  child: strip,
+                );
+              }
+              return ShaderMask(
+                blendMode: BlendMode.dstIn,
+                shaderCallback: (r) => LinearGradient(
+                  colors: [
+                    _prev ? const Color(0x00FFFFFF) : const Color(0xFFFFFFFF),
+                    const Color(0xFFFFFFFF),
+                    const Color(0xFFFFFFFF),
+                    scrolls && _next
+                        ? const Color(0x00FFFFFF)
+                        : const Color(0xFFFFFFFF),
+                  ],
+                  stops: [0, fade / r.width, 1 - fade / r.width, 1],
+                ).createShader(r),
+                child: strip,
+              );
+            },
           ),
         ],
       );
@@ -1266,29 +1281,42 @@ class _CategoryCardsState extends State<CategoryCards> {
       child: Row(
         children: [
           Expanded(
-            child: ShaderMask(
-              blendMode: BlendMode.dstIn,
-              shaderCallback: (r) => LinearGradient(
-                colors: [
-                  _prev ? const Color(0x00FFFFFF) : const Color(0xFFFFFFFF),
-                  const Color(0xFFFFFFFF),
-                  const Color(0xFFFFFFFF),
-                  _next ? const Color(0x00FFFFFF) : const Color(0xFFFFFFFF),
-                ],
-                stops: [0, fade / r.width, 1 - fade / r.width, 1],
-              ).createShader(r),
-              child: SingleChildScrollView(
-                controller: _c,
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    for (final (i, c) in _cards().indexed) ...[
-                      if (i > 0) const SizedBox(width: g),
-                      c,
+            child: Builder(
+              builder: (_) {
+                final strip = SingleChildScrollView(
+                  controller: _c,
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      for (final (i, c) in _cards().indexed) ...[
+                        if (i > 0) const SizedBox(width: g),
+                        c,
+                      ],
                     ],
-                  ],
-                ),
-              ),
+                  ),
+                );
+                // TV: cheap controller-gated overlay instead of the ShaderMask.
+                if (tvLayout) {
+                  return ScrollEdgeFade(
+                    controller: _c,
+                    axis: Axis.horizontal,
+                    child: strip,
+                  );
+                }
+                return ShaderMask(
+                  blendMode: BlendMode.dstIn,
+                  shaderCallback: (r) => LinearGradient(
+                    colors: [
+                      _prev ? const Color(0x00FFFFFF) : const Color(0xFFFFFFFF),
+                      const Color(0xFFFFFFFF),
+                      const Color(0xFFFFFFFF),
+                      _next ? const Color(0x00FFFFFF) : const Color(0xFFFFFFFF),
+                    ],
+                    stops: [0, fade / r.width, 1 - fade / r.width, 1],
+                  ).createShader(r),
+                  child: strip,
+                );
+              },
             ),
           ),
           const SizedBox(width: g),

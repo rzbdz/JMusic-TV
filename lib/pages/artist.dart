@@ -227,6 +227,9 @@ class _ArtistPageState extends State<ArtistPage> {
       children: [
         Positioned.fill(
           child: ScrollEdgeFade(
+            // TV: cheap controller-gated overlay (works under reduceMotion);
+            // desktop / phone keep the ShaderMask.
+            controller: tvLayout ? _scroll : null,
             fadeStart: !_sticky,
             child: SingleChildScrollView(
               controller: _scroll,
@@ -359,6 +362,8 @@ class _ArtistPageState extends State<ArtistPage> {
                                 (scale.scale(14) + scale.scale(12)) * 1.5,
                             child: ScrollEdgeFade(
                               axis: Axis.horizontal,
+                              // TV: cheap controller-gated overlay.
+                              controller: tvLayout ? _disc(tab) : null,
                               child: ListView.separated(
                                 controller: _disc(tab),
                                 scrollDirection: Axis.horizontal,

@@ -903,12 +903,18 @@ class _RestoredLazyListState extends State<_RestoredLazyList> {
   }
 
   @override
-  Widget build(BuildContext context) => ListView.builder(
-    controller: _controller,
-    padding: widget.padding,
-    itemCount: widget.itemCount,
-    itemBuilder: widget.itemBuilder,
-  );
+  Widget build(BuildContext context) {
+    final list = ListView.builder(
+      controller: _controller,
+      padding: widget.padding,
+      itemCount: widget.itemCount,
+      itemBuilder: widget.itemBuilder,
+    );
+    // TV: the outer ScrollEdgeFade is a ShaderMask (skipped under
+    // reduceMotion); use the cheap controller-gated overlay instead.
+    if (!tvLayout) return list;
+    return ScrollEdgeFade(controller: _controller, child: list);
+  }
 }
 
 /// A song row: cover (play on hover), title and artist, album, year, heart, duration.

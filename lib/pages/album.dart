@@ -649,6 +649,9 @@ class _AlbumPageState extends State<AlbumPage> {
                       Container(height: 1, color: P.line),
                       Expanded(
                         child: ScrollEdgeFade(
+                          // TV: cheap controller-gated overlay (works under
+                          // reduceMotion); desktop keeps the ShaderMask.
+                          controller: tvLayout ? _tracksScroll : null,
                           fadeStart: false,
                           child: ListView.builder(
                             controller: _tracksScroll,
@@ -825,7 +828,8 @@ class _AlbumTrackRow extends StatelessWidget {
       onTap: (mobileLayout || tvLayout) ? activate : null,
       onDoubleTap: (mobileLayout || tvLayout) ? null : play,
       onMenu: (p) => showMenu(context, p, trackMenu(context, track)),
-      builder: (_, h, _) => AnimatedContainer(
+      builder: (_, h, _) {
+        final row = AnimatedContainer(
         duration: fast,
         height: tvLayout ? 60 : 46,
         padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -881,7 +885,21 @@ class _AlbumTrackRow extends StatelessWidget {
             tx(track.dur, 13, w: w600, c: _faint, tnum: true),
           ],
         ),
-      ),
+      );
+        if (!tvLayout) return row;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            row,
+            // 1 px hairline between TV rows (AM collection list divider).
+            Container(
+              height: 1,
+              margin: const EdgeInsets.symmetric(horizontal: 10),
+              color: wa(0.045),
+            ),
+          ],
+        );
+      },
     );
   }
 }
