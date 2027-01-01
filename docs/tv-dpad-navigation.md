@@ -10,11 +10,12 @@ A console gamepad has one stick/D-pad and a confirm button (A/✕/OK). Across
 PS5 / Switch / Xbox UIs the pattern is:
 
 1. **Navigation controls** (tabs, segmented controls, sort/filter bars, list
-   tabs) are **selected by focus**, not confirmed. When focus lands on the bar,
-   the whole bar gets a prominent state (highlight capsule / bold + accent
-   underline / colored slide indicator) and LEFT/RIGHT switch the active item
-   immediately, with the content updating live (like changing weapon/character
-   in a game). No OK press, and no "focus ring on one tab" ambiguity.
+   tabs, and the rail's vertical tab list) are **selected by focus**, not
+   confirmed. When focus lands on the bar, the whole bar gets a prominent
+   state (a tinted, bordered block wrapping the bar) and LEFT/RIGHT — or
+   UP/DOWN on the rail — switch the active item immediately, with the content
+   updating live (like changing weapon/character in a game). No OK press, and
+   no "focus ring on one tab" ambiguity.
 2. **Action controls** (cards, rows, buttons) get a focus highlight (ring /
    scale / brighten) and are triggered by OK.
 3. **Regions** remember their last focus. Moving between regions never jumps to
@@ -26,24 +27,27 @@ PS5 / Switch / Xbox UIs the pattern is:
 
 | Class | Examples | Focused behavior | OK |
 | :--- | :--- | :--- | :--- |
-| **Navigation** (focus = select) | `LineTabs` (library tabs, search result tabs — the search kinds 单曲 / 歌单 / … are a `LineTabs`, not a Segmented — artist page 专辑 / 单曲与EP tabs), `TextTabs` (Songs sort 加入时间 / 标题 A-Z / 艺人 A-Z / 专辑 A-Z; Albums sort 标题 A-Z / 发行时间; playlist sort 默认 / 标题 / 专辑 and filter 全部 / 我创建的 / 收藏的), `Segmented` (settings option groups) | Whole bar highlighted; LEFT/RIGHT change the selection immediately, animated; content follows | Not required (OK is a no-op on the bar while focus is on it — no confirm ring). Exception: on the **Songs** sort bar and the **playlist** sort bar OK flips the direction of the active key (标题 A-Z ↔ 标题 Z-A, 艺人 A-Z ↔ 艺人 Z-A / 专辑 A-Z ↔ 专辑 Z-A), the same as tapping the selected tab with a pointer. 加入时间, the whole Albums sort bar (标题 A-Z / 发行时间) and 默认 have no reverse order |
-| **Action** | hero cards, mode rows, song rows, album / playlist covers, Play/Shuffle buttons, playlist filter button, settings rows | Focus ring / scale / brighten (existing `Tap` ring) | Activates |
+| **Navigation** (focus = select) | `LineTabs` (library tabs, search result tabs — the search kinds 单曲 / 歌单 / … are a `LineTabs`, not a Segmented — artist page 专辑 / 单曲与EP tabs), `TextTabs` (Songs sort 加入时间 / 标题 A-Z / 艺人 A-Z / 专辑 A-Z; Albums sort 标题 A-Z / 发行时间; playlist sort 默认 / 标题 / 专辑 and filter 全部 / 我创建的 / 收藏的), `Segmented` (settings option groups), the TV rail tab list (home / discover / library / search / settings, vertical: UP/DOWN) | Whole bar highlighted; LEFT/RIGHT (UP/DOWN on the rail) change the selection immediately, animated; content follows | Not required (OK is a no-op on the bar while focus is on it — no confirm ring). Exception: on the **Songs** sort bar and the **playlist** sort bar OK flips the direction of the active key (标题 A-Z ↔ 标题 Z-A, 艺人 A-Z ↔ 艺人 Z-A / 专辑 A-Z ↔ 专辑 Z-A), the same as tapping the selected tab with a pointer. 加入时间, the whole Albums sort bar (标题 A-Z / 发行时间) and 默认 have no reverse order |
+| **Action** | hero cards, mode rows, song rows, album / playlist covers, Play/Shuffle buttons, playlist filter button, settings rows, the rail's Now Playing cover and bottom avatar | Focus ring / scale / brighten (existing `Tap` ring) | Activates |
 | **Overlay** | menus, dialogs, queue sheet, now playing controls | Own modal focus scope | Activates / closes |
 
 ## Focus visuals (console style)
 
 **Navigation bar focus block** — `TvFocusSelectHighlight`
-(`lib/ui/focus_select.dart`), shared by `LineTabs`, `TextTabs` and
-`Segmented`: the focused bar is wrapped by a tinted superellipse block that
-is *larger* than the bar (it extends `inset` beyond the bar's layout box:
-14/9 for `LineTabs`, 12/8 for `TextTabs`, 10 all round for `Segmented`), so
-there is comfortable padding around the labels and underline — the block never
-sits inside the text. On top of the accent tint (16 %) sits a crisp 2 px
-accent border (95 %) and a flat 3 px outer halo (14 %, no blur). Together this
-reads clearly stronger than the 3 px `Tap` action ring, so "the remote is on
-this bar" is unambiguous. Selected label: accent; other labels brighten from
-faint to full ink inside the block. `Segmented` keeps its white sliding knob
-(the knob slides over 220 ms ease-out).
+(`lib/ui/focus_select.dart`), shared by `LineTabs`, `TextTabs`, `Segmented`
+and the rail's tab list: the focused bar is wrapped by a tinted **rounded
+rectangle with a small corner radius** (`cornerRadius` 8 px, the same on
+every bar — deliberately not a capsule / pill / superellipse; the outer halo
+is concentric at radius + 3). The block is *larger* than the bar (it extends
+`inset` beyond the bar's layout box: 14/9 for `LineTabs`, 12/8 for
+`TextTabs`, 10 all round for `Segmented`, 6 all round per rail tab), so
+there is comfortable padding around the labels and underline — the block
+never sits inside the text. On top of the accent tint (16 %) sits a crisp
+2 px accent border (95 %) and a flat 3 px outer halo (14 %, no blur).
+Together this reads clearly stronger than the 3 px `Tap` action ring, so
+"the remote is on this bar" is unambiguous. Selected label: accent; other
+labels brighten from faint to full ink inside the block. `Segmented` keeps
+its white sliding knob (the knob slides over 220 ms ease-out).
 
 **Action cards (cover cards)** — `TvCardScale` (`lib/ui/tap.dart`): on TV
 cover cards sit slightly smaller while unfocused (scale 0.94) and the focused
@@ -74,27 +78,73 @@ offset) are tweened; no blur and no springs on the TV.
 
 ```
 ┌──────┬──────────────────────────────────────────────┐
-│ Rail │ Content (current page)                       │
-│  ♫   │  header row(s)                               │
-│ cover│  content rows                                │
-│ Home │                                              │
+│  ♫   │ Content (current page)                       │
+│ cover│  header row(s)                               │
+│ Home │  content rows                                │
+│ Disc.│                                              │
+│ Libr.│                                              │
+│ Sear.│                                              │
 │ ...  │                                              │
+│ Sett.│                                              │
+│Avatar│                                              │
 └──────┴──────────────────────────────────────────────┘
 Now Playing (when open) is the only focusable layer; the browse layer is
 ExcludeFocus'd.
 ```
 
-- Each region (`rail`, `content`) remembers its focused child.
-- LEFT from the first control of any content row → rail (nearest by y).
-- RIGHT from rail → content (remembered child, or first real control).
+**Rail (left tool nav)** — the TV rail is, top to bottom: the ♫ logo badge
+(40×40 at a 16 px top inset, in the same 40 px column as the avatar — the
+desktop/phone rail keeps its original logo position), the Now Playing cover
+(48×48, only while there is a queue), the tab list, and the avatar at the
+bottom (40×40, 24 px bottom inset).
+
+- The tab list (home, discover, library, search, settings — whichever the
+  current source offers) is ONE vertical focus = select bar
+  (`TvFocusSelectBar(axis: Axis.vertical)`): focus lands on the bar, the
+  active tab is wrapped by the focus block, and UP / DOWN switch the active
+  tab immediately (the same `goTab` / `go('/settings')` the button performs),
+  with no OK press. Other icons brighten while the bar has focus. A route
+  that belongs to no tab (e.g. an artist page) highlights the library tab.
+- The Now Playing cover and the avatar are **Action** stops: OK on the cover
+  opens Now Playing, OK on the avatar opens the music-source menu.
+  - UP from Home (the top tab) focuses the Now Playing cover when there is
+    one (OK opens it); DOWN from the cover returns to the bar on the active
+    tab (Home).
+  - DOWN from Settings (the bottom tab) focuses the avatar; UP returns to
+    the bar on the active tab (Settings).
+  - Deterministic wrap: UP at the top of the rail when there is no cover
+    wraps to the bottom (the avatar); DOWN from the avatar wraps back to the
+    top (the cover, or the bar without one). The ends never jump into the page.
+- LEFT from the first control of any content row → the rail's tab bar (the
+  active tab), never the cover or avatar at the same height.
+- RIGHT from the rail → content (remembered child, or first real control).
 - RIGHT at the last control of a row → no-op (do not wrap, do not fall to a
   lower row).
 - LEFT at content edges of a row → rail (never a geometric jump to another shelf).
-- UP/DOWN move between rows/bands; at the top edge of the content nothing
-  moves; at the bottom edge nothing moves.
+- UP/DOWN move between rows/bands with the single-control band rule below;
+  at the top edge of the content nothing moves; at the bottom edge nothing
+  moves.
 - `TvPageFocus` / `TvPageSections` (`lib/tv/tv_shell_focus.dart`) split a page
   header into explicit rows and a content area so UP from content visits header
   rows in bottom-up order and DOWN reverses it.
+
+**UP / DOWN routing inside the content** (`TvShellFocusAction._verticalTarget`):
+
+1. Only controls strictly in the direction count — fully above (UP) or fully
+   below (DOWN) the focused control. A control beside it that merely reaches
+   past its top edge (the artist page's latest-release card next to the
+   hot-track column) is not "above" it.
+2. The nearest band (row — controls whose vertical ranges overlap) in that
+   direction is chosen.
+3. **Single-control band rule**: if that band holds exactly one focusable
+   control, it is the target regardless of its column — a row with one
+   control is always reachable vertically even when it does not line up
+   horizontally with the focused control.
+4. Otherwise the control of that band closest in column to the focused
+   control is picked (ties: closest vertically).
+5. When nothing lies strictly in the direction, the default directional
+   traversal (for controls that only partially overlap) and the
+   `TvPageFocus` header-row routing still run.
 
 ## Page layouts on TV
 
@@ -155,9 +205,13 @@ the direction only on the 歌曲 sort bar (see above).
 - Artist: the 专辑 / 单曲与EP tabs are a Navigation `LineTabs` (focus = select,
   OK no-op); it sits above the disc row, so UP from the first disc reaches it,
   and DOWN returns to the discs. Hot tracks, discs and the header actions are
-  actions. Only one Back button is focusable at a time: the sticky header's
-  Back is excluded until the bar is shown, and the scrolled-away page-header
-  Back is excluded while the sticky bar is up.
+  actions. The hot-tracks heading above the first hot row holds a single
+  focusable control — the 全部 button at its far right — so by the
+  single-control band rule UP from the first hot track always lands on 全部
+  (DOWN returns to the tracks; UP from 全部 reaches the header actions row
+  Play / Follow / More). Only one Back button is focusable at a time: the
+  sticky header's Back is excluded until the bar is shown, and the
+  scrolled-away page-header Back is excluded while the sticky bar is up.
 
 ### Search
 
