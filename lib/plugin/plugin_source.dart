@@ -280,7 +280,7 @@ class PluginSource extends Source {
       );
     }
     if (m.minAppVersion.isNotEmpty &&
-        compareVersions(appVersion, m.minAppVersion) < 0) {
+        compareVersions(pluginHostVersion, m.minAppVersion) < 0) {
       throw SourceError(
         SourceErrorKind.setup,
         L.pluginErrMinVersionSimple(m.info.name, m.minAppVersion),

@@ -9,7 +9,7 @@ void main() {
       r'^version:\s*([0-9.]+)',
       multiLine: true,
     ).firstMatch(File('pubspec.yaml').readAsStringSync());
-    expect(m?.group(1), appVersion);
+    expect(m?.group(1), upstreamVersion);
   });
 
   test('compareVersions', () {

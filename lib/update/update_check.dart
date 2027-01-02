@@ -9,29 +9,22 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../log.dart';
+import '../version.dart';
 import '../net/proxy.dart';
 import 'update_prefs.dart';
 
 /// Public repository the TV builds publish their releases to.
 const updateRepo = 'rzbdz/JMusic-TV';
 
-/// Version injected at build time (e.g. `--build-name=r9` or
-/// `--dart-define=APP_VERSION=r9`). Flutter passes `--build-name` to Dart as
-/// the `FLUTTER_BUILD_NAME` define, so that is the fallback. Empty when the
-/// build provided neither.
-const buildVersion = String.fromEnvironment(
-  'APP_VERSION',
-  defaultValue: String.fromEnvironment('FLUTTER_BUILD_NAME'),
-);
-
-/// Fallback when no build-time version was injected; mirrors `appVersion` in
-/// `lib/version.dart` (the upstream app version).
+/// Fallback when no build-time version was injected; mirrors
+/// `upstreamVersion` in `lib/version.dart` (the upstream JMusic version).
 const fallbackAppVersion = '3.1.2';
 
 /// Installed version: the build-time name when present, otherwise the
-/// version in `lib/version.dart`.
+/// upstream version. Kept as a thin wrapper so all existing callers and
+/// tests work; the build-version constant itself lives in `lib/version.dart`.
 String installedVersion() =>
-    buildVersion.trim().isNotEmpty ? buildVersion.trim() : fallbackAppVersion;
+    appVersion.trim().isNotEmpty ? appVersion.trim() : fallbackAppVersion;
 
 /// A newer release found on GitHub.
 class UpdateInfo {
