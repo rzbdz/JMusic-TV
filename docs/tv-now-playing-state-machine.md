@@ -10,20 +10,23 @@ The Now Playing page is on screen ~99% of the time. The remote is used with one
 hand, without looking at labels:
 
 - **No controls visible = "listening mode"**: LEFT/RIGHT skip tracks, UP/DOWN
-  walk the lyrics, OK pauses/plays and reveals the controls, long OK pauses/plays.
+  walk the lyrics, OK pauses/plays and reveals the controls. Long OK no longer
+  toggles playback — it starts the like gesture (below).
 - **Controls visible = "operating mode"**: the buttons become the focus ring;
   LEFT/RIGHT navigate between buttons (long LEFT/RIGHT still skips); UP/DOWN
-  move focus between the button row and the persistent bottom progress line;
-  **long OK anywhere = like / unlike** (the most common action besides play).
+  follow the spatial layout top → bottom: the heart under the title
+  (`HeartZone`) ↕ the button row ↕ the persistent bottom progress line
+  (`ControlsScrubber`); **long OK anywhere = like / unlike** (the most common
+  action besides play).
 
 ## Inputs
 
 | Input | Events |
 | :--- | :--- |
 | `OK` (short) | OK key down + key up within `< 550 ms` |
-| `OK` (long) | OK key held `>= 550 ms` |
-| `OK` (like gate) | with the controls shown, OK held continuously `>= 1 s` (`tvLikeGate`) — starts the like trace on the heart |
-| `OK` (like fill) | like trace completing after another `2 s` (`tvLikeHold`, total `3 s`) while still held |
+| `OK` (long) | OK key held `>= 550 ms` (long LEFT/RIGHT skip; on OK a release between 550 ms and the like gate does nothing) |
+| `OK` (like gate) | OK held continuously `>= 800 ms` (`tvLikeGate`) — in ANY state (controls hidden or shown): the like overlay fades in and the big heart starts tracing |
+| `OK` (like fill) | like trace completing after another `2 s` (`tvLikeHold`, total `2.8 s`) while still held; the overlay then holds the completed state `350 ms` (`tvLikeOverlayHold`) and fades out over `220 ms` (`tvLikeOverlayOut`) |
 | `LEFT` / `RIGHT` (short) | key down + key up (repeats swallowed) within `< 550 ms` |
 | `LEFT` / `RIGHT` (long) | held `>= 550 ms` |
 | `UP` / `DOWN` | key down (repeats allowed for lyric walk) |
@@ -39,14 +42,21 @@ page ("press back again to exit").
 | State | Meaning |
 | :--- | :--- |
 | `Hidden` | No controls. A lyric selection cursor `sel` may be set (`null` or line index `k`). |
+| `HeartZone` | Controls visible; focus is on the heart under the title (rounded-rectangle focus block around it). |
 | `ControlsRow(i)` | Controls visible; focus is on button `i` of the button row. |
 | `ControlsScrubber` | Controls visible; focus is on the persistent bottom progress line. |
+
+Spatial order (controls visible), top → bottom:
+`HeartZone` ↔ `ControlsRow(i)` ↔ `ControlsScrubber`. The outer edges
+(heart ↑, scrubber ↓) stop — no wrap.
 
 Plus orthogonal flags: `sel` (lyric pick, only non-null in `Hidden`; it
 clears itself after 3 s without UP/DOWN or OK),
 `exitHint`, `likeHold` (long-OK like gesture in progress: `gate` for the
-first 1 s — invisible; `fill` progress `0..1` for the next 2 s, shown on the
-heart under the artwork).
+first 800 ms — invisible; `fill` progress `0..1` for the next 2 s, drawn on
+the big heart inside the like overlay), and the overlay itself
+(`NpLikeOverlay`: dim scrim + circular frosted lens + big floating heart,
+fading in over 180 ms and out over 220 ms).
 
 ### Button row order (left → right)
 
@@ -54,9 +64,11 @@ heart under the artwork).
 
 There is no like button in the row. The heart (`NpHeart`) lives under the
 artwork, at the right end of the title block (thin `#F42850` outline when not
-liked, solid `#F42850` when liked); it is not remote-focusable — tap it with
-a pointer to toggle like (with the burst), or use the long-OK like gesture
-(bright `#FF2442` trace).
+liked, solid `#F42850` when liked). It has two triggers: a short OK on
+`HeartZone` (controls shown; tap with a pointer also works) toggles like
+immediately with the burst, and the long-OK like gesture (hold OK ≥ 800 ms,
+in any state) toggles like after the 2 s trace. While the overlay is up the
+small heart is hidden.
 
 - `mode` is the combined play-mode cycler: repeat off → repeat all → repeat
   one → shuffle → repeat off (its glyph follows the current mode).
@@ -77,7 +89,8 @@ a pointer to toggle like (with the burst), or use the long-OK like gesture
 | :--- | :--- | :--- |
 | `OK` short, `sel == null` | `ControlsRow(play)` | `togglePlay()` then show controls. If the result is paused, controls stay; if playing, controls auto-hide after 5 s. User's "stop and operate" gesture. |
 | `OK` short, `sel == k` | `Hidden` | `seek(lines[k].start)`, clear `sel`. OK confirms the chosen lyric line. |
-| `OK` long | `Hidden` | `togglePlay()`, drop a lyric pick. Quick pause without pulling up the UI. |
+| `OK` held `>= 800 ms` (gate) | `Hidden` (overlay on) | **Like gesture** anywhere: the like overlay fades in (dim scrim + circular frosted lens + big floating heart; the small heart hides), any lyric pick drops and the exit hint clears; the big heart's trace runs `0 → 1` over the next 2 s — liking traces CLOCKWISE, unliking COUNTER-CLOCKWISE. Playback is untouched. Release / arrow key / skip / track change / Back cancels (overlay fades out, no action). Completing while held → `toggleLike()` (solid heart + burst on like; outline on unlike), overlay holds the result 350 ms then fades. |
+| `OK` held `550 ms – 800 ms`, released | `Hidden` | Nothing (no play/pause toggle any more, pick untouched). |
 | `LEFT` short/long | `Hidden` | `prev(restart: false)` once per press (repeats swallowed). |
 | `RIGHT` short/long | `Hidden` | `next()` once per press. |
 | `UP` | `Hidden` | Move `sel` to `max(sel-1, 0)` starting from `lyricAnchorIndex` when `sel == null`; no playback change. If no lyrics: ignored (swallowed). Restarts the 3 s pick timeout. While picked, the picked line becomes the viewport anchor (rounded pick backdrop + accent marker on it). |
@@ -86,18 +99,29 @@ a pointer to toggle like (with the burst), or use the long-OK like gesture
 | `BACK` | `Hidden` | Leave the page (`handleBack`): if `exitHint` → 3 s exit rule (see below); else `closeNowPlaying()`. |
 | Track change (auto/other) | `Hidden` | Clear `sel`, clear `exitHint`. |
 
+### `HeartZone`
+
+| Input | → State | Side effects / reason |
+| :--- | :--- | :--- |
+| `UP` | `HeartZone` | No-op at the top edge. |
+| `DOWN` | `ControlsRow(i)` | Back to the button row (remembers the last focused button). |
+| `LEFT` / `RIGHT` | `HeartZone` | No-op (no focus move, no seek, no skip). |
+| `OK` short | `HeartZone` | `toggleLike()` with the burst on like. |
+| `OK` held `>= 800 ms` (gate) | `HeartZone` (overlay on) | Same like gesture as anywhere (0.8 s gate → 2 s trace → toggle, 2.8 s total): liking clockwise, unliking counter-clockwise. |
+| `BACK` | `Hidden` | Hide controls. |
+
 ### `ControlsRow(i)`
 
 | Input | → State | Side effects / reason |
 | :--- | :--- | :--- |
 | `LEFT` short | `ControlsRow(max(i-1,0))` | Move focus. Long press (`>= 550 ms`) → `prev(restart:false)` and restore focus. |
 | `RIGHT` short | `ControlsRow(min(i+1,last))` | Move focus. Long press → `next()`. |
-| `UP` | `ControlsScrubber` | Focus the progress line (seek ±5 s with LEFT/RIGHT, hold = skip). |
-| `DOWN` | `ControlsRow(i)` | No-op at the bottom edge. |
+| `UP` | `HeartZone` | Focus the heart under the title (rounded-rectangle focus block). |
+| `DOWN` | `ControlsScrubber` | Focus the progress line (seek ±5 s with LEFT/RIGHT, hold = skip). |
 | `OK` short | same state | Activate focused button: `play/pause` → `togglePlay()` (5 s auto-hide if now playing); `trans` → toggle translation; `mode` → cycle the play mode (repeat off → all → one → shuffle); `prev`/`next` skip; `queue` → open the queue sheet. |
-| `OK` held `>= 550 ms`, released before 1 s | same state | Nothing (no button activation, no like). |
-| `OK` held `>= 1 s` (gate) | same state | **Like gesture** starts: `likeHold` runs `0 → 1` over 2 s more on the heart under the artwork — the heart itself is the indicator: its outline traces from dim red to bright red along the heart's edge from the bottom tip up (no outer ring/frame; on a liked track the bright stroke drains). Gate itself shows nothing. Release during the fill → cancel (trace resets, no action). Completing 1.0 while still held → `toggleLike()` (solid heart + burst on like; draining then outline on unlike); the following key-up activates nothing. |
-| Track change / focus change / zone change / skip / Back mid-hold | — | Cancel the gesture (no like, no activation). |
+| `OK` held `>= 550 ms`, released before 800 ms | same state | Nothing (no button activation, no like). |
+| `OK` held `>= 800 ms` (gate) | same state (overlay on) | **Like gesture** starts: `likeHold` runs `0 → 1` over 2 s more in the overlay (dim scrim + circular frosted lens + big floating heart; the small heart hides). Liking traces CLOCKWISE and fills the red heart in; unliking traces COUNTER-CLOCKWISE while the solid drains. Release during the trace → cancel (overlay fades out, trace resets, no action). Completing 1.0 while still held → `toggleLike()` (solid heart + burst on like; outline on unlike), overlay holds 350 ms then fades; the following key-up activates nothing. |
+| Track change / focus change / zone change / skip / arrow key / Back mid-hold | — | Cancel the gesture (no like, no activation; the arrow press itself still does its normal job). |
 | `BACK` | `Hidden` | Hide controls only; stay on the page. |
 | Auto-hide | `Hidden` | 5 s with no input **while `playing`**; paused never auto-hides. Every key/tap restarts the timer. |
 
@@ -107,10 +131,10 @@ a pointer to toggle like (with the burst), or use the long-OK like gesture
 | :--- | :--- | :--- |
 | `LEFT` / `RIGHT` short | same state | Seek ∓ / ± 5 s (applied on key-up so a hold does not seek first). |
 | `LEFT` / `RIGHT` long | same state | `prev(restart:false)` / `next()`. |
-| `UP` | `ControlsScrubber` | No-op at the top edge. |
-| `DOWN` | `ControlsRow(last)` | Back to the button row (remembers the last focused button). |
+| `UP` | `ControlsRow(last)` | Back to the button row (remembers the last focused button). |
+| `DOWN` | `ControlsScrubber` | No-op at the bottom edge. |
 | `OK` short | same state | No-op. |
-| `OK` long | same state | Same like gesture as `ControlsRow` (1 s gate → 2 s trace → toggle, 3 s total). |
+| `OK` long | same state | Same like gesture as `ControlsRow` (0.8 s gate → 2 s trace → toggle, 2.8 s total). |
 | `BACK` | `Hidden` | Hide controls. |
 
 ## Auto-hide
@@ -141,9 +165,10 @@ a pointer to toggle like (with the burst), or use the long-OK like gesture
 - Hint text under the artist: zh 「再按下返回退出」, ja 「もう一度戻るで終了」,
   otherwise `Press back again to exit`.
 - Cleared by: showing or hiding the controls, picking/seeking a lyric,
-  long OK at rest, LEFT/RIGHT skipping a track, track change (auto or other),
-  leaving the page — and by the app when the 3 s window expires (the page
-  just renders `tvExitHint`, so it disappears with the notifier).
+  the like gesture at rest (gate passed), LEFT/RIGHT skipping a track, track
+  change (auto or other), leaving the page — and by the app when the 3 s
+  window expires (the page just renders `tvExitHint`, so it disappears with
+  the notifier).
 
 ## Visual states
 
@@ -161,17 +186,19 @@ ours.
   (`#5B596C`) shows until the first bitmap resolves; static LRU cache of 8.
 - **Content margin**: `edgeX = max(w × 0.10, 2/3 × artworkTopAtRest)` clamped
   96–220 px (128 px at 1280×720) for the artwork column. The lyric viewport
-  spans the right half to the right edge: left = `max(w × 0.43, edgeX + slot
-  + gap)` (560 px at 1280×720), right inset = `(w × 0.065).clamp(52, 80)`
-  (80 px at 1280×720), full height. The progress-line elapsed / remaining
-  labels are flush with the screen edges instead (16 px, 6 px above the
-  line).
+  spans the right half to the right edge: left = `max(w × 0.47, cover right
+  edge + 98) − 14` (587.6 px at 1280×720; the 14 px is the view's inner text
+  padding, so the text ink starts at ≈ 601.6 px — the reference's 0.47 × w),
+  right inset = `(w × 0.065).clamp(52, 80)` (80 px at 1280×720), full height.
+  The progress-line elapsed / remaining labels are flush with the screen
+  edges instead (16 px, 6 px above the line).
 - **Three close cover scales, centre-scaled** (`tvControlsShownScale` 0.95,
   `tvControlsPausedScale` 0.91; `NpCoverArt`):
-  1. **At rest** (controls hidden, playing or paused): scale **1.0** — the
-     largest cover, filling its slot anchored at the lyric baseline.
-  2. **Controls shown + paused**: scale **0.91** — the minimum, only a little
-     under (1).
+  1. **At rest** (controls hidden + playing): scale **1.0** — the largest
+     cover, filling its slot anchored at the lyric baseline. Paused without
+     the controls (e.g. paused from the phone) is **0.91** too.
+  2. **Paused** (controls shown or not): scale **0.91** — the minimum, only a
+     little under (1).
   3. **Controls shown + playing** (the 5 s auto-hide window): scale **0.95** —
      slightly smaller than rest, a touch larger than paused.
   The cover is drawn centred in a fixed slot (`edgeX`, `lyricsTop`, side =
@@ -191,22 +218,37 @@ ours.
 - **Title block** under the cover: title (w800, Inter wide, 1–2 lines, drop
   shadow), artist (w600, 72 % white) with the animated **now-playing band
   indicator** (`NpBandIndicator`, 0.8 × artist size, ≈ 7 px right of the
-  artist; a 3-bar synthetic rhythm while playing, decaying to rest dashes on
-  pause, static under `reduceMotion`, no ticker there), and the exit hint.
-  Title, artist and hint start **flush with the cover's left edge**; the
-  whole row starts at the scaled column's left edge and shifts with the
-  cover.
+  artist; a 3-bar synthetic rhythm while playing, decaying to rest height on
+  pause — three round dots; static under `reduceMotion`, no ticker there),
+  and the exit hint. Title, artist and hint start **flush with the cover's
+  left edge**; the whole row starts at the scaled column's left edge and
+  shifts with the cover.
 - **Heart** (`NpHeart`): right end of the title row, right edge flush with
   the (scaled) column's right edge, centred on the title line, side = title
   size × 1.15 (vector heart ≈ 0.92 × 0.86 of its box), no disc, ring or
-  background. Resting = thin outline `#F42850` (α 0.90, stroke
-  `max(1.3, size × 0.05)`); liked = solid `#F42850`. During the long-OK like
-  gesture the heart is the indicator: the raw gesture progress 0 → 1 is
-  passed as `trace` — liking dims the outline to α 0.30 while a bright
-  `#FF2442` stroke sweeps from the bottom tip around the edge; unliking
-  fades the solid out while the same trace sweeps. A like landing plays a
-  520 ms burst (ring + eight petals to ≈ 1.6 × the heart box, painted outside
-  the box, never clipped). Tap toggles like immediately.
+  background when unfocused. Resting = thin outline `#F42850` (α 0.90,
+  stroke `max(1.6, size × 0.062)`); liked = solid `#F42850`. **HeartZone
+  focus** (controls shown + UP): a rounded-rectangle focus block around the
+  heart (6 px padding, radius 10, 2 px accent border, 16 % accent tint,
+  140 ms fade, preserve) — the same language as the rail / tab highlight. A
+  like landing plays a 520 ms burst (ring + eight petals to ≈ 1.6 × the heart
+  box, painted outside the box, never clipped). Tap toggles like immediately.
+- **Like overlay** (`NpLikeOverlay`, `lib/tv/np/np_like_overlay.dart`): shown
+  only during / just after the long-OK like gesture, above everything.
+  Full-screen mild dim scrim (`#000000` α 0x59 / 0.35 × appear), a centred
+  circular frosted lens (diameter = `(h × 0.6).clamp(260, 460)` — 432 px at
+  720p — `ClipOval` + real-time `BackdropFilter` Gaussian σ 28 over the page,
+  white tint α 0.06, 1.5 px white ring α 0.12) and a centred big floating
+  heart (≈ 200 px, `NpHeartPainter` with `trace` = raw gesture progress,
+  `clockwise: !liked`). The whole overlay fades / scales in 0.86 → 1.0
+  easeOutCubic over 180 ms (`AnimationBehavior.preserve`; it deliberately
+  ignores `reduceMotion` — it is a user-initiated gesture). Liking (current
+  state unliked) traces CLOCKWISE and fills the heart in; unliking (current
+  state liked) traces COUNTER-CLOCKWISE while the solid drains. On
+  completion the heart shows the new state (solid + burst when liking) for
+  350 ms, then the overlay fades out 220 ms; the small heart underneath is
+  hidden (`Opacity` 1 − appear) the whole time it is visible. Mounted only
+  while visible, so it never ticks at rest.
 - **Buttons** (`NpControlButton` inside `NpChromeFade`): the row stays
   mounted in a permanent slot under the title/artist at the controls-shown
   geometry and fades in 280 ms / out 360 ms `Cubic(0.39, 0.575, 0.565, 1)`
@@ -230,23 +272,29 @@ ours.
   7 px capsule lifted 10 px off the bottom edge, a 14 px white thumb at the
   playhead (≥ 4 px above the bottom edge) and brighter labels / track. No
   second, overlay progress bar.
-- **Lyrics** (`NpLyricsView`): the viewport is the full height of the right
-  half. The **anchor** (the sung line, or line 0 before the first timestamp;
-  the picked line while a pick is active) sits at **26 % of the view height**
-  from the top (187.2 px at 720p), with past lines scrolled up above it and
-  upcoming lines below; only rows within ±8 of the anchor and the viewport
-  (plus 180 px overscan) are built. Type: active main `(h × 0.070).clamp(38,
-  60)` (50.4 px at 720p, w800, line height 1.24, letter spacing 0.25, α
-  0.96); neighbours × 0.64 (32.3 px, w700, α 0.42 at distance 1 → 0.34 / 0.28
-  / 0.25 / 0.22 / 0.20 further out); translation under the original: active ×
-  0.62 (α 0.70), neighbours × 0.70 of the neighbour size (α ≤ 0.40), 5 px gap;
-  row gap `(h × 0.0333).clamp(16, 32)` (24 px at 720p). Multi-line rows wrap
-  (up to 4 lines, no ellipsis).
+- **Lyrics** (`NpLyricsView`): a **borderless waterfall** — the viewport is
+  the full height of the right half (hard clip to the screen); all rows are
+  laid out in one contiguous column in pixel coordinates, so historical lines
+  above the current one stay built and scroll continuously off the top edge
+  while upcoming lines continue past the bottom edge (no row ever pops in or
+  out at the edge). The **anchor** (the sung line, or line 0 before the first
+  timestamp; the picked line while a pick is active) sits at rest at
+  `cover top + 0.5 × active line height` (117.65 + 31.25 = 148.9 px at
+  720p); a pick centres the picked row at 50 % of the view height. Only rows
+  within ±8 of the anchor plus a 260 px overscan are built (enough for the
+  full 720 px height). Type: active main `(h × 0.070).clamp(38, 60)` (50.4 px
+  at 720p, w800, line height 1.24, letter spacing 0.25, α 0.96); neighbours
+  × **0.85** (42.8 px, w700, α 0.40 at distance 1 → 0.34 / 0.30 / 0.27 /
+  0.25 / 0.24 further out); translation under the original: active × 0.70
+  (α 0.70), neighbours × 0.70 of the neighbour size (α ≤ 0.40), 5 px gap;
+  row gap `(h × 0.068).clamp(32, 64)` (49 px at 720p). Multi-line rows wrap
+  (up to 4 lines, no ellipsis). Text shadow: `#000000` α 0.25, blur 4,
+  offset (0, 1) — lighter than the title's.
   - **Blur**: non-current rows are blurred stepwise by distance from the
-    anchor — nearest σ = neighbour size × `tvLyricBlurFactor` (0.03 ≈ 0.97 px
-    at 720p, our old level), then ×1.7 / ×2.4 / ×3, capped at 3 px; the
-    anchor and the singing line are crisp. Static per-row `ImageFiltered`,
-    no blur animation.
+    anchor — nearest σ = neighbour size × `tvLyricBlurFactor` (0.03 ≈ 1.29 px
+    at 720p), then ×1.7 / ×2.4 / ×3, capped at 3 px; the anchor and the
+    singing line are crisp. Static per-row `ImageFiltered`, no blur
+    animation.
   - **Motion** (all `AnimationBehavior.preserve`): when the anchor changes
     every row FLIPs from its old screen position to the new one over 750 ms
     `Cubic(0.4, 0.1, 0, 1)`, rows below the new anchor stagger 0 / 65 / 114 /
@@ -254,8 +302,8 @@ ours.
     than 2 lines snap. A pick change (UP/DOWN) runs a plain 240 ms tween
     without stagger. The anchor line scales 0.98 → 1.0 over 650 ms
     (top-left pivot).
-  - **Fades**: `ShaderMask` (`BlendMode.dstIn`): top 9 % transparent → opaque;
-    bottom 24 % (controls shown) ↔ 14 % (hidden), animated 420 ms.
+  - **Fades**: `ShaderMask` (`BlendMode.dstIn`): top 3 % transparent →
+    opaque; bottom 24 % (controls shown) ↔ 10 % (hidden), animated 420 ms.
   - **Pick**: the picked line is the anchor (crisp, bright) with a rounded
     backdrop (white α .17, radius 16, ±8 px vertical) and the 5 px accent
     marker at the left.
@@ -266,10 +314,13 @@ ours.
   on TV (and when the system reports animations disabled). `NpBackdrop`'s
   700 ms crossfade stays instant, the band indicator is static (no ticker),
   and the title-row tween collapses; the lyric FLIP scroll / emphasis / fade
-  controllers and the like trace and burst also use
-  `AnimationBehavior.preserve` so they still play in full even when the
-  system reports animations disabled. The like-gesture timers are
-  timer-based, independent of animation status.
+  controllers, the heart focus block, the like overlay fade and the like
+  trace / burst also use `AnimationBehavior.preserve` so they still play in
+  full even when the system reports animations disabled. The like-gesture
+  timers are timer-based, independent of animation status. `RepaintBoundary`
+  isolates the backdrop, cover, title row, controls slot, lyric viewport and
+  the progress line (whose `pos` notifier ticks ~10×/s while playing) so a
+  tick repaints only the progress line.
 
 ## Walkthroughs
 
@@ -278,12 +329,17 @@ ours.
 2. **Pause and pick a song**: playing → OK (paused, controls shown, play focused)
    → LEFT to prev / RIGHT to next → OK on the desired row → OK plays, or wait
    (still paused, controls stay).
-3. **Like while paused**: controls shown → hold OK 1 s (nothing visible) + 2 s
-   more → the heart under the artwork traces from dim red to bright red along
-   its edge, then turns solid with a burst: like toggled. Hold again to
-   unlike (the trace drains). A short press still just activates the focused
-   button; releasing between 0.55 s and 1 s does nothing; tapping the heart
-   toggles immediately.
+3. **Like while paused** (or playing, or with the controls hidden): hold OK
+   800 ms (nothing visible during the gate) → the like overlay fades in: dim
+   scrim, circular frosted lens over the page, big heart floating in the
+   centre, small heart hidden → over 2 s the big heart's edge traces from dim
+   red to bright red CLOCKWISE for liking (COUNTER-CLOCKWISE for unliking),
+   then the heart turns solid with a burst: like toggled. The overlay holds
+   350 ms and fades. A short press still just activates the focused control
+   (heart: toggle like immediately); releasing between 0.55 s and 0.8 s does
+   nothing; tapping the heart toggles immediately; with the controls shown,
+   UP focuses the heart (rounded-rectangle focus block) and OK toggles it
+   without waiting for the long press.
 4. **Jump to a lyric**: Hidden → UP/DOWN to select a line (cursor) → OK seeks.
    LEFT/RIGHT instead cancels selection and skips.
 5. **Exit from home**: home → BACK → Now Playing opens with gray hint under the

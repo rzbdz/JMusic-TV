@@ -628,20 +628,20 @@ void main() {
       expect(painter.levels.every((v) => v >= 0 && v <= 1), isTrue);
 
       await t.pumpWidget(_centered(const NpBandIndicator(playing: false)));
-      // Within 180 ms the bars settle on the paused pattern and the ticker
-      // has stopped (an uneven, stilled equaliser — never three equal dots).
+      // Within 180 ms the bars have shrunk to the three rest dots and the
+      // ticker has stopped.
       for (var i = 0; i < 5; i++) {
         await t.pump(const Duration(milliseconds: 40));
       }
       expect(painter.levels, npBandStaticLevels(playing: false));
-      expect(painter.levels, [0.30, 0.62, 0.18]);
+      expect(painter.levels, [0.0, 0.0, 0.0]);
       expect(t.binding.transientCallbackCount, 0);
       expect(t.binding.hasScheduledFrame, isFalse);
       await t.pumpAndSettle();
     });
 
-    testWidgets('reduceMotion: static pattern while playing, paused pattern, '
-        'no ticker', (t) async {
+    testWidgets('reduceMotion: static pattern while playing, three dots when '
+        'paused, no ticker', (t) async {
       debugSetReduceMotionPref(kReduceMotionOn);
       await t.pumpWidget(_centered(const NpBandIndicator(playing: true)));
       await t.pump(const Duration(milliseconds: 300));
@@ -653,7 +653,7 @@ void main() {
       await t.pump();
       expect(t.binding.transientCallbackCount, 0);
       expect(painterOf(t).levels, npBandStaticLevels(playing: false));
-      expect(npBandStaticLevels(playing: false), [0.30, 0.62, 0.18]);
+      expect(npBandStaticLevels(playing: false), [0.0, 0.0, 0.0]);
       await t.pumpAndSettle();
     });
 

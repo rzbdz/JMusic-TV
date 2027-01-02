@@ -10,7 +10,7 @@
 // that fade into a permanent slot under the track info when the remote asks
 // for them. The left column scales between three close levels, centred on
 // the artwork: 1.0 at rest, 0.95 while controls are shown and playing, 0.91
-// while controls are shown and paused. Under reduceMotion (TV default) the
+// while paused (controls shown or not). Under reduceMotion (TV default) the
 // page is static: no tickers, no blur animation, transitions instant; the
 // preserved controllers only run when motion is enabled.
 //
@@ -23,7 +23,18 @@
 //   Play/Pause. Paused → they stay; playing → they auto-hide after 5 s.
 // - short OK with a lyric pick: seek to the picked line, clear the pick
 //   (controls stay hidden);
-// - long OK: togglePlay() without pulling up the controls; drops a pick;
+// - long OK (≥ [tvLikeGate], 800 ms) starts the like gesture from ANY state,
+//   hidden or shown: a full-screen dim + circular frosted lens + big floating
+//   heart overlay (NpLikeOverlay) fades in, the small heart hides, and the
+//   big heart's outline traces over [tvLikeHold] (2 s, 2.8 s total): liking
+//   traces CLOCKWISE and fills the heart in, unliking traces COUNTER-CLOCKWISE
+//   and drains it. Completing while still held toggles like (burst when
+//   liking), keeps the overlay ~350 ms then fades it; releasing (or any
+//   arrow key / focus change / skip / track change / Back) before completion
+//   cancels without any action. A release between [tvLongOk] and
+//   [tvLikeGate] does nothing. There is no long-OK play/pause any more.
+//   Timer-driven (never tied to AnimationController status, which runs at 5 %
+//   speed when the TV reports animations disabled).
 // - LEFT / RIGHT (short or long): previous / next track, once per press;
 // - UP / DOWN: move a lyric pick through the lyrics without touching
 //   playback (repeats walk);
@@ -37,26 +48,26 @@
 // is remembered by button id so 译 coming and going never jumps the focus.
 // - LEFT / RIGHT short: move focus between buttons (never skips a track);
 //   long (≥ [tvLongOk]): prev(restart:false) / next(), focus stays put;
-// - UP: focus the persistent bottom progress line → ControlsScrubber;
-//   DOWN: no-op;
+// - UP: focus the heart under the title → HeartZone;
+//   DOWN: focus the persistent bottom progress line → ControlsScrubber;
 // - short OK (< [tvLongOk]): activate the focused button;
-// - holding OK ≥ [tvLongOk] does nothing on release. Only a hold that lasts
-//   the full [tvLikeGate] (1 s) starts the like fill — the heart under the
-//   artwork is the indicator: its outline traces from dim red to bright red
-//   along the heart's edge from the bottom tip up over [tvLikeHold] (2 s,
-//   3 s total); completing while still held toggles like (solid heart + burst
-//   when liking; draining the trace then back to the outline when unliking).
-//   Releasing during the fill cancels without any action; the release after a
-//   completed fill or a long hold never activates the focused button.
-//   Timer-driven (never tied to AnimationController status, which runs at 5 %
-//   speed when the TV reports animations disabled).
+// - holding OK ≥ [tvLikeGate]: the like gesture overlay (see Hidden);
 // - Back / Escape: hide the controls (stay on the page).
+//
+// HeartZone (controls visible, heart focused)
+// The small heart is wrapped in a rounded-rectangle focus block (accent thin
+// border + light tint, no fill when unfocused).
+// - short OK: toggle like (burst when liking); long OK: the like gesture;
+// - UP: no-op (top edge); DOWN: back to ControlsRow;
+// - LEFT / RIGHT: no-op (no focus move, no seek, no skip);
+// - Back / Escape: hide the controls.
 //
 // ControlsScrubber (controls visible, progress line focused)
 // - LEFT / RIGHT short: seek ∓ / ± 5 s (on key-up, so a hold never seeks
 //   first); long: prev(restart:false) / next();
-// - UP: no-op; DOWN: back to ControlsRow (remembers the focused button);
-// - short OK: no-op; long OK: the same global like gesture;
+// - UP: back to ControlsRow (remembers the focused button); DOWN: no-op
+//   (bottom edge);
+// - short OK: no-op; long OK: the same like gesture overlay;
 // - Back / Escape: hide the controls.
 //
 // Auto-hide: armed only while playing and restarted by every key / pointer
@@ -76,7 +87,7 @@
 // shadow and a white inner hairline, drawn centred in a fixed slot anchored at
 // the lyric baseline so its centre never moves; it crossfades 360 ms between
 // tracks and scales from the centre between 1.0 (rest), 0.95 (controls shown
-// + playing) and 0.91 (controls shown + paused) over 300 ms decelerate
+// + playing) and 0.91 (paused) over 300 ms decelerate
 // (1 − (1 − t)^2.4, am_atv); the title row scales and shifts with it (boxes
 // calibrated on 0.95). The title, artist and exit hint start flush with the
 // cover's left edge; the now-playing mark beside the artist is the animated
@@ -84,13 +95,14 @@
 // #F42850 outline, solid when liked, #FF2442 trace sweeping the edge while
 // the long-OK gesture fills) is flush with the column's right edge, centred
 // on the title line, 1.15× the title size. Lyrics fill the right half
-// (NpLyricsView): at rest the active line is top-aligned with the cover top
-// (its top at the cover's top y), upcoming lines below, past lines above the
-// top edge; a pick centres the picked row in the view (240 ms tween to and
-// from the top-aligned rest position), rows FLIP 750 ms with the am_atv
-// stagger (snap on jumps > 2 lines), non-current rows are blurred stepwise (nearest σ = neighbour
-// size × 0.03, then ×1.7 / ×2.4 / ×3, capped at 3 px), top 9 % / bottom
-// 24 %↔14 % fade masks, and the picked line gets a rounded backdrop and the
+// (NpLyricsView): at rest the active line's block starts half a line height
+// below the cover top, upcoming lines below and past lines above stay in the
+// waterfall (the reel is hard-clipped to the full screen height, so historical
+// lines scroll continuously off the top edge); a pick centres the picked row
+// in the view, rows FLIP 750 ms with the am_atv stagger (snap on jumps >
+// 2 lines), non-current rows are blurred stepwise (nearest σ = neighbour size
+// × 0.03, then ×1.7 / ×2.4 / ×3, capped at 3 px), top 3 % / bottom
+// 24 %↔10 % fade masks, and the picked line gets a rounded backdrop and the
 // accent marker. The button row (NpChromeFade + NpControlButton) stays
 // mounted in a permanent slot under the title/artist and spans the scaled
 // column; the buttons are rounded squares (radius 0.22 × size, tighter than
@@ -122,6 +134,7 @@ import 'np/np_backdrop.dart';
 import 'np/np_controls.dart';
 import 'np/np_cover.dart';
 import 'np/np_heart.dart';
+import 'np/np_like_overlay.dart';
 import 'np/np_lyrics.dart';
 
 // ───────────── Controls overlay hooks ─────────────
@@ -130,21 +143,33 @@ import 'np/np_lyrics.dart';
 /// playing. While paused the controls never hide themselves.
 const Duration tvControlsAutoHide = Duration(seconds: 5);
 
-/// Hold time of a D-pad key that counts as a long press: long OK (play/pause
-/// at rest; with the controls shown it is the start of the like gesture) and
-/// long LEFT/RIGHT (previous / next track). Matches the app-wide long-press
-/// duration in tv_input.dart.
+/// Hold time of a D-pad key that counts as a long press: the OK "long"
+/// threshold (a release before it is a short press) and long LEFT/RIGHT
+/// (previous / next track). Matches the app-wide long-press duration in
+/// tv_input.dart.
 const Duration tvLongOk = Duration(milliseconds: 550);
 
-/// How long OK must stay held with the controls shown before the like
-/// gesture starts filling. A shorter release is either a normal short OK
+/// How long OK must stay held (in any state — controls hidden or shown)
+/// before the like gesture starts: the overlay fades in and the big heart's
+/// trace begins. A shorter release is either a normal short OK
 /// (< [tvLongOk]) or does nothing.
-const Duration tvLikeGate = Duration(seconds: 1);
+const Duration tvLikeGate = Duration(milliseconds: 800);
 
-/// Duration of the like fill once the gate has passed: the heart's outline
-/// traces from dim to bright red over this duration and toggles like /
-/// unlike when it completes while still held (gate + fill = 3 s total).
+/// Duration of the like fill once the gate has passed: the big heart's
+/// outline traces from dim to bright red over this duration and toggles like
+/// / unlike when it completes while still held (gate + fill = 2.8 s total).
 const Duration tvLikeHold = Duration(seconds: 2);
+
+/// Fade / scale-in of the like overlay once the gate passes.
+const Duration tvLikeOverlayIn = Duration(milliseconds: 180);
+
+/// Fade-out of the like overlay when the gesture is cancelled or after a
+/// completed like has been shown.
+const Duration tvLikeOverlayOut = Duration(milliseconds: 220);
+
+/// How long the completed state (solid heart + burst) stays on the like
+/// overlay before it fades out.
+const Duration tvLikeOverlayHold = Duration(milliseconds: 350);
 
 /// How long a lyric pick (UP/DOWN while the controls are hidden) stays
 /// armed without another UP/DOWN or OK before it clears itself and the lyrics
@@ -182,21 +207,30 @@ int? get tvLyricSelection => _active?._sel;
 bool get tvScrubberFocused =>
     _active != null && _active!._shown && _active!._zone == _Zone.scrubber;
 
-/// Whether the like gesture is filling right now (long OK held past the gate
-/// with the controls shown). There is no like button in the row: the heart
-/// sits under the artwork and is liked by tapping it or by the long-OK hold.
+/// Whether the heart under the title holds the focus (HeartZone, controls
+/// shown): the small heart is wrapped in a rounded-rectangle focus block.
+bool get tvHeartFocused =>
+    _active != null && _active!._shown && _active!._zone == _Zone.heart;
+
+/// Whether the like gesture is running right now (long OK held past the
+/// gate, in any state). The trace is painted on the big heart inside the
+/// [NpLikeOverlay] while the small heart is hidden.
 bool get tvLikeFocused => _active?._likeFilling ?? false;
 
 /// Whether the Translate button is the focused button of the row.
 bool get tvTransFocused => _active?._focusedControl == 'tv-np-trans';
 
 /// The focused control while the controls are shown: a button id such as
-/// `tv-np-play` / `tv-np-next` / `tv-np-trans` / `tv-np-queue`, `scrubber`
-/// for the progress line, or null when the controls are hidden.
+/// `tv-np-play` / `tv-np-next` / `tv-np-trans` / `tv-np-queue`, `heart` for
+/// the heart under the title, `scrubber` for the progress line, or null when
+/// the controls are hidden.
 String? get tvFocusedControl => _active?._focusedControl;
 
 /// Progress of the like fill (0 → 1), 0 while the gate has not passed.
 double get tvLikeProgress => _active?._likeFill.value ?? 0;
+
+/// Fade of the like overlay (0 = hidden, 1 = fully shown).
+double get tvLikeOverlayAppear => _active?._overlayCtrl.value ?? 0;
 
 /// Shows the controls on the Play/Pause button. Returns false when TV Now
 /// Playing is not on screen.
@@ -278,8 +312,15 @@ class TvNowPlaying extends StatefulWidget {
   State<TvNowPlaying> createState() => _TvNowPlayingState();
 }
 
-/// Focus of the shown controls (see docs/tv-now-playing-state-machine.md).
-enum _Zone { row, scrubber }
+/// Focus of the shown controls (see docs/tv-now-playing-state-machine.md):
+/// the heart under the title, the button row, or the progress line. Spatially
+/// from top to bottom: heart ↑ → row ↑ ↓ → scrubber; edges stop.
+enum _Zone { heart, row, scrubber }
+
+/// Padding of the rounded-rectangle focus block around the small heart and
+/// its corner radius (same language as the rail / tabs highlight).
+const double _heartFocusPad = 6;
+const double _heartFocusRadius = 10;
 
 /// Index of Play/Pause in the button row: mode · prev · **play** · next ·
 /// 译? · queue?.
@@ -321,14 +362,16 @@ class _TvNowPlayingState extends State<TvNowPlaying>
 
   String? _trackKey;
 
-  // OK press. At rest the long press toggles play/pause. While the controls
-  // are shown, a release before [tvLongOk] activates the focused button;
-  // holding for the full [tvLikeGate] starts the like fill, which completes
-  // after [tvLikeHold] more. All timer-driven: AnimationController status is
-  // not reliable when the TV reports animations disabled.
+  // OK press. A release before [tvLongOk] is a short press (hidden: toggle
+  // play/pause + controls, or seek to a lyric pick; shown: activate the
+  // focused control). Holding for the full [tvLikeGate] (800 ms) starts the
+  // like gesture overlay in ANY state (hidden or shown); it completes after
+  // [tvLikeHold] more (2.8 s total). All timer-driven: AnimationController
+  // status is not reliable when the TV reports animations disabled.
   Timer? _okTimer; // tvLongOk threshold
-  Timer? _gateTimer; // tvLikeGate (controls shown)
+  Timer? _gateTimer; // tvLikeGate (any state)
   Timer? _fillTimer; // tvLikeHold after the gate
+  Timer? _overlayTimer; // tvLikeOverlayHold after completion
   bool _okHeld = false;
   bool _okLong = false;
   bool _likeGatePassed = false;
@@ -357,6 +400,24 @@ class _TvNowPlayingState extends State<TvNowPlaying>
   late final AnimationController _burst = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 520),
+    animationBehavior: AnimationBehavior.preserve,
+  );
+
+  // Like overlay fade: forward when the gate passes, reverse when the
+  // gesture is cancelled or after the completed state has been held.
+  late final AnimationController _overlayCtrl = AnimationController(
+    vsync: this,
+    duration: tvLikeOverlayIn,
+    reverseDuration: tvLikeOverlayOut,
+    animationBehavior: AnimationBehavior.preserve,
+  );
+
+  // 140 ms fade of the rounded-rectangle focus block around the small heart
+  // (HeartZone). Preserved so it also animates when the TV reports animations
+  // disabled: it is direct feedback for a remote key.
+  late final AnimationController _heartFocus = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 140),
     animationBehavior: AnimationBehavior.preserve,
   );
 
@@ -418,11 +479,14 @@ class _TvNowPlayingState extends State<TvNowPlaying>
     _okTimer?.cancel();
     _gateTimer?.cancel();
     _fillTimer?.cancel();
+    _overlayTimer?.cancel();
     _hideTimer?.cancel();
     _arrowTimer?.cancel();
     _pickTimer?.cancel();
     _likeFill.dispose();
     _burst.dispose();
+    _overlayCtrl.dispose();
+    _heartFocus.dispose();
     _pageNode.dispose();
     if (identical(_active, this)) {
       _active = null;
@@ -468,10 +532,11 @@ class _TvNowPlayingState extends State<TvNowPlaying>
     _focusFallback = c;
   }
 
-  /// Id of the focused button, `scrubber` for the progress line, or null
-  /// while the controls are hidden.
+  /// Id of the focused control, `heart` for the heart under the title,
+  /// `scrubber` for the progress line, or null while the controls are hidden.
   String? get _focusedControl {
     if (!_shown) return null;
+    if (_zone == _Zone.heart) return 'heart';
     if (_zone == _Zone.scrubber) return 'scrubber';
     final app = _posApp;
     if (app == null) return null;
@@ -496,6 +561,7 @@ class _TvNowPlayingState extends State<TvNowPlaying>
       }
     });
     tvControlsVisible.value = v;
+    _syncHeartFocus();
     if (v) hideTvExitHint();
     _wasPlaying = _posApp?.playing ?? false;
     if (v) {
@@ -518,11 +584,23 @@ class _TvNowPlayingState extends State<TvNowPlaying>
     _clearArrow();
     _cancelOkHold();
     setState(() => _zone = z);
+    _syncHeartFocus();
+  }
+
+  /// Drives the rounded-rectangle focus block around the small heart
+  /// (forward while the HeartZone holds the focus, back otherwise).
+  void _syncHeartFocus() {
+    final on = _shown && _zone == _Zone.heart;
+    if (on) {
+      _heartFocus.forward();
+    } else {
+      _heartFocus.reverse();
+    }
   }
 
   /// Drops an OK press in progress (release, focus change, Back, skip, track
   /// change): pending timers are cancelled, no button is activated and the
-  /// heart's like trace resets.
+  /// like fill / overlay reset.
   void _cancelOkHold() {
     _okTimer?.cancel();
     _okTimer = null;
@@ -536,6 +614,7 @@ class _TvNowPlayingState extends State<TvNowPlaying>
     _likeDone = false;
     _okTrackKey = null;
     _cancelLikeFill();
+    _dismissOverlay();
   }
 
   void _cancelLikeFill() {
@@ -543,9 +622,20 @@ class _TvNowPlayingState extends State<TvNowPlaying>
     if (_likeFill.value != 0) _likeFill.value = 0;
   }
 
-  /// True while the long-OK like fill is running on the heart.
+  /// Fades the like overlay out now (cancelled, or after the completed state
+  /// was held for [tvLikeOverlayHold]).
+  void _dismissOverlay() {
+    _overlayTimer?.cancel();
+    _overlayTimer = null;
+    if (_overlayCtrl.value > 0 || _overlayCtrl.isAnimating) {
+      _overlayCtrl.reverse();
+    }
+  }
+
+  /// True while the long-OK like gesture is running (past the gate, before
+  /// the toggle lands), in any state.
   bool get _likeFilling =>
-      _shown && _okHeld && (_likeGatePassed || _likeFill.value > 0);
+      _okHeld && !_likeDone && (_likeGatePassed || _likeFill.value > 0);
 
   void _toggleLike(AppState app) {
     final wasLiked = app.isLiked;
@@ -653,7 +743,8 @@ class _TvNowPlayingState extends State<TvNowPlaying>
   /// LEFT/RIGHT.
   /// Hidden: prev/next track, once per press.
   /// Controls shown: short = move button focus (row) / seek ±5 s (scrubber)
-  /// on key-up; long = prev/next track, focus stays put.
+  /// on key-up; long = prev/next track, focus stays put. In the HeartZone
+  /// LEFT/RIGHT do nothing.
   KeyEventResult _onHorizontal(
     AppState app,
     LogicalKeyboardKey key,
@@ -662,6 +753,11 @@ class _TvNowPlayingState extends State<TvNowPlaying>
     final left = key == LogicalKeyboardKey.arrowLeft;
     if (!_shown) {
       if (e is KeyDownEvent) _skip(app, left);
+      return KeyEventResult.handled;
+    }
+    if (_zone == _Zone.heart) {
+      // Direction keys cancel a held OK (the like gesture).
+      if (e is KeyDownEvent && _okHeld) _cancelOkHold();
       return KeyEventResult.handled;
     }
     if (e is KeyUpEvent) {
@@ -682,6 +778,7 @@ class _TvNowPlayingState extends State<TvNowPlaying>
     }
     if (e is KeyRepeatEvent) return KeyEventResult.handled;
     if (e is KeyDownEvent) {
+      if (_okHeld) _cancelOkHold();
       if (!_arrowHeld) {
         _arrowHeld = true;
         _arrowLong = false;
@@ -726,17 +823,23 @@ class _TvNowPlayingState extends State<TvNowPlaying>
 
   /// UP/DOWN.
   /// Hidden: walk the lyric pick (repeats allowed).
-  /// Controls shown: UP from the row focuses the progress line; DOWN from
-  /// the line returns to the last focused button; the other edges are no-ops.
+  /// Controls shown (spatial order, top → bottom: heart, button row,
+  /// scrubber): row ↑ → heart, row ↓ → scrubber, heart ↓ → row,
+  /// scrubber ↑ → row; the outer edges (heart ↑, scrubber ↓) stop.
   KeyEventResult _onVertical(AppState app, LogicalKeyboardKey key, KeyEvent e) {
     if (e is KeyUpEvent) return KeyEventResult.handled;
+    // A direction key cancels a held OK (the like gesture).
+    if (_okHeld) _cancelOkHold();
     if (_shown) {
       if (e is KeyDownEvent) {
-        if (_zone == _Zone.row && key == LogicalKeyboardKey.arrowUp) {
-          _setZone(_Zone.scrubber);
-        } else if (_zone == _Zone.scrubber &&
-            key == LogicalKeyboardKey.arrowDown) {
-          _setZone(_Zone.row);
+        final up = key == LogicalKeyboardKey.arrowUp;
+        switch (_zone) {
+          case _Zone.row:
+            _setZone(up ? _Zone.heart : _Zone.scrubber);
+          case _Zone.heart:
+            if (!up) _setZone(_Zone.row);
+          case _Zone.scrubber:
+            if (up) _setZone(_Zone.row);
         }
         _pokeIdle();
       }
@@ -758,12 +861,16 @@ class _TvNowPlayingState extends State<TvNowPlaying>
   }
 
   /// OK.
+  /// Any state: a hold reaching [tvLikeGate] (800 ms) starts the like
+  /// gesture — the NpLikeOverlay fades in with the big heart tracing over
+  /// [tvLikeHold] (2 s): liking clockwise, unliking counter-clockwise;
+  /// completing while still held toggles like (see [_completeLike]).
   /// Hidden: short on a lyric pick seeks there; short otherwise toggles
-  /// play/pause and reveals the controls; long toggles play/pause only.
-  /// Shown: short (< [tvLongOk]) activates the focused button (no-op on the
-  /// scrubber); holding the full [tvLikeGate] starts the like fill, which
-  /// toggles like after [tvLikeHold] more (see [_completeLike]); any other
-  /// release does nothing.
+  /// play/pause and reveals the controls; long OK no longer toggles playback.
+  /// Shown: short (< [tvLongOk]) activates the focused control (button,
+  /// heart; no-op on the scrubber).
+  /// A release between [tvLongOk] and [tvLikeGate], during the trace, or
+  /// after it completed does nothing.
   KeyEventResult _onOk(AppState app, KeyEvent e) {
     if (e is KeyDownEvent) {
       if (!_okHeld) {
@@ -775,39 +882,37 @@ class _TvNowPlayingState extends State<TvNowPlaying>
         _okTimer?.cancel();
         _gateTimer?.cancel();
         _fillTimer?.cancel();
+        _overlayTimer?.cancel();
+        _overlayTimer = null;
         _okTimer = Timer(tvLongOk, () {
           _okTimer = null;
-          if (!_okHeld || _okLong) return;
+          if (!_okHeld) return;
           _okLong = true;
-          if (_shown) return; // like gesture: decided by the gate timer
-          // Quick pause/play without pulling up the controls.
+        });
+        if (_shown) _pokeIdle();
+        final trackKey = _okTrackKey;
+        _gateTimer = Timer(tvLikeGate, () {
+          _gateTimer = null;
+          if (!_okHeld || _likeDone) return;
+          if (!mounted || !_open || trackKey != app.track.key) {
+            _cancelOkHold();
+            return;
+          }
+          _likeGatePassed = true;
           hideTvExitHint();
           if (_sel != null) _setSel(null);
-          app.togglePlay();
-        });
-        if (_shown) {
-          _pokeIdle();
-          final trackKey = _okTrackKey;
-          _gateTimer = Timer(tvLikeGate, () {
-            _gateTimer = null;
-            if (!_okHeld || !_shown || _likeDone) return;
-            if (trackKey != app.track.key) {
+          _overlayCtrl.forward(from: 0);
+          _likeFill.forward(from: 0);
+          _fillTimer = Timer(tvLikeHold, () {
+            _fillTimer = null;
+            if (!_okHeld || !_likeGatePassed || _likeDone) return;
+            if (!mounted || !_open || trackKey != app.track.key) {
               _cancelOkHold();
               return;
             }
-            _likeGatePassed = true;
-            _likeFill.forward(from: 0);
-            _fillTimer = Timer(tvLikeHold, () {
-              _fillTimer = null;
-              if (!_okHeld || !_likeGatePassed || _likeDone) return;
-              if (trackKey != app.track.key) {
-                _cancelOkHold();
-                return;
-              }
-              _completeLike(app);
-            });
+            _completeLike(app);
           });
-        }
+        });
       }
       return KeyEventResult.handled;
     }
@@ -829,25 +934,36 @@ class _TvNowPlayingState extends State<TvNowPlaying>
       _likeDone = false;
       _okTrackKey = null;
       if (!held) return KeyEventResult.handled;
-      if (!_shown) {
-        if (long) return KeyEventResult.handled;
-        final sel = _sel;
-        final lines = app.lyricLines;
-        if (sel != null && sel >= 0 && sel < lines.length) {
-          // OK on a picked lyric: jump there, lyrics resume following.
-          app.seekTo(lines[sel].start / 1000);
-          _setSel(null);
-        } else {
-          // At rest OK toggles playback and raises the controls.
-          app.togglePlay();
-          _setShown(true);
+      if (gatePassed) {
+        // The gesture ran: a release before completion cancels the overlay
+        // and the trace; after completion the overlay keeps its hold timer.
+        if (!done) {
+          _cancelLikeFill();
+          _dismissOverlay();
         }
+        _pokeIdle();
         return KeyEventResult.handled;
       }
-      _cancelLikeFill();
-      // Only a genuinely short press activates the focused button.
-      if (!long && !gatePassed && !done && _zone == _Zone.row) {
-        _activateFocused(app);
+      // Only a genuinely short press acts; a release past [tvLongOk] but
+      // before the gate does nothing.
+      if (!long) {
+        if (!_shown) {
+          final sel = _sel;
+          final lines = app.lyricLines;
+          if (sel != null && sel >= 0 && sel < lines.length) {
+            // OK on a picked lyric: jump there, lyrics resume following.
+            app.seekTo(lines[sel].start / 1000);
+            _setSel(null);
+          } else {
+            // At rest OK toggles playback and raises the controls.
+            app.togglePlay();
+            _setShown(true);
+          }
+        } else if (_zone == _Zone.heart) {
+          _toggleLike(app);
+        } else if (_zone == _Zone.row) {
+          _activateFocused(app);
+        }
       }
       _pokeIdle();
       return KeyEventResult.handled;
@@ -855,9 +971,10 @@ class _TvNowPlayingState extends State<TvNowPlaying>
     return KeyEventResult.handled;
   }
 
-  /// Gate passed and the ring filled to 1.0 with OK still held: toggle like
-  /// (burst when liking) and clear the ring. The following key-up does not
-  /// activate the focused button ([_okLong] / [_likeDone] gate it).
+  /// Gate passed and the trace reached 1.0 with OK still held: toggle like
+  /// (burst when liking), reset the trace and hold the overlay (solid heart
+  /// + burst) for [tvLikeOverlayHold] before it fades out. The following key
+  /// -up does not activate the focused control ([_likeDone] gates it).
   void _completeLike(AppState app) {
     _likeDone = true;
     final wasLiked = app.isLiked;
@@ -865,13 +982,18 @@ class _TvNowPlayingState extends State<TvNowPlaying>
     _likeFill.stop();
     _likeFill.value = 0;
     if (!wasLiked) _burst.forward(from: 0);
+    _overlayTimer?.cancel();
+    _overlayTimer = Timer(tvLikeOverlayHold, () {
+      _overlayTimer = null;
+      if (mounted) _dismissOverlay();
+    });
     _pokeIdle();
   }
 
   /// Activates the focused button of the row (short OK while shown).
   void _activateFocused(AppState app) {
     final id = _focusedControl;
-    if (id == null || id == 'scrubber') return;
+    if (id == null || id == 'scrubber' || id == 'heart') return;
     switch (id) {
       case 'tv-np-mode':
         _cycleMode(app);
@@ -942,11 +1064,20 @@ class _TvNowPlayingState extends State<TvNowPlaying>
     // Keep the row focus on a button that exists (译 appears with
     // translations); the id is kept across list changes.
     _syncFocus(app);
-    if (!_open && (_shown || tvControlsVisible.value)) {
+    if (!_open &&
+        (_shown ||
+            tvControlsVisible.value ||
+            _okHeld ||
+            _overlayCtrl.value > 0 ||
+            _likeFill.value > 0)) {
       // The host keeps the page mounted while it slides away; drop the
-      // controls so the next open starts hidden again.
+      // controls and any like gesture so the next open starts clean.
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _setShown(false);
+        if (!mounted || _open) return;
+        if (_shown || tvControlsVisible.value) _setShown(false);
+        if (_okHeld || _overlayCtrl.value > 0 || _likeFill.value > 0) {
+          _cancelOkHold();
+        }
       });
     }
     final playing = app.playing;
@@ -973,9 +1104,11 @@ class _TvNowPlayingState extends State<TvNowPlaying>
               // tone-mapped (no live blur, no gradient wash), with a subtle
               // bottom vignette so the progress line and lyrics stay legible.
               Positioned.fill(
-                child: NpBackdrop(
-                  key: const ValueKey('tv-np-backdrop'),
-                  coverId: t.cover,
+                child: RepaintBoundary(
+                  child: NpBackdrop(
+                    key: const ValueKey('tv-np-backdrop'),
+                    coverId: t.cover,
+                  ),
                 ),
               ),
               // Composition: the cover is centred in its fixed slot and
@@ -987,6 +1120,26 @@ class _TvNowPlayingState extends State<TvNowPlaying>
                 app,
                 shown: shown,
                 focused: shown && _zone == _Zone.scrubber,
+              ),
+              // Like gesture overlay: dim scrim + circular frosted lens +
+              // big floating heart (NpLikeOverlay), above everything. Built
+              // only while it is fading in / shown / fading out, so the page
+              // is idle at rest.
+              AnimatedBuilder(
+                animation: Listenable.merge([_overlayCtrl, _likeFill, _burst]),
+                builder: (context, _) {
+                  final appear = _overlayCtrl.value;
+                  if (appear <= 0) return const SizedBox.shrink();
+                  return NpLikeOverlay(
+                    key: const ValueKey('tv-np-like-overlay'),
+                    appear: appear,
+                    progress: _likeFill.value,
+                    // Current liked state before the toggle: false = liking
+                    // (clockwise trace), true = unliking (counter-clockwise).
+                    liked: app.isLiked,
+                    burst: _burst.value >= 1.0 ? 0.0 : _burst.value,
+                  );
+                },
               ),
             ],
           );
@@ -1055,26 +1208,28 @@ class _TvNowPlayingState extends State<TvNowPlaying>
       titleLines: lines,
     );
     // The lyric viewport spans the right half of the screen to the right
-    // edge: it starts at max(43 % of the width, rest column + gap) and ends
+    // edge: its text (padded [_lyricPadL] inside the view) starts at
+    // max(47 % of the width, cover right edge + 98) and ends
     // (w * 0.065).clamp(52, 80) px from the right edge. It never overlaps
     // the artwork column, and it never moves when the controls appear.
-    final lyricLeft = math.max(w * 0.43, rest.edgeX + rest.slotSize + rest.gap);
+    final lyricLeft =
+        math.max(w * 0.47, rest.edgeX + rest.slotSize + 98.0) - _lyricPadL;
     final lyricRight = (w * 0.065).clamp(52.0, 80.0).toDouble();
-    // Target cover scale: 1.0 at rest, 0.95 controls shown + playing, 0.91
-    // controls shown + paused. NpCoverArt animates to it from the centre
-    // (300 ms decelerate, instant under reduceMotion).
-    final coverScale = showControls
-        ? (app.playing ? tvControlsShownScale : tvControlsPausedScale)
-        : 1.0;
-    // One blend parameter drives the title / heart / column geometry with
-    // the same three levels as the cover:
-    //   0 = rest (controls hidden)            → title / heart 1.0
+    // Target cover scale: 1.0 at rest (playing, no controls), 0.95 while the
+    // controls are shown and playing, 0.91 while paused — whether or not the
+    // controls are shown, so a long-press pause at rest still shrinks the
+    // cover and a long-press play grows it back. NpCoverArt animates to it
+    // from the centre (300 ms decelerate).
+    final coverScale = app.playing
+        ? (showControls ? tvControlsShownScale : 1.0)
+        : tvControlsPausedScale;
+    // One blend parameter (scale → k) drives the title / heart / column
+    // geometry with the same three levels as the cover:
+    //   0 = playing, controls hidden          → title / heart 1.0
     //   1 = controls shown + playing          → 0.95 (layout calibrated here)
-    //   2 = controls shown + paused           → 0.91 (a touch smaller)
-    // Between 1 and 2 the box geometry (sBox = 0.95) is identical, so only
-    // the title, artist and heart change size; the button slot and the
-    // lyrics never move there.
-    final target = showControls ? (app.playing ? 1.0 : 2.0) : 0.0;
+    //   2 = paused (controls shown or not)    → 0.91 (a touch smaller)
+    // The button slot and the lyrics never move.
+    final target = app.playing ? (showControls ? 1.0 : 0.0) : 2.0;
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -1115,11 +1270,13 @@ class _TvNowPlayingState extends State<TvNowPlaying>
                   top: l.lyricsTop,
                   width: l.slotSize,
                   height: l.slotSize,
-                  child: NpCoverArt(
-                    coverId: t.cover,
-                    size: l.slotSize,
-                    scale: coverScale,
-                    radiusFactor: 0.04,
+                  child: RepaintBoundary(
+                    child: NpCoverArt(
+                      coverId: t.cover,
+                      size: l.slotSize,
+                      scale: coverScale,
+                      radiusFactor: 0.04,
+                    ),
                   ),
                 ),
                 // Title / artist / band indicator / heart: the whole row
@@ -1128,7 +1285,9 @@ class _TvNowPlayingState extends State<TvNowPlaying>
                   left: l.columnLeft,
                   top: l.titleTop,
                   width: l.columnW,
-                  child: _titleRow(context, app, t, l),
+                  child: RepaintBoundary(
+                    child: _titleRow(context, app, t, l),
+                  ),
                 ),
               ],
             );
@@ -1143,26 +1302,31 @@ class _TvNowPlayingState extends State<TvNowPlaying>
           top: shownLayout.rowTop,
           width: shownLayout.columnW,
           height: shownLayout.rowHeight,
-          child: NpChromeFade(
-            visible: showControls,
-            child: _controlsRow(context, app, shownLayout),
+          child: RepaintBoundary(
+            child: NpChromeFade(
+              visible: showControls,
+              child: _controlsRow(context, app, shownLayout),
+            ),
           ),
         ),
         // Lyric viewport: the full height of the right half; at rest the
-        // singing line is top-aligned with the cover top (topInset =
-        // rest.lyricsTop). Fixed — the lyrics never move or scale.
+        // singing line's block starts half a line height below the cover top
+        // (topInset = rest.lyricsTop; NpLyricsView adds the half line). Fixed
+        // — the lyrics never move or scale.
         Positioned(
           left: lyricLeft,
           right: lyricRight,
           top: 0,
           bottom: 0,
-          child: _rightColumn(
-            context,
-            app,
-            t,
-            uiLang,
-            showControls,
-            rest.lyricsTop,
+          child: RepaintBoundary(
+            child: _rightColumn(
+              context,
+              app,
+              t,
+              uiLang,
+              showControls,
+              rest.lyricsTop,
+            ),
           ),
         ),
       ],
@@ -1247,23 +1411,75 @@ class _TvNowPlayingState extends State<TvNowPlaying>
         Padding(
           padding: EdgeInsets.only(top: l.heartTop),
           child: AnimatedBuilder(
-            animation: Listenable.merge([_likeFill, _burst]),
+            animation: Listenable.merge([
+              _likeFill,
+              _burst,
+              _overlayCtrl,
+              _heartFocus,
+            ]),
             builder: (context, _) {
               final burst = _burst.value;
               final v = _likeFill.value;
-              return NpHeart(
-                key: const ValueKey('tv-np-heart'),
-                size: l.heartSize,
-                liked: app.isLiked,
-                // Raw 0 → 1 rising gesture progress; the painter handles
-                // liking (the outline fills in) vs unliking (the solid
-                // drains out). Back to 0 once the toggle lands.
-                trace: v <= 0 ? 0.0 : v,
-                burst: burst >= 1.0 ? 0.0 : burst,
-                onTap: () {
-                  _toggleLike(app);
-                  _pokeIdle();
-                },
+              final overlay = _overlayCtrl.value.clamp(0.0, 1.0);
+              final focus = _heartFocus.value.clamp(0.0, 1.0);
+              return Opacity(
+                // The long-press like overlay carries the big heart: the
+                // small heart (and its focus block) hide while it shows.
+                opacity: 1.0 - overlay,
+                child: SizedBox(
+                  width: l.heartSize,
+                  height: l.heartSize,
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    alignment: Alignment.center,
+                    children: [
+                      NpHeart(
+                        key: const ValueKey('tv-np-heart'),
+                        size: l.heartSize,
+                        liked: app.isLiked,
+                        // Raw 0 → 1 rising gesture progress; the painter
+                        // handles liking (the outline fills in) vs unliking
+                        // (the solid drains out). Back to 0 once the toggle
+                        // lands. The trace is drawn on the big overlay heart.
+                        trace: v <= 0 ? 0.0 : v,
+                        burst: burst >= 1.0 ? 0.0 : burst,
+                        clockwise: !app.isLiked,
+                        onTap: () {
+                          _toggleLike(app);
+                          _pokeIdle();
+                        },
+                      ),
+                      // HeartZone focus: a rounded-rectangle block around the
+                      // small heart (accent thin border + light tint), the
+                      // same focus language as the rail / tabs highlight. No
+                      // block when unfocused.
+                      if (focus > 0)
+                        Positioned(
+                          left: -_heartFocusPad,
+                          right: -_heartFocusPad,
+                          top: -_heartFocusPad,
+                          bottom: -_heartFocusPad,
+                          child: IgnorePointer(
+                            child: DecoratedBox(
+                              key: const ValueKey('tv-np-heart-focus'),
+                              decoration: BoxDecoration(
+                                color: accent.withValues(alpha: 0.16 * focus),
+                                borderRadius: BorderRadius.circular(
+                                  _heartFocusRadius,
+                                ),
+                                border: Border.all(
+                                  color: accent.withValues(
+                                    alpha: 0.95 * focus,
+                                  ),
+                                  width: 2,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
               );
             },
           ),
@@ -1344,27 +1560,31 @@ class _TvNowPlayingState extends State<TvNowPlaying>
       left: 0,
       right: 0,
       bottom: 0,
-      child: ValueListenableBuilder<double>(
-        valueListenable: app.pos,
-        builder: (context, _, _) {
-          final total = app.playbackDuration;
-          final elapsed = app.position.clamp(0.0, total);
-          final remaining = math.max(0.0, total - elapsed);
-          final f = app.progress.clamp(0.0, 1.0).toDouble();
-          return NpProgressLine(
-            key: const ValueKey('tv-np-progress'),
-            progress: f,
-            elapsedLabel: _fmtTime(elapsed),
-            remainingLabel: '−${_fmtTime(remaining)}',
-            shown: shown,
-            focused: focused,
-            onSeekPreview: (_) => _pokeIdle(),
-            onSeekFraction: (frac) {
-              _pokeIdle();
-              app.seek(frac.clamp(0.0, 1.0));
-            },
-          );
-        },
+      // Own repaint layer: the position ticks ~10×/s while playing and must
+      // not repaint the backdrop / artwork / lyrics with it.
+      child: RepaintBoundary(
+        child: ValueListenableBuilder<double>(
+          valueListenable: app.pos,
+          builder: (context, _, _) {
+            final total = app.playbackDuration;
+            final elapsed = app.position.clamp(0.0, total);
+            final remaining = math.max(0.0, total - elapsed);
+            final f = app.progress.clamp(0.0, 1.0).toDouble();
+            return NpProgressLine(
+              key: const ValueKey('tv-np-progress'),
+              progress: f,
+              elapsedLabel: _fmtTime(elapsed),
+              remainingLabel: '−${_fmtTime(remaining)}',
+              shown: shown,
+              focused: focused,
+              onSeekPreview: (_) => _pokeIdle(),
+              onSeekFraction: (frac) {
+                _pokeIdle();
+                app.seek(frac.clamp(0.0, 1.0));
+              },
+            );
+          },
+        ),
       ),
     );
   }
@@ -1546,6 +1766,11 @@ class _NpLayout {
 /// Height of the progress-line block at the bottom when the controls are
 /// shown: the 15 px time labels (height 1.25) + 6 px gap + 18 px line box.
 const double _progressBlockHeight = 15 * 1.25 + 6 + 18;
+
+/// Horizontal text padding inside the lyric viewport (mirrors
+/// `NpLyricsView._padL`): the viewport box starts this much left of the text
+/// ink so the ink lines up with the reference at ~47 % of the width.
+const double _lyricPadL = 14.0;
 
 /// Cover / title / heart scale while the controls are shown and playing
 /// (the auto-hide window): the largest of the two controls-shown states; the

@@ -5,9 +5,13 @@
 //
 // The rules are row/column based so the remote never jumps to an unrelated
 // control:
-//   rail             UP / DOWN move along the rail and wrap around at the ends
-//                    (cover -> home -> ... -> avatar -> cover)
-//                    RIGHT enters the page (its remembered item, or the first)
+//   rail             UP / DOWN move along the rail between the Now Playing
+//                    cover, the tab bar and the avatar; at the ends the rail
+//                    does NOT wrap: the focused control bounces (TvEdgeBounce)
+//                    and keeps the focus (UP at the top bounces down, DOWN at
+//                    the bottom bounces up)
+//                    RIGHT enters the page (on library pages the top header
+//                    tab row first; elsewhere the remembered item, or first)
 //   page             LEFT / RIGHT move only between items of the same row
 //                    (same vertical band); at the left end of a row the focus
 //                    goes to the rail, at the right end it stays put — a row
@@ -34,14 +38,24 @@
 import 'package:flutter/widgets.dart';
 
 import '../tv.dart' show tvLayout;
+import '../ui/edge_bounce.dart' show TvEdgeBounce;
 import '../ui/focus_select.dart' show TvFocusSelectBar;
 
 /// The focus regions of the TV browse layer.
 class TvShellRegions {
-  const TvShellRegions({required this.rail, required this.content});
+  const TvShellRegions({
+    required this.rail,
+    required this.content,
+    this.railEnterTopRow = false,
+  });
 
   final FocusScopeNode rail;
   final FocusScopeNode content;
+
+  /// RIGHT from the rail enters the top header row (row 0) of the page built
+  /// with [TvPageFocus] instead of the remembered content control: on the
+  /// library pages that is the tab row (歌曲 | 专辑 | 歌单 | 艺人).
+  final bool railEnterTopRow;
 }
 
 /// The header rows and content area of a TV page using [TvPageFocus].
@@ -75,6 +89,10 @@ class TvPageSectionsScope extends InheritedWidget {
   });
 
   final TvPageSections sections;
+
+  /// The [TvPageSections] of the most recently mounted active [TvPageFocus]
+  /// page, if any (the shell uses it to enter the library's tab row).
+  static TvPageSections? get latest => _TvPageFocusState.latest;
 
   @override
   bool updateShouldNotify(TvPageSectionsScope old) =>
@@ -117,8 +135,23 @@ class _TvPageFocusState extends State<TvPageFocus> {
   );
   late final TvPageSections _sections = TvPageSections(_rows, _content);
 
+  /// Mounted pages in mount order; the last one is the active page (a page
+  /// being replaced is disposed after the new one has mounted).
+  static final List<TvPageSections> _mounted = [];
+
+  /// The sections of the latest mounted [TvPageFocus] page.
+  static TvPageSections? get latest =>
+      _mounted.isEmpty ? null : _mounted.last;
+
+  @override
+  void initState() {
+    super.initState();
+    _mounted.add(_sections);
+  }
+
   @override
   void dispose() {
+    _mounted.remove(_sections);
     for (final n in _rows) {
       n.dispose();
     }
@@ -177,7 +210,20 @@ class TvShellFocusAction extends Action<DirectionalFocusIntent> {
 
   void _railMove(FocusNode focused, TraversalDirection dir) {
     if (dir == TraversalDirection.right) {
-      // RIGHT enters the page at its remembered control (the one that held
+      // Library pages: RIGHT enters the page at the top header row (the tab
+      // row 歌曲 | 专辑 | 歌单 | 艺人); DOWN walks sort/filter -> content from
+      // there, and the page's own UP routing climbs back to it.
+      if (regions.railEnterTopRow) {
+        final page = TvPageSectionsScope.latest;
+        if (page != null && page.rows.isNotEmpty) {
+          final tab = _scopeTarget(page.rows.first);
+          if (tab != null) {
+            tab.requestFocus();
+            return;
+          }
+        }
+      }
+      // Other pages: RIGHT enters at the remembered control (the one that held
       // the focus before LEFT went to the rail), not at whatever item happens
       // to sit to the right of the rail bar.
       final remembered = _scopeTarget(regions.content);
@@ -191,9 +237,15 @@ class TvShellFocusAction extends Action<DirectionalFocusIntent> {
       case TraversalDirection.right:
         _scopeTarget(regions.content)?.requestFocus();
       case TraversalDirection.up:
-        _edgeOf(regions.rail, bottom: true)?.requestFocus();
       case TraversalDirection.down:
-        _edgeOf(regions.rail, bottom: false)?.requestFocus();
+        // The rail does not wrap: at the top (UP) or the bottom (DOWN) the
+        // focused control bounces off the wall and keeps the focus. The child
+        // moves away from the wall: UP -> down (+6), DOWN -> up (−6).
+        final ctx = focused.context;
+        if (ctx != null) {
+          final d = TvEdgeBounce.offsetFor(dir);
+          TvEdgeBounce.bounceOf(ctx, dx: d.dx, dy: d.dy);
+        }
       case TraversalDirection.left:
         break;
     }
@@ -492,21 +544,6 @@ class TvShellFocusAction extends Action<DirectionalFocusIntent> {
       final dy = from == null ? 0.0 : (r.center.dy - from).abs();
       if (dy < bestDy) {
         bestDy = dy;
-        best = n;
-      }
-    }
-    return best;
-  }
-
-  /// The topmost or bottommost focusable item of [scope], for rail wrapping.
-  FocusNode? _edgeOf(FocusScopeNode scope, {required bool bottom}) {
-    FocusNode? best;
-    var bestY = bottom ? double.negativeInfinity : double.infinity;
-    for (final n in scope.traversalDescendants) {
-      if (!_usable(n)) continue;
-      final y = _rectOf(n)!.center.dy;
-      if (bottom ? y > bestY : y < bestY) {
-        bestY = y;
         best = n;
       }
     }

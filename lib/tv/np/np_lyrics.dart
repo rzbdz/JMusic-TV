@@ -4,14 +4,22 @@
 //
 // Layout & motion (adapted from am_atv's LyricViewport / PlayerScreen lyrics
 // and scaled from its 540-high reference to our 1280×720 logical screen):
-// - at rest the active (singing) line is TOP-ALIGNED: its top sits at
-//   [NpLyricsView.topInset] (the integrator passes the cover top), so the
-//   first visible line is the current line and past lines scroll up above
-//   the top edge (clipped; only the current and following lines show);
+// - at rest the active (singing) line's block starts half a line-height
+//   below [NpLyricsView.topInset] (the integrator passes the cover top):
+//   anchor top = topInset + activeMainSize * mainLineHeight * restDropFactor
+//   (≈ 148.9 px at 720 with topInset 117.65). The lyric column runs the full
+//   screen height in one contiguous FIFO reel: the previous lines are drawn
+//   above the current line and scroll continuously off the top edge (they stay
+//   rendered, fading through the subtle top fade of the ShaderMask), the
+//   following lines continue past the bottom edge — lyrics bleed through both
+//   edges like am_atv's reference, with no line ever disappearing abruptly;
 // - in pick mode (UP/DOWN) the picked row is centred vertically in the view
 //   (its middle at 50 % of the view height), context lines above/below shown;
 // - rows are measured (wrapped, no ellipsis up to 4 lines) and placed in a
-//   Stack; only a window of ±8 rows around the anchor is built;
+//   full-height hard-clipped Stack; a window of ±8 rows around the anchor is
+//   built (with 260 px overscan; at rowGap ≈ 49 and one/two-line rows
+//   ≈ 100–160 px that covers the whole 720 px viewport plus all rows that
+//   enter it during a FLIP scroll);
 // - when the anchor changes the rows FLIP from their old screen positions to
 //   the new ones over 750 ms with cubic(0.4, 0.1, 0, 1); rows below the new
 //   anchor start with the am_atv quadratic stagger (0, 65, 114, 146, 163 ms),
@@ -22,7 +30,7 @@
 // - non-current rows are dimmed and blurred stepwise with their distance from
 //   the anchor (nearest neighbours keep our original blur sigma, further rows
 //   get ×1.7, ×2.4, ×3, capped at 3 px) — static, no blur animation;
-// - top 9 % fade + bottom fade (24 % with controls shown, 14 % hidden, 420 ms)
+// - top 3 % fade + bottom fade (24 % with controls shown, 10 % hidden, 420 ms)
 //   via a ShaderMask with BlendMode.dstIn (same as am_atv's DST_IN mask);
 // - a picked row (our UP/DOWN pick mode) is the anchor, crisp and bright, with
 //   am_atv's rounded focus backdrop (white α .17, radius 16, ±8 px vertical)
@@ -84,7 +92,7 @@ double npLyricBlurSigma(
   return (base * mult).clamp(0.0, 3.0).toDouble();
 }
 
-/// Gradient stops of the viewport fade mask: top 9 % transparent → opaque,
+/// Gradient stops of the viewport fade mask: top 3 % transparent → opaque,
 /// bottom [bottomFade] opaque → transparent.
 @visibleForTesting
 List<double> npLyricsFadeStops(double bottomFade) => [
@@ -155,10 +163,11 @@ class NpLyricsView extends StatefulWidget {
   /// Blur factor of non-current lines (nearest neighbours); ours is 0.03.
   final double blurSigmaFactor;
 
-  /// Rest-mode top inset: at rest the active (singing) line's top is placed
-  /// at this offset from the view's top. The view spans the full height
-  /// (`Positioned(top: 0, bottom: 0)`), so the integrator passes the cover
-  /// top y relative to the view top; past lines scroll above it.
+  /// Rest-mode top inset: the integrator passes the cover top y relative to
+  /// the view top. The view spans the full height (`Positioned(top: 0,
+  /// bottom: 0)`); at rest the active (singing) line's block starts half a
+  /// line-height below this offset ([restDropFactor]), and past lines scroll
+  /// above it through the top edge.
   final double topInset;
 
   // ---- layout numbers (at h = 720) ----
@@ -166,8 +175,14 @@ class NpLyricsView extends StatefulWidget {
   /// height (its top at `h * 0.5 - rowHeight / 2`).
   static const double pickCenterFactor = 0.5;
 
-  /// Top fade gradient length as a fraction of the view height.
-  static const double topFadeFactor = 0.09;
+  /// Rest mode: the anchor line's block starts this fraction of one active
+  /// main line-height below [topInset] (anchor top = topInset +
+  /// activeMainSize * mainLineHeight * restDropFactor ≈ 148.9 px at 720).
+  static const double restDropFactor = 0.5;
+
+  /// Top fade gradient length as a fraction of the view height (3 % ≈ 21.6 px
+  /// at 720): the top text almost fully passes through the top edge.
+  static const double topFadeFactor = 0.03;
 
   /// Bottom fade with the controls shown / hidden.
   static const double bottomFadeShown = 0.24;
@@ -177,12 +192,15 @@ class NpLyricsView extends StatefulWidget {
   static double activeMainSizeFor(double h) =>
       (h * 0.070).clamp(38.0, 60.0).toDouble();
 
-  static const double neighbourScale = 0.67; // 33.8 px at 720
+  static const double neighbourScale = 0.85; // 42.8 px at 720
   static const double activeSubScale = 0.70; // 35.3 px at 720
-  static const double neighbourSubScale = 0.70; // 22.6 px at 720
+  static const double neighbourSubScale = 0.70; // 30.0 px at 720
   static const double mainLineHeight = 1.24;
   static const double subLineHeight = 1.32;
   static const double mainSubGap = 5.0; // main → translation
+  static const double rowGapFactor = 0.068; // × h, clamped 32–64 → 48.96 at 720
+  static const double rowGapMin = 32.0;
+  static const double rowGapMax = 64.0;
   static const double activeAlpha = 0.96;
   static const double activeSubAlpha = 0.70;
   static const double neighbourSubAlpha = 0.40;
@@ -204,7 +222,7 @@ class NpLyricsView extends StatefulWidget {
 }
 
 const _softTextShadow = [
-  Shadow(color: Color(0x59000000), blurRadius: 8, offset: Offset(0, 2)),
+  Shadow(color: Color(0x40000000), blurRadius: 4, offset: Offset(0, 1)),
 ];
 
 const _kScrollCurve = Cubic(0.4, 0.1, 0, 1);
@@ -444,9 +462,10 @@ class _NpLyricsViewState extends State<NpLyricsView>
     }
   }
 
-  /// Screen y of the anchor line's top for the given mode: [topInset] at
-  /// rest (top-aligned with the cover), or the picked row centred at 50 % of
-  /// the view height in pick mode.
+  /// Screen y of the anchor line's top for the given mode: at rest the
+  /// current line's block starts half a line-height below [topInset]
+  /// (topInset + activeMain * mainLineHeight * restDropFactor ≈ 148.9 px at
+  /// 720), or the picked row centred at 50 % of the view height in pick mode.
   double _anchorLineTop(
     _Geom g, {
     required int? picked,
@@ -456,7 +475,10 @@ class _NpLyricsViewState extends State<NpLyricsView>
       final rowH = g.rows[g.anchor].height;
       return g.size.height * NpLyricsView.pickCenterFactor - rowH / 2;
     }
-    return topInset;
+    return topInset +
+        NpLyricsView.activeMainSizeFor(g.size.height) *
+            NpLyricsView.mainLineHeight *
+            NpLyricsView.restDropFactor;
   }
 
   /// Settled screen top of row [i] in [g] for the given mode.
@@ -526,7 +548,9 @@ class _NpLyricsViewState extends State<NpLyricsView>
       neighbour: neighbour,
       activeSub: active * NpLyricsView.activeSubScale,
       neighbourSub: neighbour * NpLyricsView.neighbourSubScale,
-      rowGap: (h * 0.0333).clamp(16.0, 32.0).toDouble(),
+      rowGap: (h * NpLyricsView.rowGapFactor)
+          .clamp(NpLyricsView.rowGapMin, NpLyricsView.rowGapMax)
+          .toDouble(),
     );
     final rows = w.rows;
     final geos = <_RowGeo>[];
@@ -642,7 +666,6 @@ class _NpLyricsViewState extends State<NpLyricsView>
       picked: picked,
       topInset: widget.topInset,
     );
-    final animating = _scrollCtrl.isAnimating && _scrollMs > 0;
 
     double screenTop(int i) => anchorLineTop + g.rows[i].top - anchorTop;
 
@@ -682,10 +705,10 @@ class _NpLyricsViewState extends State<NpLyricsView>
     }
     for (var i = 0; i < rows.length; i++) {
       if ((i - anchor).abs() > _kWindow) continue;
-      // At rest only the current line and the following lines are shown:
-      // past lines have scrolled above the top edge (they are kept only
-      // while a scroll/tween is still sliding them out).
-      if (picked == null && i < anchor && !animating) continue;
+      // Rows above the anchor are built at rest too: they sit above the
+      // current line and fade out through the top edge (full-height lyric
+      // column), and they are already mounted when the anchor advances so
+      // the FLIP scroll slides them up smoothly.
       final top = screenTop(i);
       if (top > size.height + _kOverscan ||
           top + g.rows[i].height < -_kOverscan) {

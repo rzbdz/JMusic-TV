@@ -5,12 +5,15 @@
 // other pixel density.
 //
 // Usage (what the integrator passes):
-//   liked  : app.isLiked.
+//   liked  : the CURRENT app liked state (app.isLiked) — false = the gesture
+//            is liking (outline fills in), true = the gesture is unliking
+//            (solid drains out).
 //   trace  : the raw long-press gesture progress v, 0 → 1 RISING, whatever the
 //            gesture will do (do NOT flip it to `1 - v` when liked).
 //              · liking   (liked=false): v rises 0 → 1. The outline dims to
 //                α0.30 and a bright `#FF2442` stroke sweeps from the bottom
-//                tip up the right side, over the top and down the left.
+//                tip up the right side (clockwise: false) or the left side
+//                (clockwise: true), over the top and back to the tip.
 //              · unliking (liked=true) : v rises 0 → 1. The solid fill fades
 //                to α(1 − v) while the same bright trace sweeps around; by
 //                v = 1 the heart is back to the plain resting outline, so the
@@ -19,6 +22,10 @@
 //   burst  : 0..1 burst clock, 0 when idle. Play 0 → 1 once when a like lands
 //            (particles + ring expanding from the centre to ~1.6× the heart
 //            box, fading out by 1). Pass 0 when idle or after it completes.
+//   clockwise : direction of the trace stroke. false (default) = bottom tip →
+//            right side → top → left side (visually counter-clockwise, the
+//            original look). true = bottom tip → left side → top → right side
+//            (visually clockwise). Silhouette/fill/outline/burst unchanged.
 //   onTap  : short OK / pointer tap → toggle the like immediately.
 //
 // Resting look: thin outline in `#F42850` (α0.90), stroke
@@ -39,15 +46,40 @@ const Color npHeartRed = Color(0xFFF42850);
 const Color npHeartFillRed = Color(0xFFFF2442);
 
 /// The heart silhouette fitted inside [rect]: 92% of its width, 86% of its
-/// height, centred. Starts at the bottom tip (the trace origin) and runs up
-/// the right side, over the top, down the left side and back to the tip.
-Path npHeartPath(Rect rect) {
+/// height, centred.
+///
+/// With `clockwise: false` (default) it starts at the bottom tip (the trace
+/// origin), runs up the right side, over the top, down the left side and back
+/// to the tip. With `clockwise: true` the exact same cubic segments are
+/// emitted in reverse order (bottom tip → left → top → right → tip), so the
+/// filled silhouette is identical and only the path direction (and therefore
+/// the direction a traced stroke travels) flips.
+Path npHeartPath(Rect rect, {bool clockwise = false}) {
   final w = rect.width * NpHeartPainter.widthFactor;
   final h = rect.height * NpHeartPainter.heightFactor;
   final l = rect.left + (rect.width - w) / 2;
   final t = rect.top + (rect.height - h) / 2;
   double x(double u) => l + u * w;
   double y(double v) => t + v * h;
+  if (clockwise) {
+    // Reverse of the default cubic segments (control points swapped):
+    // Bottom tip → up the left side to the widest point.
+    return Path()
+      ..moveTo(x(0.5), y(1.0))
+      // Bottom tip → left side (reverse of "left side → bottom tip").
+      ..cubicTo(x(0.44), y(0.93), x(0.0), y(0.70), x(0.0), y(0.32))
+      // Left side → left lobe crown (reverse of "left lobe → left side").
+      ..cubicTo(x(0.0), y(0.13), x(0.14), y(0.0), x(0.32), y(0.0))
+      // Left lobe crown → centre cleft (reverse of "centre cleft → left").
+      ..cubicTo(x(0.40), y(0.0), x(0.47), y(0.05), x(0.5), y(0.15))
+      // Centre cleft → right lobe crown (reverse of "right lobe → cleft").
+      ..cubicTo(x(0.53), y(0.05), x(0.60), y(0.0), x(0.68), y(0.0))
+      // Right lobe crown → right side (reverse of "right side → right lobe").
+      ..cubicTo(x(0.86), y(0.0), x(1.0), y(0.13), x(1.0), y(0.32))
+      // Right side → bottom tip (reverse of "bottom tip → right side").
+      ..cubicTo(x(1.0), y(0.70), x(0.56), y(0.93), x(0.5), y(1.0))
+      ..close();
+  }
   return Path()
     ..moveTo(x(0.5), y(1.0))
     // Bottom tip → up the right side to the widest point.
@@ -73,13 +105,16 @@ class NpHeartPainter extends CustomPainter {
     required this.liked,
     this.trace = 0.0,
     this.burst = 0.0,
+    this.clockwise = false,
   });
 
   /// Outer box edge in logical pixels (the heart itself is smaller, see
   /// [widthFactor] / [heightFactor]).
   final double size;
 
-  /// True → solid filled (until/unless [trace] drains it).
+  /// The CURRENT liked state. True → solid filled (until/unless [trace]
+  /// drains it, i.e. the gesture is unliking); false → resting outline (which
+  /// [trace] lights up, i.e. the gesture is liking).
   final bool liked;
 
   /// 0..1 long-press progress (see the file header for the exact contract).
@@ -87,6 +122,11 @@ class NpHeartPainter extends CustomPainter {
 
   /// 0..1 burst clock; 0 or 1 = no burst painted.
   final double burst;
+
+  /// Trace stroke direction: false = bottom tip → right → top → left
+  /// (visually counter-clockwise); true = bottom tip → left → top → right
+  /// (visually clockwise). Fill, resting outline and burst are unaffected.
+  final bool clockwise;
 
   /// Heart width as a fraction of [size].
   static const double widthFactor = 0.92;
@@ -115,7 +155,10 @@ class NpHeartPainter extends CustomPainter {
     if (box <= 0) return;
     final t = trace.clamp(0.0, 1.0).toDouble();
     final b = burst.clamp(0.0, 1.0).toDouble();
-    final path = npHeartPath(Rect.fromLTWH(0, 0, box, box));
+    final path = npHeartPath(
+      Rect.fromLTWH(0, 0, box, box),
+      clockwise: clockwise,
+    );
     final sw = strokeWidthFor(box);
 
     if (liked) {
@@ -150,7 +193,8 @@ class NpHeartPainter extends CustomPainter {
       // Resting: a single thin, slightly soft outline.
       _outline(canvas, path, npHeartRed.withValues(alpha: restingOpacity), sw);
     } else {
-      // Liking trace: dim full outline + bright lit segment from the tip.
+      // Liking trace: dim full outline + bright lit segment from the tip,
+      // travelling in the path's direction (clockwise when `clockwise`).
       _outline(canvas, path, npHeartRed.withValues(alpha: dimOpacity), sw);
       _traceStroke(canvas, path, t, npHeartFillRed, sw * traceThickness);
     }
@@ -179,6 +223,9 @@ class NpHeartPainter extends CustomPainter {
   ) {
     if (t <= 0) return;
     // PathMetrics is single-pass: pull the first contour via its iterator.
+    // extractPath(0..len*t) walks the path in its own direction, so the lit
+    // segment starts at the bottom tip and follows whichever direction the
+    // path was built with (`clockwise`).
     final it = path.computeMetrics().iterator;
     if (!it.moveNext()) return;
     final metric = it.current;
@@ -235,7 +282,8 @@ class NpHeartPainter extends CustomPainter {
       oldDelegate.size != size ||
       oldDelegate.liked != liked ||
       oldDelegate.trace != trace ||
-      oldDelegate.burst != burst;
+      oldDelegate.burst != burst ||
+      oldDelegate.clockwise != clockwise;
 }
 
 /// The Now Playing like heart. [size] is the outer square box; the heart
@@ -249,13 +297,14 @@ class NpHeart extends StatelessWidget {
     required this.liked,
     this.trace = 0.0,
     this.burst = 0.0,
+    this.clockwise = false,
     this.onTap,
   });
 
   /// Outer box edge in logical pixels.
   final double size;
 
-  /// True → solid filled in [npHeartRed].
+  /// True → solid filled in [npHeartRed]. The current liked state.
   final bool liked;
 
   /// 0..1 long-press gesture progress, rising 0 → 1 for both liking and
@@ -264,6 +313,10 @@ class NpHeart extends StatelessWidget {
 
   /// 0..1 one-shot burst clock when a like lands; 0 (or 1) = none.
   final double burst;
+
+  /// Trace stroke direction; see [NpHeartPainter.clockwise]. Default false
+  /// (counter-clockwise, right side first) keeps existing callers unchanged.
+  final bool clockwise;
 
   final VoidCallback? onTap;
 
@@ -285,6 +338,7 @@ class NpHeart extends StatelessWidget {
             liked: liked,
             trace: trace,
             burst: burst,
+            clockwise: clockwise,
           ),
         ),
       ),

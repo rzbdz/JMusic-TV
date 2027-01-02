@@ -653,14 +653,13 @@ class _NpControlButtonBodyState extends State<_NpControlButtonBody>
 
 // ───────────── NpBandIndicator ─────────────
 
-/// Static bar levels (0..1 above the rest height) used by
+/// Static bar levels (0..1 above the rest dot height) used by
 /// [NpBandIndicator] when no ticker runs: a fixed pleasing pattern while
-/// playing under [reduceMotion], and a short, uneven paused pattern (tall /
-/// taller / short) so the paused indicator reads as a stilled equaliser
-/// instead of three dots that look like an ellipsis.
+/// playing under [reduceMotion], and three equal dots when paused (the bars
+/// shrink to the rest height, like am_atv's indicator decaying on pause).
 @visibleForTesting
 List<double> npBandStaticLevels({required bool playing}) =>
-    playing ? const [0.55, 0.9, 0.4] : const [0.30, 0.62, 0.18];
+    playing ? const [0.55, 0.9, 0.4] : const [0.0, 0.0, 0.0];
 
 /// Synthetic "now playing" bar levels for [NpBandIndicator] (0..1 above the
 /// rest height). Three unrelated sine mixes so the bars never move in
@@ -712,7 +711,9 @@ class NpBandIndicator extends StatefulWidget {
 
 class _NpBandIndicatorState extends State<NpBandIndicator>
     with SingleTickerProviderStateMixin {
-  static const double _restFraction = 0.30;
+  /// Paused height of each bar as a fraction of the box: 0.20 × 16 px =
+  /// 3.2 px, the bar's own width → three round dots.
+  static const double _restFraction = 0.20;
   static const double _loopMs = 50400.0;
 
   final List<double> _level = [0.0, 0.0, 0.0];
@@ -764,11 +765,9 @@ class _NpBandIndicatorState extends State<NpBandIndicator>
       return;
     }
     // Paused with motion enabled: keep ticking only while the bars still have
-    // something to decay; the tick callback stops the ticker at the paused
-    // pattern.
-    final target = npBandStaticLevels(playing: false);
-    final any =
-        _level[0] > target[0] || _level[1] > target[1] || _level[2] > target[2];
+    // something to decay; the tick callback stops the ticker at zero (three
+    // dots).
+    final any = _level[0] > 0 || _level[1] > 0 || _level[2] > 0;
     if (any) {
       if (!_ticker.isActive) {
         _last = null;
@@ -776,7 +775,7 @@ class _NpBandIndicatorState extends State<NpBandIndicator>
       }
     } else {
       _stopTicker();
-      _setLevels(target);
+      _setLevels(npBandStaticLevels(playing: false));
     }
   }
 
@@ -815,18 +814,17 @@ class _NpBandIndicatorState extends State<NpBandIndicator>
       _repaint.value++;
       return;
     }
-    // Pause: decay to the paused pattern in <= 180 ms, then stop.
-    final target = npBandStaticLevels(playing: false);
+    // Pause: decay to the rest dots in <= 180 ms, then stop.
     var any = false;
     for (var i = 0; i < 3; i++) {
       final v = _level[i] - dtc / 180.0;
-      _level[i] = v > target[i] ? v : target[i];
-      if (_level[i] > target[i] + 0.001) any = true;
+      _level[i] = v > 0 ? v : 0.0;
+      if (_level[i] > 0) any = true;
     }
     _repaint.value++;
     if (!any) {
       _stopTicker();
-      _setLevels(target);
+      _setLevels(npBandStaticLevels(playing: widget.playing));
     }
   }
 

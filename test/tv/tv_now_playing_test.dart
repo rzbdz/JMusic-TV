@@ -3,36 +3,48 @@
 // transition table in docs/tv-now-playing-state-machine.md is the source of
 // truth:
 //   Hidden            OK short = play/pause + controls (on a lyric pick:
-//                     seek there), OK long = play/pause only,
-//                     LEFT/RIGHT = prev/next, UP/DOWN = pick a lyric.
+//                     seek there), LEFT/RIGHT = prev/next, UP/DOWN = pick a
+//                     lyric. Long OK no longer toggles playback.
 //   ControlsRow(i)    mode · prev · play · next · 译? · queue (no like
 //                     button — the heart sits under the artwork).
 //                     LEFT/RIGHT short = move focus, long = prev/next,
-//                     UP = scrubber, DOWN = no-op, OK short = activate the
-//                     focused button.
+//                     UP = heart zone, DOWN = scrubber, OK short = activate
+//                     the focused button.
+//   HeartZone         the heart under the title is focused: wrapped in a
+//                     rounded-rectangle focus block (accent border + tint);
+//                     OK short = toggle like, LEFT/RIGHT = no-op, DOWN = row,
+//                     UP = no-op.
 //   ControlsScrubber  LEFT/RIGHT short = seek ±5 s, long = prev/next,
-//                     DOWN = row (remembers the button), OK short = no-op.
-//   Like gesture      controls shown, hold OK anywhere: 1 s gate (nothing
-//                     visible) → the heart's outline traces from dim red to
-//                     bright red along its edge over 2 s (3 s total) → toggle
-//                     like (solid heart + burst when liking; trace drains when
-//                     unliking). Release 550 ms–1 s or during the fill does
-//                     nothing; focus change / track change / skip / Back
-//                     cancels. Timer-driven, so it also works when the TV
-//                     reports animations disabled. The heart under the artwork
-//                     is the only like control: tap it to toggle immediately.
-//                     slot at the lyric baseline; three close scales: rest
-//                     1.0, controls shown + playing 0.95, controls shown +
-//                     paused 0.91 — the title row (flush-left title/artist/
-//                     hint, NpBandIndicator beside the artist, NpHeart flush
-//                     right) scales with it; the boxes are shared by playing/
-//                     paused. NpLyricsView fills the right half of the screen
-//                     to the right edge: focal anchor at 26 % of the height,
-//                     FLIP scrolling, stepwise blur on non-current rows, a
-//                     rounded backdrop + accent marker on the picked line.
-//                     NpChromeFade + NpControlButton row stays mounted in a
-//                     fixed slot under the text; NpProgressLine at the bottom
-//                     with labels 16 px from the edges; no tray/mask.
+//                     UP = row (remembers the button), DOWN = no-op, OK
+//                     short = no-op.
+//   Like gesture      hold OK ≥ 800 ms in ANY state (hidden or shown): the
+//                     NpLikeOverlay fades in — dim scrim + circular frosted
+//                     lens + big floating heart, small heart hidden — and the
+//                     big heart traces over 2 s (2.8 s total): liking
+//                     CLOCKWISE, unliking COUNTER-CLOCKWISE. Completing while
+//                     held toggles like (solid heart + burst when liking),
+//                     holds the overlay ~350 ms then fades it. Release
+//                     550–800 ms, release during the trace, arrow keys,
+//                     focus change, skip, track change or Back cancel without
+//                     any action. Timer-driven, so it also works when the TV
+//                     reports animations disabled. The heart under the
+//                     artwork can also be tapped to toggle immediately.
+//                     Artwork slot at the lyric baseline; three close scales:
+//                     rest 1.0, controls shown + playing 0.95, paused 0.91
+//                     (with or without controls) — the title row (flush-left
+//                     title/artist/hint, NpBandIndicator beside the artist,
+//                     NpHeart flush right) scales with it; the boxes are
+//                     shared by playing/paused. NpLyricsView fills the right
+//                     half of the screen to the right edge (text ink from
+//                     max(47 % of the width, cover right + 98)) as a
+//                     borderless waterfall: the anchor line sits half a line
+//                     height below the cover top, historical lines above and
+//                     upcoming lines below are built and hard-clipped to the
+//                     screen, FLIP scrolling, stepwise blur on non-current
+//                     rows, a rounded backdrop + accent marker on the picked
+//                     line. NpChromeFade + NpControlButton row stays mounted
+//                     in a fixed slot under the text; NpProgressLine at the
+//                     bottom with labels 16 px from the edges; no tray/mask.
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -393,6 +405,27 @@ void main() {
     return b > 0 && b < 1;
   }
 
+  /// The like overlay's big-heart painter, or null while no overlay is up.
+  NpHeartPainter? overlayHeartPainter(WidgetTester t) {
+    final ov = find.byKey(const ValueKey('tv-np-like-overlay'));
+    if (ov.evaluate().isEmpty) return null;
+    final paint = find.descendant(
+      of: ov,
+      matching: find.byKey(const ValueKey('np-like-heart-paint')),
+    );
+    if (paint.evaluate().isEmpty) return null;
+    return t.widget<CustomPaint>(paint.first).painter! as NpHeartPainter;
+  }
+
+  /// Opacity of the small heart under the title (1 normally; 0 while the
+  /// like overlay is up — the big overlay heart replaces it).
+  double smallHeartOpacity(WidgetTester t) {
+    final heart = find.byKey(const ValueKey('tv-np-heart'));
+    final op = find.ancestor(of: heart, matching: find.byType(Opacity));
+    if (op.evaluate().isEmpty) return 1;
+    return t.widget<Opacity>(op.first).opacity;
+  }
+
   testWidgets(
     'at rest: cover, title/artist and lyrics show; controls stay hidden',
     (t) async {
@@ -407,13 +440,25 @@ void main() {
       expect(find.byType(NpProgressLine), findsOneWidget);
       expect(_text('测试歌曲'), findsOneWidget);
       expect(_text('测试歌手'), findsOneWidget);
-      // Top-aligned rest: the sung line (index 1, "Line two") is the first
-      // visible line; past lines (index 0) scroll above the top edge and are
-      // not shown at rest; following lines sit below.
+      // Borderless waterfall: the sung line (index 1, "Line two") is the
+      // anchor with its block half a line height below the cover top; the
+      // historical line above it (index 0) stays built and visible (no
+      // abrupt disappearance); following lines sit below.
+      const activeSize = 50.4; // h * 0.070 at 720
+      final anchorTop =
+          117.65 + (activeSize * NpLyricsView.mainLineHeight * 0.5);
       expect(_text('Line two'), findsOneWidget);
       expect(_text('Line three'), findsOneWidget);
       expect(_text('Line four'), findsOneWidget);
-      expect(_text('Line one'), findsNothing);
+      expect(_text('Line one'), findsOneWidget);
+      expect(
+        t.getRect(_text('Line two')).top,
+        closeTo(anchorTop, 1.0),
+      );
+      expect(
+        t.getRect(_text('Line one')).top,
+        lessThan(t.getRect(_text('Line two')).top),
+      );
       expect(
         t.getRect(_text('Line three')).top,
         greaterThan(t.getRect(_text('Line two')).bottom),
@@ -488,17 +533,29 @@ void main() {
         expect(st.style?.shadows, isNotEmpty, reason: label);
         expect(st.style!.shadows!.first.blurRadius, greaterThan(0));
       }
+      // The lyric shadow is lighter than before (softer, smaller offset).
+      final lyricShadow = t
+          .widget<CjkText>(_text('Line two'))
+          .style!
+          .shadows!
+          .first;
+      expect(lyricShadow.blurRadius, lessThanOrEqualTo(4));
+      expect(lyricShadow.offset.dy, lessThanOrEqualTo(1));
 
       // Focal lyric typography (NpLyricsView): the active line is larger than
       // its neighbours, with generous line height and letter spacing.
       final active = NpLyricsView.activeMainSizeFor(h); // 50.4
-      final neighbour = active * NpLyricsView.neighbourScale; // 32.256
+      final neighbour = active * NpLyricsView.neighbourScale; // 42.84 @ 0.85
       final sung = t.widget<CjkText>(_text('Line two'));
       final nextLine = t.widget<CjkText>(_text('Line three'));
       expect(sung.style!.fontSize, closeTo(active, 0.01));
       expect(nextLine.style!.fontSize, closeTo(neighbour, 0.01));
-      // The previous line is above the top edge and not built at rest.
-      expect(_text('Line one'), findsNothing);
+      // The historical line above the anchor is built too (waterfall).
+      expect(_text('Line one'), findsOneWidget);
+      expect(
+        t.getRect(_text('Line one')).top,
+        lessThan(t.getRect(_text('Line two')).top),
+      );
       expect(sung.style!.height, closeTo(NpLyricsView.mainLineHeight, 0.01));
       expect(
         nextLine.style!.height,
@@ -535,23 +592,29 @@ void main() {
       expect(controlsOpacity(t), 0);
 
       // The lyric viewport fills the right half to the right edge: left =
-      // max(43 % of the width, rest column + gap) = 560, right inset =
-      // (w × 0.065).clamp(52, 80) = 80; full height.
+      // max(47 % of the width, cover right + 98) − 14 (text ink lines up with
+      // the reference at ~601.6), right inset = (w × 0.065).clamp(52, 80) =
+      // 80; full height.
       final lyrics = t.getRect(find.byKey(const ValueKey('tv-np-lyrics')));
-      expect(lyrics.left, closeTo(560, 0.5));
+      expect(lyrics.left, closeTo(mathMax(w * 0.47, edgeX + columnW + 98) - 14, 0.5)); // 587.6
+      expect(lyrics.left, closeTo(587.6, 0.5));
       expect(lyrics.right, closeTo(w - 80, 0.5));
       expect(lyrics.top, 0);
       expect(lyrics.bottom, h);
       expect(lyrics.left, greaterThan(cover.right));
 
-      // Top-aligned rest: the sung line's top sits at the cover top
-      // (topInset = lyricsTop = 117.65 at 720); the previous line has
-      // scrolled above the top edge (not built), following lines below.
+      // Rest: the sung line's block starts half a line height below the cover
+      // top (cover top 117.65 + 50.4 × 1.24 × 0.5 ≈ 148.9); the historical
+      // line stays above it in the waterfall; following lines below.
       final sungRect = t.getRect(_text('Line two'));
-      expect(sungRect.top, closeTo(cover.top, 1.0)); // 117.65
-      expect(sungRect.top, closeTo(117.65, 1.0));
+      final restTop = 117.65 + active * NpLyricsView.mainLineHeight * 0.5;
+      expect(sungRect.top, closeTo(restTop, 1.0)); // ≈ 148.9
       expect(sungRect.left, greaterThanOrEqualTo(lyrics.left));
-      expect(_text('Line one'), findsNothing);
+      expect(_text('Line one'), findsOneWidget);
+      expect(
+        t.getRect(_text('Line one')).top,
+        lessThan(sungRect.top),
+      );
       final lineThree = t.getRect(_text('Line three'));
       final lineFour = t.getRect(_text('Line four'));
       expect(lineThree.top, greaterThan(sungRect.bottom));
@@ -734,13 +797,13 @@ void main() {
       }
 
       // Scrubber focus: the thumb is fully on screen (not clipped at the
-      // bottom edge).
-      await press(t, LogicalKeyboardKey.arrowUp);
+      // bottom edge). From the button row, DOWN focuses the progress line.
+      await press(t, LogicalKeyboardKey.arrowDown);
       expect(tvScrubberFocused, isTrue);
       final thumb = t.getRect(find.byKey(const ValueKey('np-progress-thumb')));
       expect(thumb.bottom, lessThanOrEqualTo(h + 0.01));
       expect(thumb.top, greaterThanOrEqualTo(h - 26 - 0.01));
-      await press(t, LogicalKeyboardKey.arrowDown);
+      await press(t, LogicalKeyboardKey.arrowUp);
 
       // Back hides the controls → back to (1) rest: full-size cover, title
       // and heart at their rest geometry.
@@ -766,29 +829,33 @@ void main() {
     },
   );
   testWidgets(
-    'visual states: paused at rest keeps the cover at 1.0 (no controls); focused button is a solid white rounded square with a dark glyph',
+    'visual states: paused at rest (paused externally, no controls) shrinks the cover to 0.91 from the same centre; focused button is a solid white rounded square with a dark glyph',
     (t) async {
       await open(t);
       final rest = t.getRect(find.byType(Cover));
       final center = rest.center;
 
-      // Pause at rest with a long OK (no controls): the cover stays full
-      // size — rest is always 1.0, the scale follows the controls, not
-      // playback; no controls appear.
-      await hold(t, LogicalKeyboardKey.select, ms: 650);
+      // Paused while the controls stay hidden (e.g. paused from the phone):
+      // the cover still shrinks to the paused scale (0.91) from the same
+      // centre; no controls appear. Long OK at rest no longer toggles play.
+      app.pause();
+      await t.pump();
       expect(app.playing, isFalse);
       expect(tvControlsShown, isFalse);
+      await pumpFor(t, 400); // cover scale 1.0 → 0.91 (300 ms decelerate)
       final paused = t.getRect(find.byType(Cover));
-      expect(paused, rest);
+      expect(paused.width, closeTo(rest.width * tvControlsPausedScale, 0.5));
       expect(paused.center.dx, closeTo(center.dx, 0.01));
       expect(paused.center.dy, closeTo(center.dy, 0.01));
 
-      // Resume with a long OK: still full size at rest.
-      await hold(t, LogicalKeyboardKey.select, ms: 650);
+      // Resumed externally: the cover grows back to full size at rest.
+      app.play();
+      await t.pump();
       expect(app.playing, isTrue);
       expect(tvControlsShown, isFalse);
+      await pumpFor(t, 400);
       final playing = t.getRect(find.byType(Cover));
-      expect(playing, rest);
+      expect(playing.width, closeTo(rest.width, 0.5));
       await t.pump(const Duration(seconds: 3));
 
       // Raise the controls by pausing (playing → short OK): now the cover
@@ -1000,10 +1067,7 @@ void main() {
         );
         expect(
           lyricsRect.left,
-          closeTo(
-            mathMax(w * 0.43, edgeX + c + (w * 0.045).clamp(36.0, 96.0)),
-            1.0,
-          ),
+          closeTo(mathMax(w * 0.47, edgeX + c + 98) - 14, 1.0),
         );
         expect(lyricsRect.right, closeTo(w - 80, 0.5)); // 6.5 % clamped to 80
         final elapsed = t.getRect(
@@ -1282,11 +1346,14 @@ void main() {
       final coverTop = t.getRect(find.byType(Cover)).top;
       expect(coverTop, closeTo(117.65, 0.5));
 
-      // Rest: singing line 1 is top-aligned with the cover top (topInset);
-      // past lines are not shown, the following lines sit below.
+      // Rest: singing line 1 sits half a line height below the cover top;
+      // the historical line above stays in the waterfall; the following
+      // lines sit below.
       final sungTop = t.getRect(_text('Line two')).top;
-      expect(sungTop, closeTo(coverTop, 1.0));
-      expect(_text('Line one'), findsNothing);
+      final restTop = coverTop + 50.4 * NpLyricsView.mainLineHeight * 0.5;
+      expect(sungTop, closeTo(restTop, 1.0));
+      expect(_text('Line one'), findsOneWidget);
+      expect(t.getRect(_text('Line one')).top, lessThan(sungTop));
       expect(t.getRect(_text('Line three')).top, greaterThan(sungTop));
       final active = t.widget<CjkText>(_text('Line two'));
       final next = t.widget<CjkText>(_text('Line three'));
@@ -1329,7 +1396,11 @@ void main() {
       expect(find.byKey(const ValueKey('tv-np-lyric-sel')), findsNothing);
       expect(find.byKey(const ValueKey('np-lyrics-picked')), findsNothing);
       expect(t.getRect(_text('Line two')).top, closeTo(sungTop, 0.01));
-      expect(_text('Line one'), findsNothing);
+      expect(_text('Line one'), findsOneWidget); // waterfall stays populated
+      expect(
+        t.getRect(_text('Line one')).top,
+        lessThan(t.getRect(_text('Line two')).top),
+      );
       expect(app.playing, isTrue);
       await t.pump(const Duration(seconds: 3));
     },
@@ -1368,8 +1439,8 @@ void main() {
       app.openNowPlaying(NpTab.lyrics);
       await settle(t);
       expect(app.lyricIndex, -1);
-      // Line 0 is the anchor top-aligned at the cover top, rendered in the
-      // current (big) style; line 1 follows below.
+      // Line 0 is the anchor half a line height below the cover top,
+      // rendered in the current (big) style; line 1 follows below.
       final first = t.widget<CjkText>(_text('First later'));
       expect(
         first.style!.fontSize,
@@ -1377,7 +1448,7 @@ void main() {
       );
       expect(
         t.getRect(_text('First later')).top,
-        closeTo(117.65, 1.0),
+        closeTo(117.65 + 50.4 * NpLyricsView.mainLineHeight * 0.5, 1.0),
       );
       expect(_text('Second later'), findsOneWidget);
       expect(
@@ -1389,7 +1460,7 @@ void main() {
   );
 
   testWidgets(
-    'at rest: long OK toggles play/pause, drops a pick and does not raise the controls',
+    'at rest: long OK no longer toggles play/pause — 550–800 ms does nothing; past 800 ms the like overlay takes over (release cancels)',
     (t) async {
       await open(t);
       expect(app.playing, isTrue);
@@ -1398,13 +1469,53 @@ void main() {
       await t.pump();
       expect(tvLyricSelection, 0);
 
+      // 650 ms: past the long-press threshold, before the 800 ms gate.
       await hold(t, LogicalKeyboardKey.select, ms: 650);
-      expect(t.takeException(), isNull);
-      expect(app.playing, isFalse);
-      expect(tvLyricSelection, isNull);
+      expect(app.playing, isTrue); // no longer toggles play/pause
+      expect(tvLyricSelection, 0); // pick untouched
       expect(tvControlsShown, isFalse);
-      expect(controlsOpacity(t), 0);
-      expect(app.position, 12);
+      expect(find.byKey(const ValueKey('tv-np-like-overlay')), findsNothing);
+      expect(app.isLiked, isFalse);
+
+      // Hold past the gate: the overlay fades in, the small heart hides, the
+      // lyric pick drops and the big heart starts tracing — playback keeps
+      // playing.
+      await t.sendKeyDownEvent(LogicalKeyboardKey.select);
+      await t.pump();
+      await pumpFor(t, 800, step: 50);
+      expect(tvLikeProgress, 0); // exactly at the gate, not started yet
+      await pumpFor(t, 100, step: 50);
+      expect(find.byKey(const ValueKey('tv-np-like-overlay')), findsOneWidget);
+      expect(tvLikeOverlayAppear, greaterThan(0));
+      expect(tvLikeProgress, greaterThan(0));
+      expect(tvLikeProgress, lessThan(0.15));
+      expect(tvLikeFocused, isTrue);
+      expect(tvLyricSelection, isNull);
+      expect(app.playing, isTrue);
+      expect(app.isLiked, isFalse);
+      expect(find.byType(BackdropFilter), findsOneWidget); // frosted lens
+      final big = overlayHeartPainter(t)!;
+      expect(big.clockwise, isTrue); // liking → clockwise
+      expect(big.liked, isFalse);
+      expect(big.trace, greaterThan(0));
+      expect(smallHeartOpacity(t), lessThan(0.6));
+      // Fade-in completes: small heart fully hidden.
+      await pumpFor(t, 150, step: 50);
+      expect(tvLikeOverlayAppear, 1.0);
+      expect(smallHeartOpacity(t), 0);
+
+      // Release before completion: overlay fades out, nothing toggled,
+      // playback untouched, controls stay hidden.
+      await t.sendKeyUpEvent(LogicalKeyboardKey.select);
+      await t.pump();
+      expect(app.isLiked, isFalse);
+      expect(app.playing, isTrue);
+      expect(tvLikeProgress, 0);
+      expect(tvLikeFocused, isFalse);
+      await pumpFor(t, 300, step: 50);
+      expect(find.byKey(const ValueKey('tv-np-like-overlay')), findsNothing);
+      expect(smallHeartOpacity(t), 1.0);
+      expect(tvControlsShown, isFalse);
       await t.pump(const Duration(seconds: 3));
     },
   );
@@ -1474,20 +1585,65 @@ void main() {
   );
 
   testWidgets(
-    'controls row ↔ scrubber: UP focuses the progress line; DOWN returns to the last focused button',
+    'controls: spatial vertical focus — row ↑ → heart (rounded-rect focus block), row ↓ → scrubber, heart ↓ → row, scrubber ↑ → row, outer edges stop',
     (t) async {
       await open(t);
       await showControls(t);
       await press(t, LogicalKeyboardKey.arrowRight);
       expect(tvFocusedControl, 'tv-np-next');
+      expect(tvHeartFocused, isFalse);
+      // No focus block around the heart while it is not focused.
+      expect(find.byKey(const ValueKey('tv-np-heart-focus')), findsNothing);
 
-      // DOWN on the row is a no-op.
-      await press(t, LogicalKeyboardKey.arrowDown);
-      expect(tvFocusedControl, 'tv-np-next');
-      expect(tvScrubberFocused, isFalse);
-
-      // UP → the persistent bottom progress line is focused.
+      // UP on the row → the heart under the title (HeartZone): rounded-rect
+      // highlight with the accent border + tint appears, the row loses its
+      // solid fill.
       await press(t, LogicalKeyboardKey.arrowUp);
+      expect(tvHeartFocused, isTrue);
+      expect(tvFocusedControl, 'heart');
+      expect(tvScrubberFocused, isFalse);
+      await pumpFor(t, 200, step: 50); // 140 ms focus-block fade
+      final block = find.byKey(const ValueKey('tv-np-heart-focus'));
+      expect(block, findsOneWidget);
+      final deco = t.widget<DecoratedBox>(block).decoration as BoxDecoration;
+      expect(deco.borderRadius, BorderRadius.circular(10));
+      expect(deco.color, accent.withValues(alpha: 0.16));
+      final border = deco.border! as Border;
+      expect(border.top.color, accent.withValues(alpha: 0.95));
+      expect(border.top.width, 2);
+      final heartRect = t.getRect(find.byKey(const ValueKey('tv-np-heart')));
+      final blockRect = t.getRect(block);
+      expect(blockRect.left, closeTo(heartRect.left - 6, 0.5));
+      expect(blockRect.right, closeTo(heartRect.right + 6, 0.5));
+      expect(blockRect.top, closeTo(heartRect.top - 6, 0.5));
+      expect(blockRect.bottom, closeTo(heartRect.bottom + 6, 0.5));
+      // The button row is no longer focused (no solid white fill).
+      await pumpFor(t, 200, step: 50);
+      expect(buttonFill(t, 'tv-np-play').color, isNot(white));
+      expect(buttonFill(t, 'tv-np-next').color, isNot(white));
+
+      // LEFT/RIGHT do nothing on the heart (no focus move, no skip).
+      await press(t, LogicalKeyboardKey.arrowRight);
+      expect(tvFocusedControl, 'heart');
+      await press(t, LogicalKeyboardKey.arrowLeft);
+      expect(tvFocusedControl, 'heart');
+      expect(app.index, 0);
+
+      // UP at the top edge stays on the heart.
+      await press(t, LogicalKeyboardKey.arrowUp);
+      expect(tvHeartFocused, isTrue);
+
+      // DOWN returns to the button row, remembering the focused button; the
+      // focus block fades out.
+      await press(t, LogicalKeyboardKey.arrowDown);
+      expect(tvHeartFocused, isFalse);
+      expect(tvFocusedControl, 'tv-np-next');
+      await pumpFor(t, 200, step: 50);
+      expect(find.byKey(const ValueKey('tv-np-heart-focus')), findsNothing);
+      expect(buttonFill(t, 'tv-np-next').color, white);
+
+      // DOWN on the row → the persistent bottom progress line is focused.
+      await press(t, LogicalKeyboardKey.arrowDown);
       expect(tvScrubberFocused, isTrue);
       expect(tvFocusedControl, 'scrubber');
       expect(find.byKey(const ValueKey('np-progress-thumb')), findsOneWidget);
@@ -1495,15 +1651,44 @@ void main() {
       expect(find.byKey(const ValueKey('tv-np-progress')), findsOneWidget);
       expect(find.byKey(const ValueKey('np-progress-elapsed')), findsOneWidget);
 
-      // UP at the top edge stays on the line.
-      await press(t, LogicalKeyboardKey.arrowUp);
-      expect(tvScrubberFocused, isTrue);
-
-      // DOWN returns to the remembered button.
+      // DOWN at the bottom edge stays on the line.
       await press(t, LogicalKeyboardKey.arrowDown);
+      expect(tvScrubberFocused, isTrue);
+      expect(tvHeartFocused, isFalse);
+
+      // UP returns to the remembered button.
+      await press(t, LogicalKeyboardKey.arrowUp);
       expect(tvScrubberFocused, isFalse);
       expect(tvFocusedControl, 'tv-np-next');
       expect(find.byKey(const ValueKey('np-progress-thumb')), findsNothing);
+      await t.pump(const Duration(seconds: 8));
+    },
+  );
+
+  testWidgets(
+    'heart zone: short OK toggles like with a burst (and again unlikes) without activating the row',
+    (t) async {
+      await open(t);
+      await showControls(t);
+      expect(app.isLiked, isFalse);
+      await press(t, LogicalKeyboardKey.arrowUp); // row → heart
+      expect(tvHeartFocused, isTrue);
+      await press(t, LogicalKeyboardKey.select);
+      expect(app.isLiked, isTrue);
+      expect(app.playing, isFalse); // Play/Pause not activated
+      await t.pump(const Duration(milliseconds: 80));
+      expect(heartBurst(t), isTrue);
+      await pumpFor(t, 600, step: 50);
+      expect(heartBurst(t), isFalse);
+      expect(heartState(t), 'heart-filled');
+      expect(tvHeartFocused, isTrue);
+      // Short OK again unlikes without a burst.
+      await press(t, LogicalKeyboardKey.select);
+      expect(app.isLiked, isFalse);
+      await t.pump(const Duration(milliseconds: 80));
+      expect(heartBurst(t), isFalse);
+      expect(heartState(t), 'heart');
+      expect(tvControlsShown, isTrue);
       await t.pump(const Duration(seconds: 8));
     },
   );
@@ -1513,7 +1698,7 @@ void main() {
     (t) async {
       await open(t);
       await showControls(t);
-      await press(t, LogicalKeyboardKey.arrowUp);
+      await press(t, LogicalKeyboardKey.arrowDown); // row ↓ → scrubber
       expect(tvScrubberFocused, isTrue);
 
       app.position = 20;
@@ -1565,8 +1750,9 @@ void main() {
     (t) async {
       // Reproduces the TV: the system reports animations disabled, so an
       // AnimationController with the default behaviour would finish at 5 %
-      // duration. The like gate is timer-driven, so a short press can never
-      // like.
+      // duration. The like gate is timer-driven and the overlay / trace
+      // controllers use AnimationBehavior.preserve, so a short press can
+      // never like and the gesture plays at full speed.
       t.binding.platformDispatcher.accessibilityFeaturesTestValue =
           const FakeAccessibilityFeatures(disableAnimations: true);
       addTearDown(
@@ -1585,6 +1771,7 @@ void main() {
       expect(tvLikeProgress, 0);
       expect(heartState(t), 'heart');
       expect(app.isLiked, isFalse);
+      expect(find.byKey(const ValueKey('tv-np-like-overlay')), findsNothing);
       await t.sendKeyUpEvent(LogicalKeyboardKey.select);
       await t.pump();
       expect(app.playing, isTrue);
@@ -1601,45 +1788,61 @@ void main() {
   );
 
   testWidgets(
-    'like gesture: 1 s gate — releasing between 0.55 s and 1 s does nothing; 1.1 s shows the heart trace and cancels on release',
+    'like gesture: 800 ms gate — a release before the gate does nothing; past the gate the overlay traces the big heart (clockwise for liking) and a release cancels',
     (t) async {
       await open(t);
       await showControls(t);
       expect(app.playing, isFalse);
 
-      // 0.8 s hold: past the long-press threshold, before the 1 s gate.
-      await hold(t, LogicalKeyboardKey.select, ms: 800, steps: 8);
+      // 600 ms hold: past the long-press threshold, before the 800 ms gate.
+      await hold(t, LogicalKeyboardKey.select, ms: 600, steps: 6);
       expect(app.isLiked, isFalse);
       expect(app.playing, isFalse); // focused Play/Pause not activated
       expect(tvLikeProgress, 0);
       expect(heartState(t), 'heart');
+      expect(find.byKey(const ValueKey('tv-np-like-overlay')), findsNothing);
 
-      // 0.98 s hold: still inside the gate (nothing visible, no like).
+      // 750 ms hold: still inside the gate (nothing visible, no like).
       await t.sendKeyDownEvent(LogicalKeyboardKey.select);
       await t.pump();
-      await pumpFor(t, 950, step: 50);
+      await pumpFor(t, 750, step: 50);
       expect(tvLikeProgress, 0);
       expect(heartState(t), 'heart');
+      expect(find.byKey(const ValueKey('tv-np-like-overlay')), findsNothing);
       await t.sendKeyUpEvent(LogicalKeyboardKey.select);
       await t.pump();
       expect(app.isLiked, isFalse);
-      expect(app.playing, isFalse);
+      expect(app.playing, isFalse); // 550–800 ms release does nothing
 
-      // 1.1 s hold: the gate passes at 1.0 s (nothing visible during it) and
-      // the heart outline starts tracing bright red over the next 2 s.
+      // Hold past the gate: at 800 ms the overlay starts fading in and the
+      // big heart begins tracing clockwise over the next 2 s.
       await t.sendKeyDownEvent(LogicalKeyboardKey.select);
       await t.pump();
-      await pumpFor(t, 950, step: 50);
+      await pumpFor(t, 750, step: 50);
       expect(tvLikeProgress, 0);
       expect(heartState(t), 'heart');
-      await pumpFor(t, 150, step: 50); // 1.1 s
+      expect(find.byKey(const ValueKey('tv-np-like-overlay')), findsNothing);
+      await pumpFor(t, 150, step: 50); // 900 ms
       expect(tvLikeProgress, greaterThan(0));
-      expect(tvLikeProgress, lessThan(0.15));
-      expect(heartState(t), 'trace');
-      expect(tvLikeFocused, isTrue); // the like fill is running
+      expect(tvLikeProgress, lessThan(0.1));
+      expect(tvLikeFocused, isTrue);
       expect(app.isLiked, isFalse);
-      // No outer ring / frame around the heart: only the heart trace.
+      final ov = find.byKey(const ValueKey('tv-np-like-overlay'));
+      expect(ov, findsOneWidget);
+      expect(tvLikeOverlayAppear, greaterThan(0.3));
+      expect(smallHeartOpacity(t), lessThan(0.7)); // small heart hides
+      final big = overlayHeartPainter(t)!;
+      expect(big.clockwise, isTrue); // liking traces clockwise
+      expect(big.liked, isFalse);
+      expect(big.trace, closeTo(tvLikeProgress, 0.001));
+      expect(big.burst, 0);
+      // No outer ring / frame: the frosted lens is the only BackdropFilter.
       expect(find.byKey(const ValueKey('tv-np-like-ring')), findsNothing);
+      expect(find.byType(BackdropFilter), findsOneWidget);
+      // Fade-in completes: overlay at 1, small heart fully hidden.
+      await pumpFor(t, 150, step: 50); // ~1.05 s
+      expect(tvLikeOverlayAppear, 1.0);
+      expect(smallHeartOpacity(t), 0);
       // Released during the trace: cancelled, no like, no activation.
       await t.sendKeyUpEvent(LogicalKeyboardKey.select);
       await t.pump();
@@ -1648,12 +1851,16 @@ void main() {
       expect(app.playing, isFalse);
       expect(heartState(t), 'heart');
       expect(tvLikeFocused, isFalse);
+      // Overlay fades out (220 ms) and the small heart comes back.
+      await pumpFor(t, 300, step: 50);
+      expect(ov, findsNothing);
+      expect(smallHeartOpacity(t), 1.0);
       await t.pump(const Duration(seconds: 8));
     },
   );
 
   testWidgets(
-    'like gesture: holding 3.2 s (1 s gate + 2 s trace) likes once with a burst and no button activation; holding again unlikes',
+    'like gesture: holding 3.0 s (0.8 s gate + 2 s trace) likes once — overlay shows the solid heart + burst, then fades; holding again unlikes counter-clockwise',
     (t) async {
       await open(t);
       await showControls(t);
@@ -1662,91 +1869,134 @@ void main() {
 
       await t.sendKeyDownEvent(LogicalKeyboardKey.select);
       await t.pump();
-      await pumpFor(t, 1600, step: 50); // gate passed at 1 s, tracing
-      expect(tvLikeProgress, greaterThan(0.05));
+      await pumpFor(t, 1400, step: 50); // gate at 0.8 s, tracing 0.6 s
+      expect(tvLikeProgress, greaterThan(0.2));
       expect(tvLikeProgress, lessThan(0.4));
-      expect(heartState(t), 'trace');
       expect(app.isLiked, isFalse);
-      await pumpFor(t, 1600, step: 50); // 3.2 s → completed at 3.0 s
+      final big0 = overlayHeartPainter(t)!;
+      expect(big0.clockwise, isTrue);
+      expect(big0.liked, isFalse);
+      expect(big0.trace, closeTo(tvLikeProgress, 0.001));
+      expect(find.byKey(const ValueKey('tv-np-like-overlay')), findsOneWidget);
+      expect(smallHeartOpacity(t), 0);
+
+      await pumpFor(t, 1500, step: 50); // 2.9 s → completed at 2.8 s
       expect(app.isLiked, isTrue);
       expect(app.playing, isFalse); // long OK never toggles play
       expect(tvLikeProgress, 0);
-      expect(heartState(t), 'heart-filled'); // solid heart
-      expect(heartBurst(t), isTrue);
+      expect(heartState(t), 'heart-filled'); // small heart solid (hidden now)
+      // Overlay still up for its 350 ms hold: big heart solid + burst.
+      final ov = find.byKey(const ValueKey('tv-np-like-overlay'));
+      expect(ov, findsOneWidget);
+      final big = overlayHeartPainter(t)!;
+      expect(big.liked, isTrue);
+      expect(big.trace, 0);
+      expect(big.burst, greaterThan(0));
+      expect(big.burst, lessThan(1));
       // Releasing afterwards does not activate the focused button either.
       await t.sendKeyUpEvent(LogicalKeyboardKey.select);
       await t.pump();
       expect(app.isLiked, isTrue);
       expect(app.playing, isFalse);
-      await t.pump(const Duration(milliseconds: 700));
+      // After hold (350 ms) + fade (220 ms) the overlay is gone and the small
+      // heart is back (solid, liked), burst finished.
+      await pumpFor(t, 700, step: 50);
+      expect(ov, findsNothing);
+      expect(smallHeartOpacity(t), 1.0);
+      expect(heartState(t), 'heart-filled');
       expect(heartBurst(t), isFalse);
       expect(tvControlsShown, isTrue);
       expect(app.isLiked, isTrue);
 
-      // Liked track: hold again → the bright trace drains, then unlikes, no
-      // burst.
+      // Liked track: hold again → the overlay traces COUNTER-CLOCKWISE, the
+      // solid fill drains, then unlikes without a burst.
       await t.sendKeyDownEvent(LogicalKeyboardKey.select);
       await t.pump();
-      await pumpFor(t, 1700, step: 50);
-      expect(tvLikeProgress, greaterThan(0.05));
-      expect(heartState(t), 'trace'); // draining
+      await pumpFor(t, 1500, step: 50);
+      expect(tvLikeProgress, greaterThan(0.2));
+      expect(tvLikeProgress, lessThan(0.5));
       expect(app.isLiked, isTrue); // not yet toggled
-      await pumpFor(t, 1600, step: 50);
+      final big2 = overlayHeartPainter(t)!;
+      expect(big2.clockwise, isFalse); // unliking → counter-clockwise
+      expect(big2.liked, isTrue);
+      expect(big2.trace, closeTo(tvLikeProgress, 0.001));
+      await pumpFor(t, 1400, step: 50); // 2.9 s → completed at 2.8 s
       expect(app.isLiked, isFalse);
       expect(tvLikeProgress, 0);
       expect(heartState(t), 'heart'); // back to the outline
-      await t.pump(const Duration(milliseconds: 60));
+      await t.pump(const Duration(milliseconds: 200));
       expect(heartBurst(t), isFalse);
       await t.sendKeyUpEvent(LogicalKeyboardKey.select);
       await t.pump();
+      await pumpFor(t, 700, step: 50);
+      expect(find.byKey(const ValueKey('tv-np-like-overlay')), findsNothing);
+      expect(smallHeartOpacity(t), 1.0);
       expect(tvControlsShown, isTrue);
       await t.pump(const Duration(seconds: 8));
     },
   );
 
   testWidgets(
-    'like gesture: also works on the scrubber; cancels on focus change and on Back',
+    'like gesture: also works on the scrubber and on the heart; cancels on focus change, arrow keys and Back',
     (t) async {
       await open(t);
       await showControls(t);
 
-      // On the scrubber: hold OK 3.2 s → likes, focus stays on the line.
-      await press(t, LogicalKeyboardKey.arrowUp);
+      // On the scrubber: hold OK 3.0 s → likes, focus stays on the line.
+      await press(t, LogicalKeyboardKey.arrowDown); // row ↓ → scrubber
       expect(tvScrubberFocused, isTrue);
-      await hold(t, LogicalKeyboardKey.select, ms: 3200, steps: 32);
+      await hold(t, LogicalKeyboardKey.select, ms: 3000, steps: 30);
       expect(app.isLiked, isTrue);
       expect(tvScrubberFocused, isTrue);
       expect(app.playing, isFalse);
       expect(heartState(t), 'heart-filled');
       // Unlike again.
-      await hold(t, LogicalKeyboardKey.select, ms: 3200, steps: 32);
+      await hold(t, LogicalKeyboardKey.select, ms: 3000, steps: 30);
       expect(app.isLiked, isFalse);
       expect(heartState(t), 'heart');
       expect(tvScrubberFocused, isTrue);
       expect(app.playing, isFalse);
 
       // Moving focus mid-hold cancels the gesture and the pending press.
-      await press(t, LogicalKeyboardKey.arrowDown);
+      await press(t, LogicalKeyboardKey.arrowUp); // scrubber ↑ → row
       expect(tvFocusedControl, 'tv-np-play');
       await t.sendKeyDownEvent(LogicalKeyboardKey.select);
       await t.pump();
-      await pumpFor(t, 250, step: 50);
+      await pumpFor(t, 300, step: 50);
       expect(heartState(t), 'heart');
-      await press(t, LogicalKeyboardKey.arrowRight); // play → next
+      await press(t, LogicalKeyboardKey.arrowRight); // play → next (cancels)
       expect(tvFocusedControl, 'tv-np-next');
       await pumpFor(t, 1400, step: 100);
       expect(tvLikeProgress, 0);
       expect(app.isLiked, isFalse);
+      expect(find.byKey(const ValueKey('tv-np-like-overlay')), findsNothing);
       await t.sendKeyUpEvent(LogicalKeyboardKey.select);
       await t.pump();
       // The release did not activate the newly focused Next button either.
       expect(app.index, 0);
       expect(app.playing, isFalse);
 
+      // A direction key mid-trace (past the gate) also cancels the gesture.
+      await t.sendKeyDownEvent(LogicalKeyboardKey.select);
+      await t.pump();
+      await pumpFor(t, 1100, step: 100);
+      expect(tvLikeProgress, greaterThan(0));
+      expect(find.byKey(const ValueKey('tv-np-like-overlay')), findsOneWidget);
+      await press(t, LogicalKeyboardKey.arrowLeft); // cancels; next → play
+      expect(tvFocusedControl, 'tv-np-play');
+      expect(tvLikeProgress, 0);
+      await pumpFor(t, 2500, step: 100); // still physically held: no like
+      expect(app.isLiked, isFalse);
+      expect(find.byKey(const ValueKey('tv-np-like-overlay')), findsNothing);
+      await t.sendKeyUpEvent(LogicalKeyboardKey.select);
+      await t.pump();
+      expect(app.isLiked, isFalse);
+      expect(app.playing, isFalse); // release did not activate any button
+
       // Back mid-hold (in the trace) hides the controls and cancels the like.
       await t.sendKeyDownEvent(LogicalKeyboardKey.select);
       await t.pump();
-      await pumpFor(t, 1300, step: 100);
+      await pumpFor(t, 1100, step: 100);
       expect(tvLikeProgress, greaterThan(0));
       expect(heartState(t), 'trace');
       await t.sendKeyEvent(LogicalKeyboardKey.escape);
@@ -1754,11 +2004,29 @@ void main() {
       expect(tvControlsShown, isFalse);
       await pumpFor(t, 2500, step: 100);
       expect(app.isLiked, isFalse);
+      expect(find.byKey(const ValueKey('tv-np-like-overlay')), findsNothing);
       await t.sendKeyUpEvent(LogicalKeyboardKey.select);
       await t.pump();
       expect(app.isLiked, isFalse);
       expect(tvControlsShown, isFalse);
       await t.pump(const Duration(seconds: 3));
+
+      // From the heart zone: holding OK ≥ 800 ms runs the same gesture.
+      // (Controls hidden + paused: a short OK resumes playback and shows
+      // them, focused on Play/Pause.)
+      await press(t, LogicalKeyboardKey.select);
+      expect(tvControlsShown, isTrue);
+      expect(app.playing, isTrue);
+      await press(t, LogicalKeyboardKey.arrowUp); // row ↑ → heart
+      expect(tvHeartFocused, isTrue);
+      await hold(t, LogicalKeyboardKey.select, ms: 3000, steps: 30);
+      expect(app.isLiked, isTrue);
+      expect(tvHeartFocused, isTrue);
+      expect(app.playing, isTrue); // long OK never toggles play
+      await hold(t, LogicalKeyboardKey.select, ms: 3000, steps: 30);
+      expect(app.isLiked, isFalse);
+      expect(tvHeartFocused, isTrue);
+      await t.pump(const Duration(seconds: 8));
     },
   );
 
@@ -1767,10 +2035,10 @@ void main() {
     (t) async {
       await open(t);
       await showControls(t);
-      // Into the trace (past the 1 s gate), then switch tracks externally.
+      // Into the trace (past the 0.8 s gate), then switch tracks externally.
       await t.sendKeyDownEvent(LogicalKeyboardKey.select);
       await t.pump();
-      await pumpFor(t, 1300, step: 100);
+      await pumpFor(t, 1100, step: 100);
       expect(tvLikeProgress, greaterThan(0));
       app.next();
       await waitLyrics(t);
@@ -1779,6 +2047,9 @@ void main() {
       await t.pump();
       expect(tvLikeProgress, 0);
       expect(tvControlsShown, isTrue);
+      // The overlay fades out (220 ms).
+      await pumpFor(t, 300, step: 50);
+      expect(find.byKey(const ValueKey('tv-np-like-overlay')), findsNothing);
       // Still held on the new track: neither the pending like nor a button
       // activation fires.
       await pumpFor(t, 2500, step: 100);
@@ -2020,12 +2291,15 @@ void main() {
       expect(app.index, 1);
       expect(prev + next + toggles, 0);
 
-      // Long OK: play/pause once (by the page), the global handler is bypassed.
+      // Long OK at rest: the page's like gesture takes it (gate 800 ms) — the
+      // global long-press handler stays bypassed and playback is untouched.
       final before = app.playing;
-      await hold(t, LogicalKeyboardKey.select, ms: 650);
-      expect(app.playing, !before);
+      await hold(t, LogicalKeyboardKey.select, ms: 900);
+      expect(app.playing, before);
+      expect(app.isLiked, isFalse);
       expect(toggles, 0);
       expect(tvControlsShown, isFalse);
+      await pumpFor(t, 400, step: 50); // like overlay fades out
 
       // Long right: still one next, no global long-press next.
       await hold(t, LogicalKeyboardKey.arrowRight, ms: 700);
@@ -2065,9 +2339,13 @@ void main() {
     expect(_text('第二行歌词'), findsOneWidget);
     expect(_text('Line two translated'), findsOneWidget);
     expect(_text('Line three translated'), findsOneWidget);
-    // Top-aligned rest: row 1 is the anchor; rows 2/3 follow below and row 0
-    // (with its translation) is above the top edge, not shown at rest.
-    expect(_text('Line one translated'), findsNothing);
+    // Waterfall rest: row 1 is the anchor; rows 2/3 follow below and row 0
+    // (with its translation) stays built above it.
+    expect(_text('Line one translated'), findsOneWidget);
+    expect(
+      t.getRect(_text('Line one translated')).top,
+      lessThan(t.getRect(_text('第二行歌词')).top),
+    );
     await t.pump(const Duration(seconds: 3));
   });
 
@@ -2371,14 +2649,14 @@ void main() {
     'lyrics: non-current rows are blurred stepwise by distance; at rest the sung line and while picking the picked line stay crisp',
     (t) async {
       await open(t);
-      // Anchor = line 1 (sung): at rest line 0 is above the top edge and not
-      // built; rows 2 (distance 1) and 3 (distance 2) are blurred; the sung
-      // line has no blur wrapper.
+      // Anchor = line 1 (sung): the historical line 0 above it is built too
+      // (borderless waterfall) and blurred; rows 2 and 3 are blurred by
+      // distance; the sung line has no blur wrapper.
       expect(find.byKey(const ValueKey('np-lyric-blur-1')), findsNothing);
-      expect(find.byKey(const ValueKey('np-lyric-blur-0')), findsNothing);
+      expect(find.byKey(const ValueKey('np-lyric-blur-0')), findsOneWidget);
       expect(find.byKey(const ValueKey('np-lyric-blur-2')), findsOneWidget);
       expect(find.byKey(const ValueKey('np-lyric-blur-3')), findsOneWidget);
-      expect(find.byType(ImageFiltered), findsNWidgets(2));
+      expect(find.byType(ImageFiltered), findsNWidgets(3));
       expect(find.byType(BackdropFilter), findsNothing);
       // Stepwise sigma: the nearest rows keep the base level (neighbour size
       // × tvLyricBlurFactor), further rows step ×1.7 / ×2.4 / ×3, capped at
@@ -2393,11 +2671,12 @@ void main() {
         npLyricBlurSigma(2, n, factor: tvLyricBlurFactor),
         closeTo(base * 1.7, 0.0001),
       );
+      // 2.4× the base (≈ 3.08 px at 720p with the 0.85 neighbour) hits the
+      // 3 px cap, so distance 3 and further are all 3.0 px.
       expect(
         npLyricBlurSigma(3, n, factor: tvLyricBlurFactor),
-        closeTo(base * 2.4, 0.0001),
+        closeTo(3.0, 0.0001),
       );
-      // 3× the base (≈ 3.04 px at 720p) hits the 3 px cap.
       expect(
         npLyricBlurSigma(4, n, factor: tvLyricBlurFactor),
         closeTo(3.0, 0.0001),
@@ -2505,14 +2784,15 @@ void main() {
           .whereType<NpBandPainter>()
           .first;
       expect(painter().levels, [0.55, 0.9, 0.4]);
-      // Pause at rest (long OK): the bars settle on the paused pattern.
-      await hold(t, LogicalKeyboardKey.select, ms: 650);
+      // Paused (external): the bars decay to the three rest dots.
+      app.pause();
       await t.pump(const Duration(milliseconds: 300));
       expect(app.playing, isFalse);
       expect(t.widget<NpBandIndicator>(band).playing, isFalse);
       expect(painter().levels, npBandStaticLevels(playing: false));
+      expect(painter().levels, [0.0, 0.0, 0.0]);
       // Resume: the pattern is back.
-      await hold(t, LogicalKeyboardKey.select, ms: 650);
+      app.play();
       await t.pump(const Duration(milliseconds: 300));
       expect(app.playing, isTrue);
       expect(painter().levels, [0.55, 0.9, 0.4]);
@@ -2521,7 +2801,7 @@ void main() {
   );
 
   testWidgets(
-    'exit hint: long OK at rest clears it; the page hides it as soon as tvExitHint is cleared',
+    'exit hint: the like gesture at rest clears it; the page hides it as soon as tvExitHint is cleared',
     (t) async {
       await open(t);
       showTvExitHint();
@@ -2529,12 +2809,22 @@ void main() {
       expect(tvExitHintShown, isTrue);
       expect(find.byKey(const ValueKey('tv-np-exit-hint')), findsOneWidget);
 
-      // Long OK at rest = quick play/pause: any other action dismisses the hint.
+      // 650 ms at rest does nothing (long OK no longer toggles play/pause):
+      // the hint stays.
       await hold(t, LogicalKeyboardKey.select, ms: 650);
-      expect(app.playing, isFalse);
+      expect(app.playing, isTrue);
+      expect(tvExitHintShown, isTrue);
+      expect(tvControlsShown, isFalse);
+
+      // Holding past the 800 ms gate starts the like gesture: any other
+      // action dismisses the hint.
+      await hold(t, LogicalKeyboardKey.select, ms: 900);
+      expect(app.isLiked, isFalse);
+      expect(app.playing, isTrue);
       expect(tvControlsShown, isFalse);
       expect(tvExitHintShown, isFalse);
       expect(find.byKey(const ValueKey('tv-np-exit-hint')), findsNothing);
+      await pumpFor(t, 400, step: 50); // like overlay fades out
 
       // The page only renders tvExitHint: main clearing it (3 s window
       // expired) removes the hint immediately.

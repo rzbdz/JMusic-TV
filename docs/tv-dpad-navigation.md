@@ -49,6 +49,13 @@ Together this reads clearly stronger than the 3 px `Tap` action ring, so
 labels brighten from faint to full ink inside the block. `Segmented` keeps
 its white sliding knob (the knob slides over 220 ms ease-out).
 
+The Now Playing **heart focus block** (controls shown, UP moved the focus to
+the heart under the title) uses the same language one step smaller: a
+rounded rectangle (radius 10, 6 px padding around the heart) with a 2 px
+accent border (95 %) and an accent tint (16 %), fading in / out over 140 ms
+(`AnimationBehavior.preserve`); there is no block while the heart is not
+focused. It lives in `lib/tv/tv_now_playing.dart` (`tv-np-heart-focus`).
+
 **Action cards (cover cards)** — `TvCardScale` (`lib/ui/tap.dart`): on TV
 cover cards sit slightly smaller while unfocused (scale 0.94) and the focused
 card grows to its full layout size (scale 1.0) — the same "paused cover is
@@ -92,10 +99,11 @@ Now Playing (when open) is the only focusable layer; the browse layer is
 ExcludeFocus'd.
 ```
 
-**Rail (left tool nav)** — the TV rail is, top to bottom: the ♫ logo badge
-(48×48 at a 16 px top inset, the same tile as the tabs, centred in the 72 px
-rail column above the 40×40 avatar — the desktop/phone rail keeps its
-original logo position), the Now Playing cover
+**Rail (left tool nav)** — the TV rail is, top to bottom: the ♫ logo
+(48×48 at a 16 px top inset, centred in the 72 px rail column above the
+40×40 avatar — on TV the logo has **no background tile**: only the enlarged
+30 px accent ♫ glyph, so it never reads as a selectable button; the
+desktop/phone rail keeps its rounded-square badge), the Now Playing cover
 (48×48, only while there is a queue), the tab list, and the avatar at the
 bottom (40×40, 24 px bottom inset).
 
@@ -113,15 +121,26 @@ bottom (40×40, 24 px bottom inset).
     tab (Home).
   - DOWN from Settings (the bottom tab) focuses the avatar; UP returns to
     the bar on the active tab (Settings).
-  - Deterministic wrap: UP at the top of the rail when there is no cover
-    wraps to the bottom (the avatar); DOWN from the avatar wraps back to the
-    top (the cover, or the bar without one). The ends never jump into the page.
+  - **No wrap — hit-the-wall bounce**: the rail never loops. When a move has
+    no neighbour (UP on the Now Playing cover, DOWN on the avatar, or the
+    tab bar's first/last tab when there is no cover/avatar neighbour) focus
+    stays put and the focused item plays a short edge bounce (`TvEdgeBounce`,
+    `lib/ui/edge_bounce.dart`: 240 ms — 6 px toward the wall over 80 ms
+    ease-out, then elastic-out back to rest, `AnimationBehavior.preserve`).
+    UP at the top nudges the item down, DOWN at the bottom nudges it up. The
+    ends never jump into the page.
 - LEFT from the first control of any content row → the rail's tab bar (the
   active tab), never the cover or avatar at the same height.
-- RIGHT from the rail → content's remembered control (the one that held the
-  focus before LEFT went to the rail), or the first real control when the
-  page has none remembered yet — never a geometric jump to whatever sits to
-  the right of the rail bar.
+- RIGHT from the rail → on `/library*` pages it goes to the page's **top
+  header row first** — the `歌曲 | 专辑 | 歌单 | 艺人` tab bar
+  (`TvPageSectionsScope.latest` row 0, enabled by
+  `TvShellRegions.railEnterTopRow`), so selecting 音乐库 and pressing RIGHT
+  lands on the tabs instead of an album card (DOWN then walks the sort row
+  and the content as usual). On every other page RIGHT returns to the
+  content's remembered control (the one that held the focus before LEFT went
+  to the rail), or the first real control when the page has none remembered
+  yet — never a geometric jump to whatever sits to the right of the rail
+  bar.
 - Switching tabs on the rail starts a fresh back stack on TV: the rail tabs
   are peers, not history. Previously visited tabs are not left behind Back,
   so Back on Home always reaches the home rule (open Now Playing + the

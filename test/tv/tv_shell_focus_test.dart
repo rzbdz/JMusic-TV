@@ -15,6 +15,7 @@ import 'package:yesplaymusic/state.dart';
 import 'package:yesplaymusic/tv.dart';
 import 'package:yesplaymusic/tv/tv_shell_focus.dart';
 import 'package:yesplaymusic/ui.dart' show Tap, TvFocusSelectBar;
+import 'package:yesplaymusic/ui/edge_bounce.dart';
 
 import '../pages/pages_smoke_test.dart' show appFor, prepareEnv;
 
@@ -142,11 +143,53 @@ void main() {
     }
     expect(_focusedKey(), 'rail-now');
 
-    // UP at the top of the rail wraps to the bottom (the avatar); DOWN wraps
-    // back to the cover.
-    await _press(t, LogicalKeyboardKey.arrowUp);
-    expect(_focusedKey(), 'sidebar-avatar');
+    // UP at the top of the rail does NOT wrap to the bottom (the avatar): the
+    // cover bounces off the wall (displaced DOWN, +y, then springs back to
+    // rest) and keeps the focus.
+    final coverBounce = t.state<TvEdgeBounceState>(
+      find.ancestor(
+        of: find.byKey(const ValueKey('rail-now')),
+        matching: find.byType(TvEdgeBounce),
+      ),
+    );
+    final bounces = coverBounce.bounceCount;
+    final coverTop = t.getRect(find.byKey(const ValueKey('rail-now'))).top;
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await t.pump(); // the ticker starts on this frame
+    await t.pump(const Duration(milliseconds: 60));
+    expect(_focusedKey(), 'rail-now');
+    expect(_focusIn<Rail>(), isTrue);
+    expect(coverBounce.bounceCount, bounces + 1);
+    expect(coverBounce.isBouncing, isTrue);
+    expect(coverBounce.displacement.dy, greaterThan(1));
+    final tr = t.widget<Transform>(
+      find.descendant(
+        of: find.ancestor(
+          of: find.byKey(const ValueKey('rail-now')),
+          matching: find.byType(TvEdgeBounce),
+        ),
+        matching: find.byKey(TvEdgeBounce.transformKey),
+      ),
+    );
+    expect(tr.transform.getTranslation().y, greaterThan(1));
+    expect(
+      t.getRect(find.byKey(const ValueKey('rail-now'))).top,
+      greaterThan(coverTop + 1),
+    );
+    await t.pump(const Duration(milliseconds: 250));
+    expect(coverBounce.isBouncing, isFalse);
+    expect(coverBounce.displacement, Offset.zero);
+    expect(
+      t.getRect(find.byKey(const ValueKey('rail-now'))).top,
+      closeTo(coverTop, 0.01),
+    );
+    expect(_focusedKey(), 'rail-now');
+
+    // DOWN returns to the tab bar on Home, UP goes back to the cover.
     await _press(t, LogicalKeyboardKey.arrowDown);
+    expect(_focusIn<Rail>(), isTrue, reason: 'focused: ${_focusedKey()}');
+    expect(_focusedKey(), isNull);
+    await _press(t, LogicalKeyboardKey.arrowUp);
     expect(_focusedKey(), 'rail-now');
 
     // OK opens Now Playing and the overlay takes the focus.

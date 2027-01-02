@@ -29,6 +29,7 @@ import 'theme.dart';
 import 'tv.dart';
 import 'tv/tv_shell_focus.dart';
 import 'ui.dart';
+import 'ui/edge_bounce.dart';
 import 'updater.dart';
 
 const _window = MethodChannel('yesplaymusic/window');
@@ -668,7 +669,13 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
       actions: tvLayout
           ? <Type, Action<Intent>>{
               DirectionalFocusIntent: TvShellFocusAction(
-                TvShellRegions(rail: _railScope, content: _contentScope),
+                TvShellRegions(
+                  rail: _railScope,
+                  content: _contentScope,
+                  // Library pages: RIGHT from the rail lands on the header tab
+                  // row (歌曲 | 专辑 | 歌单 | 艺人) first.
+                  railEnterTopRow: app.path.startsWith('/library'),
+                ),
               ),
             }
           : const <Type, Action<Intent>>{},
@@ -1217,18 +1224,17 @@ class Rail extends StatelessWidget {
     final l = context.l10n;
     bool on(String p) => path.startsWith(p);
     // TV: a bold music note in the theme accent colour (Apple Music style)
-    // instead of the app logo. Desktop/phone keep the logo badge.
+    // instead of the app logo, with no tile behind it: it is a brand mark, not
+    // a control (not focusable, not selectable). Desktop/phone keep the logo
+    // badge.
     final logo = Container(
       key: const ValueKey('rail-logo'),
       width: tvLayout ? 48 : 40,
       height: tvLayout ? 48 : 40,
       alignment: Alignment.center,
-      decoration: squircle(
-        tvLayout ? 16 : 14,
-        color: tvLayout ? accent.withValues(alpha: 0.16) : P.ink,
-      ),
+      decoration: tvLayout ? null : squircle(14, color: P.ink),
       child: tvLayout
-          ? Ico('music', size: 26, color: accent)
+          ? Ico('music', size: 30, color: accent)
           : Image.asset(
               'assets/icons/png/24/logo.png',
               width: 22,
@@ -1285,13 +1291,18 @@ class Rail extends StatelessWidget {
                   const SizedBox(height: 16),
                   logo,
                   const SizedBox(height: 16),
+                  // Each rail focus stop sits in a [TvEdgeBounce]: at the top
+                  // (UP) or bottom (DOWN) of the rail the shell bounces the
+                  // focused control off the wall instead of wrapping around.
                   if (app.hasQueue) ...[
-                    const RailNowCover(),
+                    const TvEdgeBounce(child: RailNowCover()),
                     const SizedBox(height: 16),
                   ],
-                  Expanded(child: _RailSelectBar(tabs: tabs)),
+                  Expanded(
+                    child: TvEdgeBounce(child: _RailSelectBar(tabs: tabs)),
+                  ),
                   const SizedBox(height: 12),
-                  const _Avatar(),
+                  const TvEdgeBounce(child: _Avatar()),
                   const SizedBox(height: 24),
                 ],
               ),
@@ -1375,8 +1386,8 @@ class _RailTab {
 /// the same small-radius focus block as the horizontal Navigation bars and
 /// the other icons brighten while the bar has focus. When the selection is at
 /// the top / bottom the key is left to the shell: UP at the top reaches the
-/// Now Playing cover above (wrapping to the avatar when there is no cover) and
-/// DOWN at Settings reaches the avatar below (wrapping to the top).
+/// Now Playing cover above (or bounces when there is no cover) and DOWN at
+/// Settings reaches the avatar below (the rail never wraps).
 class _RailSelectBar extends StatelessWidget {
   const _RailSelectBar({required this.tabs});
   final List<_RailTab> tabs;

@@ -659,4 +659,269 @@ void main() {
       expect(edgeInk, greaterThan(0));
     });
   });
+
+  group("npHeartPath clockwise", () {
+    test("has the same silhouette as the default path", () {
+      const rect = Rect.fromLTWH(0, 0, 100, 100);
+      final ccw = npHeartPath(rect);
+      final cw = npHeartPath(rect, clockwise: true);
+      expect(cw.getBounds().left, closeTo(ccw.getBounds().left, 1e-6));
+      expect(cw.getBounds().right, closeTo(ccw.getBounds().right, 1e-6));
+      expect(cw.getBounds().top, closeTo(ccw.getBounds().top, 1e-6));
+      expect(cw.getBounds().bottom, closeTo(ccw.getBounds().bottom, 1e-6));
+      final mCcw = ccw.computeMetrics().toList();
+      final mCw = cw.computeMetrics().toList();
+      expect(mCw, hasLength(1));
+      expect(mCw.first.length, closeTo(mCcw.first.length, 1e-6));
+      // Same inside/outside classification at sample points.
+      for (final p in const [
+        Offset(50, 40),
+        Offset(30, 30),
+        Offset(70, 30),
+        Offset(50, 15),
+        Offset(50, 85),
+        Offset(2, 2),
+        Offset(98, 98),
+        Offset(50, 99),
+        Offset(8, 50),
+        Offset(92, 50),
+      ]) {
+        expect(cw.contains(p), ccw.contains(p), reason: "at $p");
+      }
+    });
+
+    test("is the exact reverse traversal of the default cubics", () {
+      const rect = Rect.fromLTWH(0, 0, 100, 100);
+      final ccw = npHeartPath(rect).computeMetrics().first;
+      final cw = npHeartPath(rect, clockwise: true).computeMetrics().first;
+      expect(cw.length, closeTo(ccw.length, 1e-6));
+      for (final s in [0.0, 0.1, 0.25, 0.4, 0.5, 0.63, 0.8, 0.95, 1.0]) {
+        final a = ccw.getTangentForOffset(ccw.length * s)!.position;
+        final b = cw.getTangentForOffset(cw.length * (1.0 - s))!.position;
+        expect(b.dx, closeTo(a.dx, 0.05), reason: "s=$s dx");
+        expect(b.dy, closeTo(a.dy, 0.05), reason: "s=$s dy");
+      }
+    });
+
+    test("starts at the bottom tip, left side first", () {
+      const rect = Rect.fromLTWH(0, 0, 100, 100);
+      final metric = npHeartPath(rect, clockwise: true).computeMetrics().first;
+      final start = metric.getTangentForOffset(0)!.position;
+      expect(start.dx, closeTo(50, 0.01));
+      expect(start.dy, closeTo(93, 0.01));
+      // Left side first: a point 15% along sits on the left half.
+      final early = metric.getTangentForOffset(metric.length * 0.15)!.position;
+      expect(early.dx, lessThan(50));
+      // Late in the path we are on the right half.
+      final late = metric.getTangentForOffset(metric.length * 0.8)!.position;
+      expect(late.dx, greaterThan(50));
+    });
+  });
+
+  group("trace direction (clockwise)", () {
+    test("early clockwise trace is on the LEFT half, counter-clockwise RIGHT",
+        () async {
+      const size = 64.0;
+      const centre = 16 + 32.0; // canvas centre x
+
+      Future<({double meanX, int count})> traceStats({
+        required bool clockwise,
+        double trace = 0.15,
+        bool liked = false,
+      }) async {
+        final at = await _render(
+          NpHeartPainter(
+            size: size,
+            liked: liked,
+            trace: trace,
+            clockwise: clockwise,
+          ),
+          canvasSize: 96,
+          ox: 16,
+          oy: 16,
+        );
+        var sum = 0.0;
+        var n = 0;
+        for (var y = 0; y < 96; y++) {
+          for (var x = 0; x < 96; x++) {
+            if (!_isBrightFillRed(at(x, y))) continue;
+            sum += x + 0.5;
+            n++;
+          }
+        }
+        return (meanX: n == 0 ? double.nan : sum / n, count: n);
+      }
+
+      final cw = await traceStats(clockwise: true);
+      final ccw = await traceStats(clockwise: false);
+      expect(cw.count, greaterThan(10));
+      expect(ccw.count, greaterThan(10));
+
+      // Clockwise starts up the left side → bright pixels left of centre.
+      expect(cw.meanX, lessThan(centre - 3.0));
+      // Counter-clockwise starts up the right side → right of centre.
+      expect(ccw.meanX, greaterThan(centre + 3.0));
+      // The two early traces mirror each other around the heart axis.
+      expect((cw.meanX + ccw.meanX) / 2, closeTo(centre, 2.0));
+
+      // Side counts: no bright stroke pixels on the opposite side at 15%.
+      Future<({int left, int right})> sides(bool clockwise) async {
+        final at = await _render(
+          NpHeartPainter(
+            size: size,
+            liked: false,
+            trace: 0.15,
+            clockwise: clockwise,
+          ),
+          canvasSize: 96,
+          ox: 16,
+          oy: 16,
+        );
+        var left = 0, right = 0;
+        for (var y = 0; y < 96; y++) {
+          for (var x = 0; x < 96; x++) {
+            if (!_isBrightFillRed(at(x, y))) continue;
+            final dx = x + 0.5 - centre;
+            // The round stroke cap bleeds ~half the trace width (~2.3 px)
+            // past the bottom tip, so ignore a 3 px band around the axis.
+            if (dx < -3.0) left++;
+            if (dx > 3.0) right++;
+          }
+        }
+        return (left: left, right: right);
+      }
+
+      final cwSides = await sides(true);
+      final ccwSides = await sides(false);
+      expect(cwSides.left, greaterThan(10));
+      expect(cwSides.right, 0);
+      expect(ccwSides.right, greaterThan(10));
+      expect(ccwSides.left, 0);
+    });
+
+    test("clockwise trace still fills the heart and lights the same amount",
+        () async {
+      const size = 64.0;
+      Future<int> bright(bool clockwise, double t) async {
+        final at = await _render(
+          NpHeartPainter(
+            size: size,
+            liked: false,
+            trace: t,
+            clockwise: clockwise,
+          ),
+          canvasSize: 96,
+          ox: 16,
+          oy: 16,
+        );
+        return _count(at, 96, 96, _isBrightFillRed);
+      }
+
+      expect(await bright(true, 0.0), 0);
+      final b25 = await bright(true, 0.25);
+      final b50 = await bright(true, 0.5);
+      final b100 = await bright(true, 1.0);
+      expect(b25, greaterThan(0));
+      expect(b50, greaterThan(b25));
+      expect(b100, greaterThan(b50));
+      expect(b100, closeTo(await bright(false, 1.0), 3));
+    });
+
+    test("unliking drain with clockwise: false traces counter-clockwise",
+        () async {
+      const size = 64.0;
+      final at = await _render(
+        const NpHeartPainter(
+          size: size,
+          liked: true,
+          trace: 0.15,
+          clockwise: false,
+        ),
+        canvasSize: 96,
+        ox: 16,
+        oy: 16,
+      );
+      // The drain trace is #FF2442 at alpha (1 - t) ≈ 0.85; over the fading
+      // solid the still-bright pixels sit on the right half early on.
+      var right = 0, left = 0;
+      for (var y = 0; y < 96; y++) {
+        for (var x = 0; x < 96; x++) {
+          final p = at(x, y);
+          if (!(p.a >= 150 && p.r >= 250 && p.g <= 55 && p.b <= 73)) continue;
+          // Only count pixels outside the translucent solid (the solid is
+          // #F42850, b = 80, so the filter above already excludes it).
+          // 3 px band around the axis for the round cap at the tip.
+          if (x + 0.5 > 16 + 32 + 3.0) right++;
+          if (x + 0.5 < 16 + 32 - 3.0) left++;
+        }
+      }
+      expect(right, greaterThan(10));
+      expect(left, 0);
+      // At trace=1 the drain is complete regardless of direction.
+      final at1 = await _render(
+        const NpHeartPainter(
+          size: size,
+          liked: true,
+          trace: 1.0,
+          clockwise: false,
+        ),
+        canvasSize: 96,
+        ox: 16,
+        oy: 16,
+      );
+      expect(_count(at1, 96, 96, _isBrightFillRed), 0);
+    });
+  });
+
+  group("clockwise plumbing", () {
+    test("shouldRepaint when clockwise changes", () {
+      const a = NpHeartPainter(size: 32.0, liked: false, trace: 0.2);
+      const b = NpHeartPainter(
+        size: 32.0,
+        liked: false,
+        trace: 0.2,
+        clockwise: true,
+      );
+      expect(a.clockwise, isFalse);
+      expect(b.clockwise, isTrue);
+      expect(a.shouldRepaint(b), isTrue);
+      expect(
+        b.shouldRepaint(
+          const NpHeartPainter(
+            size: 32.0,
+            liked: false,
+            trace: 0.2,
+            clockwise: true,
+          ),
+        ),
+        isFalse,
+      );
+    });
+
+    testWidgets("NpHeart forwards clockwise (default false)", (tester) async {
+      await tester.pumpWidget(
+        const Directionality(
+          textDirection: TextDirection.ltr,
+          child: Center(child: NpHeart(size: 32, liked: false)),
+        ),
+      );
+      var painter = tester
+          .widget<CustomPaint>(find.byKey(const ValueKey("np-heart-paint")))
+          .painter! as NpHeartPainter;
+      expect(painter.clockwise, isFalse);
+
+      await tester.pumpWidget(
+        const Directionality(
+          textDirection: TextDirection.ltr,
+          child: Center(
+            child: NpHeart(size: 32, liked: false, clockwise: true),
+          ),
+        ),
+      );
+      painter = tester
+          .widget<CustomPaint>(find.byKey(const ValueKey("np-heart-paint")))
+          .painter! as NpHeartPainter;
+      expect(painter.clockwise, isTrue);
+    });
+  });
 }

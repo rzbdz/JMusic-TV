@@ -31,8 +31,10 @@ import 'package:yesplaymusic/shell.dart';
 import 'package:yesplaymusic/tv_input.dart' show installTvInput;
 import 'package:yesplaymusic/state.dart';
 import 'package:yesplaymusic/tv.dart';
+import 'package:yesplaymusic/ui/edge_bounce.dart';
 import 'package:yesplaymusic/ui.dart'
-    show BackBtn, PlayPill, Tap, TextTabs, TvFocusSelectHighlight;
+    show BackBtn, Ico, PlayPill, Tap, TextTabs, TvFocusSelectBar,
+        TvFocusSelectHighlight;
 
 import '../pages/pages_smoke_test.dart' show appFor, prepareEnv;
 
@@ -304,6 +306,30 @@ Rect? _focusedRect() {
   return ro.localToGlobal(Offset.zero) & ro.size;
 }
 
+/// The [TvEdgeBounce] wrapping the rail stop that contains [key].
+TvEdgeBounceState _bounceOf(WidgetTester t, String key) =>
+    t.state<TvEdgeBounceState>(
+      find.ancestor(
+        of: find.byKey(ValueKey(key)),
+        matching: find.byType(TvEdgeBounce),
+      ),
+    );
+
+/// The y translation of the [TvEdgeBounce] transform around [key].
+double _bounceY(WidgetTester t, String key) => t
+    .widget<Transform>(
+      find.descendant(
+        of: find.ancestor(
+          of: find.byKey(ValueKey(key)),
+          matching: find.byType(TvEdgeBounce),
+        ),
+        matching: find.byKey(TvEdgeBounce.transformKey),
+      ),
+    )
+    .transform
+    .getTranslation()
+    .y;
+
 Future<void> _frames(WidgetTester t, [int n = 12]) async {
   for (var i = 0; i < n; i++) {
     await t.pump(const Duration(milliseconds: 50));
@@ -455,9 +481,21 @@ void main() {
       );
       expect(sortBlock.bottom, lessThanOrEqualTo(172));
 
-      // Launch focus sits on the rail; RIGHT enters the page content.
+      // Launch focus sits on the rail; RIGHT enters the page at the top header
+      // tab row (row 0), not at the remembered content control.
       expect(_focusIn<Rail>(), isTrue);
       await _press(t, LogicalKeyboardKey.arrowRight);
+      expect(_focusIn<LineTabs>(), isTrue, reason: 'focus: ${_focusedKey()}');
+      expect(_focusIn<TextTabs>(), isFalse);
+      expect(_inContent(), isFalse);
+      final tabBar = FocusManager.instance.primaryFocus;
+      expect(t.widget<LineTabs>(find.byType(LineTabs)).selected, 1); // 专辑
+      // DOWN walks the header: tab row -> sort/filter row -> content.
+      await _press(t, LogicalKeyboardKey.arrowDown);
+      expect(_focusIn<TextTabs>(), isTrue, reason: 'focus: ${_focusedKey()}');
+      expect(_focusIn<LineTabs>(), isFalse);
+      expect(identical(FocusManager.instance.primaryFocus, tabBar), isFalse);
+      await _press(t, LogicalKeyboardKey.arrowDown);
       expect(_inContent(), isTrue, reason: 'focus: ${_focusedKey()}');
       expect(_focusIn<LineTabs>(), isFalse);
       expect(_focusIn<TextTabs>(), isFalse);
@@ -771,8 +809,16 @@ void main() {
       expect(_focusIn<Rail>(), isTrue);
       expect(shelfScale(), closeTo(0.94, 0.001));
 
-      // RIGHT from the rail enters the shelf: it grows to full size.
+      // RIGHT from the rail lands on the top header tab row (row 0); DOWN
+      // walks to the sort row, then into the shelf: it grows to full size.
       await _press(t, LogicalKeyboardKey.arrowRight);
+      expect(_focusIn<LineTabs>(), isTrue, reason: 'focus: ${_focusedKey()}');
+      expect(_inContent(), isFalse);
+      await settle();
+      expect(shelfScale(), closeTo(0.94, 0.001));
+      await _press(t, LogicalKeyboardKey.arrowDown);
+      expect(_focusIn<TextTabs>(), isTrue, reason: 'focus: ${_focusedKey()}');
+      await _press(t, LogicalKeyboardKey.arrowDown);
       expect(_inContent(), isTrue, reason: 'focus: ${_focusedKey()}');
       expect(_focusIn<LineTabs>(), isFalse);
       expect(_focusIn<TextTabs>(), isFalse);
@@ -804,12 +850,12 @@ void main() {
       await _press(t, LogicalKeyboardKey.arrowLeft);
       expect(_focusIn<Rail>(), isTrue, reason: 'focus: ${_focusedKey()}');
 
-      // RIGHT returns to the remembered sort bar; UP to the tab row; DOWN twice
-      // lands on the shelf again and it grows back to full size.
+      // RIGHT on a library page always lands on the top header tab row again
+      // (not on the remembered sort bar); DOWN twice lands on the shelf again
+      // and it grows back to full size.
       await _press(t, LogicalKeyboardKey.arrowRight);
-      expect(_focusIn<TextTabs>(), isTrue, reason: 'focus: ${_focusedKey()}');
-      await _press(t, LogicalKeyboardKey.arrowUp);
       expect(_focusIn<LineTabs>(), isTrue, reason: 'focus: ${_focusedKey()}');
+      expect(_focusIn<TextTabs>(), isFalse);
       await _press(t, LogicalKeyboardKey.arrowDown);
       expect(_focusIn<TextTabs>(), isTrue, reason: 'focus: ${_focusedKey()}');
       await _press(t, LogicalKeyboardKey.arrowDown);
@@ -854,8 +900,12 @@ void main() {
       addTearDown(app.dispose);
       app.replace('/library/albums');
       await boot(t, app);
-      // RIGHT from the rail: the shelf takes the focus.
+      // RIGHT from the rail lands on the tab row; DOWN walks sort -> shelf.
       await _press(t, LogicalKeyboardKey.arrowRight);
+      expect(_focusIn<LineTabs>(), isTrue, reason: 'focus: ${_focusedKey()}');
+      await _press(t, LogicalKeyboardKey.arrowDown);
+      expect(_focusIn<TextTabs>(), isTrue, reason: 'focus: ${_focusedKey()}');
+      await _press(t, LogicalKeyboardKey.arrowDown);
       expect(_inContent(), isTrue, reason: 'focus: ${_focusedKey()}');
       // The remote's OK is `select` (the D-pad centre), not the keyboard's Enter.
       await _press(t, LogicalKeyboardKey.select);
@@ -1473,16 +1523,39 @@ void main() {
       expect(lit('home'), isTrue);
       expect(identical(FocusManager.instance.primaryFocus, bar), isTrue);
 
-      // UP at the top of the tab list leaves the bar: with no queue there is no
-      // cover, so the rail wraps to the bottom (the avatar); DOWN wraps back to
-      // the top (the bar, active tab = Home).
-      await _press(t, LogicalKeyboardKey.arrowUp);
-      expect(_focusedKey(), 'sidebar-avatar');
-      expect(lit('home'), isFalse);
-      await _press(t, LogicalKeyboardKey.arrowDown);
+      // UP at the top of the tab list does NOT wrap to the avatar: with no
+      // queue there is nothing above the bar, so the focus stays on the bar
+      // (Home still active) and the bar bounces off the wall — it moves DOWN
+      // (+y) during the first 80 ms and springs back to rest after 240 ms.
+      final bounce = _bounceOf(t, 'nav-home');
+      final bounces = bounce.bounceCount;
+      final homeTop = t.getRect(find.byKey(const ValueKey('nav-home'))).top;
+      await t.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await t.pump(); // the ticker starts on this frame
+      await t.pump(const Duration(milliseconds: 60));
       expect(_focusIn<Rail>(), isTrue);
       expect(identical(FocusManager.instance.primaryFocus, bar), isTrue);
+      expect(_focusedKey(), isNull);
       expect(lit('home'), isTrue);
+      expect(app.path, '/home');
+      expect(bounce.bounceCount, bounces + 1);
+      expect(bounce.isBouncing, isTrue);
+      expect(bounce.displacement.dy, greaterThan(1));
+      expect(_bounceY(t, 'nav-home'), greaterThan(1));
+      expect(
+        t.getRect(find.byKey(const ValueKey('nav-home'))).top,
+        greaterThan(homeTop + 1),
+        reason: 'the focused bar moves down away from the top wall',
+      );
+      await t.pump(const Duration(milliseconds: 250));
+      expect(bounce.isBouncing, isFalse);
+      expect(bounce.displacement, Offset.zero);
+      expect(_bounceY(t, 'nav-home'), closeTo(0, 0.001));
+      expect(
+        t.getRect(find.byKey(const ValueKey('nav-home'))).top,
+        closeTo(homeTop, 0.01),
+      );
+      expect(identical(FocusManager.instance.primaryFocus, bar), isTrue);
       await t.pump(const Duration(seconds: 1));
       expect(t.takeException(), isNull);
     },
@@ -1896,6 +1969,249 @@ void main() {
       expect(_focusIn<LineTabs>(), isFalse);
       expect(_inContent(), isTrue, reason: 'focus: ${_focusedKey()}');
       await _frames(t, 12);
+      await t.pump(const Duration(seconds: 1));
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'TV rail: no wrap — UP at the top bounces the bar, DOWN on the avatar bounces it up',
+    (t) async {
+      final app = AppState()..clearQueue();
+      addTearDown(app.dispose);
+      app.sources.add(_DemoSource());
+      app.setSource('demo');
+      await boot(t, app);
+      app.go('/home');
+      await _frames(t);
+      expect(app.hasQueue, isFalse);
+      expect(find.byKey(const ValueKey('rail-now')), findsNothing);
+      expect(_focusIn<Rail>(), isTrue, reason: 'focus: ${_focusedKey()}');
+      final bar = FocusManager.instance.primaryFocus;
+
+      // UP at Home: the tab bar is the topmost rail stop. The focus stays on
+      // the bar (never lands on the avatar) and the bar bounces DOWN (+y).
+      final barBounce = _bounceOf(t, 'nav-home');
+      final barCount = barBounce.bounceCount;
+      await t.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await t.pump(); // the ticker starts on this frame
+      await t.pump(const Duration(milliseconds: 60));
+      expect(identical(FocusManager.instance.primaryFocus, bar), isTrue);
+      expect(_focusedKey(), isNull, reason: 'not the avatar: $_focusedKey()');
+      expect(barBounce.bounceCount, barCount + 1);
+      expect(barBounce.displacement.dy, greaterThan(1));
+      await t.pump(const Duration(milliseconds: 250));
+      expect(barBounce.displacement, Offset.zero);
+      expect(identical(FocusManager.instance.primaryFocus, bar), isTrue);
+
+      // Walk down the tabs to Settings, then DOWN leaves the bar for the
+      // avatar (a natural neighbour).
+      for (var i = 0; i < 4; i++) {
+        await _press(t, LogicalKeyboardKey.arrowDown);
+      }
+      expect(app.path, '/settings');
+      await _press(t, LogicalKeyboardKey.arrowDown);
+      expect(_focusedKey(), 'sidebar-avatar');
+      final avatar = FocusManager.instance.primaryFocus;
+      final avatarBounce = _bounceOf(t, 'sidebar-avatar');
+      final avatarCount = avatarBounce.bounceCount;
+      final avatarTop = t
+          .getRect(find.byKey(const ValueKey('sidebar-avatar')))
+          .top;
+
+      // DOWN on the avatar (the bottommost rail stop): no wrap to the cover
+      // or the tabs. The focus stays on the avatar and it bounces UP (−y).
+      await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await t.pump(); // the ticker starts on this frame
+      await t.pump(const Duration(milliseconds: 60));
+      expect(identical(FocusManager.instance.primaryFocus, avatar), isTrue);
+      expect(_focusedKey(), 'sidebar-avatar');
+      expect(avatarBounce.bounceCount, avatarCount + 1);
+      expect(avatarBounce.isBouncing, isTrue);
+      expect(avatarBounce.displacement.dy, lessThan(-1));
+      expect(_bounceY(t, 'sidebar-avatar'), lessThan(-1));
+      expect(
+        t.getRect(find.byKey(const ValueKey('sidebar-avatar'))).top,
+        lessThan(avatarTop - 1),
+        reason: 'the avatar moves up away from the bottom wall',
+      );
+      await t.pump(const Duration(milliseconds: 250));
+      expect(avatarBounce.isBouncing, isFalse);
+      expect(avatarBounce.displacement, Offset.zero);
+      expect(_bounceY(t, 'sidebar-avatar'), closeTo(0, 0.001));
+      expect(
+        t.getRect(find.byKey(const ValueKey('sidebar-avatar'))).top,
+        closeTo(avatarTop, 0.01),
+      );
+      expect(identical(FocusManager.instance.primaryFocus, avatar), isTrue);
+      expect(app.path, '/settings');
+
+      // UP from the avatar returns to the tab bar (Settings) — no wrap either.
+      await _press(t, LogicalKeyboardKey.arrowUp);
+      expect(identical(FocusManager.instance.primaryFocus, bar), isTrue);
+      await t.pump(const Duration(seconds: 1));
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'TV rail: UP on the Now Playing cover bounces it down and keeps the focus',
+    (t) async {
+      final app = AppState()..clearQueue();
+      addTearDown(app.dispose);
+      app.sources.add(_DemoSource());
+      app.setSource('demo');
+      await boot(t, app);
+      app.go('/home');
+      await _frames(t);
+      app.queue = [_track('a')];
+      app.notifyListeners();
+      await _frames(t);
+      final bar = FocusManager.instance.primaryFocus;
+      expect(_focusIn<Rail>(), isTrue);
+      // UP from Home reaches the cover (natural neighbour above the tab bar).
+      await _press(t, LogicalKeyboardKey.arrowUp);
+      expect(_focusedKey(), 'rail-now');
+      final cover = FocusManager.instance.primaryFocus;
+      final bounce = _bounceOf(t, 'rail-now');
+      final count = bounce.bounceCount;
+      final coverTop = t.getRect(find.byKey(const ValueKey('rail-now'))).top;
+
+      // UP on the cover (the topmost rail stop): the focus stays on the cover
+      // (no wrap to the avatar) and the cover bounces DOWN (+y).
+      await t.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await t.pump(); // the ticker starts on this frame
+      await t.pump(const Duration(milliseconds: 60));
+      expect(identical(FocusManager.instance.primaryFocus, cover), isTrue);
+      expect(_focusedKey(), 'rail-now');
+      expect(bounce.bounceCount, count + 1);
+      expect(bounce.displacement.dy, greaterThan(1));
+      expect(_bounceY(t, 'rail-now'), greaterThan(1));
+      expect(
+        t.getRect(find.byKey(const ValueKey('rail-now'))).top,
+        greaterThan(coverTop + 1),
+      );
+      await t.pump(const Duration(milliseconds: 250));
+      expect(bounce.isBouncing, isFalse);
+      expect(bounce.displacement, Offset.zero);
+      expect(_bounceY(t, 'rail-now'), closeTo(0, 0.001));
+      expect(identical(FocusManager.instance.primaryFocus, cover), isTrue);
+
+      // DOWN from the cover returns to the tab bar on Home (natural neighbour).
+      await _press(t, LogicalKeyboardKey.arrowDown);
+      expect(identical(FocusManager.instance.primaryFocus, bar), isTrue);
+      expect(app.path, '/home');
+      await t.pump(const Duration(seconds: 1));
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'TV library: RIGHT from the rail lands on the top header tab row, not the content',
+    (t) async {
+      final app = libraryApp();
+      addTearDown(app.dispose);
+      app.pluginsLoaded = true;
+      app.replace('/library/albums');
+      await boot(t, app);
+      expect(_focusIn<Rail>(), isTrue);
+
+      // Enter the content once so the page has a remembered content control,
+      // then LEFT back to the rail.
+      // ignore: avoid_print
+      await _enterContent(t);
+      // ignore: avoid_print
+      expect(_inContent(), isTrue, reason: 'focus: ${_focusedKey()}');
+      final remembered = FocusManager.instance.primaryFocus;
+      await _pressUntil(
+        t,
+        LogicalKeyboardKey.arrowLeft,
+        () => _focusIn<Rail>(),
+        max: 8,
+      );
+      expect(_focusIn<Rail>(), isTrue, reason: 'focus: ${_focusedKey()}');
+
+      // RIGHT: the top header tab row (歌曲 | 专辑 | 歌单 | 艺人), NOT the
+      // remembered content control.
+      await _press(t, LogicalKeyboardKey.arrowRight);
+      expect(_focusIn<LineTabs>(), isTrue, reason: 'focus: ${_focusedKey()}');
+      expect(_focusIn<TextTabs>(), isFalse);
+      expect(_inContent(), isFalse);
+      expect(identical(FocusManager.instance.primaryFocus, remembered), isFalse);
+      final tabs = t.widget<LineTabs>(find.byType(LineTabs));
+      expect(tabs.items.map((e) => e.$1).toList(), ['歌曲', '专辑', '歌单', '艺人']);
+      expect(tabs.selected, 1, reason: '专辑: the current tab');
+      final tabBar = FocusManager.instance.primaryFocus;
+
+      // RIGHT on the tab row switches tabs at once (focus = select) and keeps
+      // the focus on the bar; the content below follows.
+      await _press(t, LogicalKeyboardKey.arrowRight);
+      expect(t.widget<LineTabs>(find.byType(LineTabs)).selected, 2);
+      expect(app.path, '/library/playlists');
+      expect(identical(FocusManager.instance.primaryFocus, tabBar), isTrue);
+
+      // DOWN walks the header: tab row -> sort/filter row -> content.
+      await _press(t, LogicalKeyboardKey.arrowDown);
+      expect(_focusIn<TextTabs>(), isTrue, reason: 'focus: ${_focusedKey()}');
+      await _press(t, LogicalKeyboardKey.arrowDown);
+      expect(_inContent(), isTrue, reason: 'focus: ${_focusedKey()}');
+      // UP climbs back: content -> sort/filter row -> tab row.
+      await _press(t, LogicalKeyboardKey.arrowUp);
+      expect(_focusIn<TextTabs>(), isTrue, reason: 'focus: ${_focusedKey()}');
+      await _press(t, LogicalKeyboardKey.arrowUp);
+      expect(_focusIn<LineTabs>(), isTrue, reason: 'focus: ${_focusedKey()}');
+      await t.pump(const Duration(seconds: 1));
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'TV rail logo: no tile behind the music note on TV; icon enlarged, not focusable',
+    (t) async {
+      final app = AppState()..clearQueue();
+      addTearDown(app.dispose);
+      app.sources.add(_DemoSource());
+      app.setSource('demo');
+      await boot(t, app);
+      final logo = t.widget<Container>(find.byKey(const ValueKey('rail-logo')));
+      expect(logo.decoration, isNull, reason: 'no tile/background on TV');
+      // Still the same 48×48 box at the top of the rail.
+      final rect = t.getRect(find.byKey(const ValueKey('rail-logo')));
+      expect(rect.size, const Size(48, 48));
+      // The music note is enlarged.
+      final ico = t.widget<Ico>(
+        find.descendant(
+          of: find.byKey(const ValueKey('rail-logo')),
+          matching: find.byType(Ico),
+        ),
+      );
+      expect(ico.name, 'music');
+      expect(ico.size, greaterThanOrEqualTo(30));
+      // Not focusable: UP from the tab bar top never lands on the logo, and the
+      // logo is not wrapped in a focusable Tap.
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('rail-logo')),
+          matching: find.byType(Focus),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.ancestor(
+          of: find.byKey(const ValueKey('rail-logo')),
+          matching: find.byType(TvFocusSelectBar),
+        ),
+        findsNothing,
+        reason: 'the logo is not part of the rail focus-select bar',
+      );
+      expect(
+        find.ancestor(
+          of: find.byKey(const ValueKey('rail-logo')),
+          matching: find.byType(Tap),
+        ),
+        findsNothing,
+        reason: 'the logo is not a focusable Tap stop',
+      );
       await t.pump(const Duration(seconds: 1));
       expect(t.takeException(), isNull);
     },
