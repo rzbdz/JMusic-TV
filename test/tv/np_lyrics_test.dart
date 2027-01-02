@@ -203,13 +203,13 @@ void main() {
     final a6 = _mainStyle(tester, 6).color!.a;
     final a7 = _mainStyle(tester, 7).color!.a;
     expect(a4, closeTo(0.96, 0.01));
-    expect(a5, closeTo(0.36, 0.01));
-    expect(a6, closeTo(0.28, 0.01));
-    expect(a7, closeTo(0.23, 0.01));
+    expect(a5, closeTo(0.40, 0.01));
+    expect(a6, closeTo(0.34, 0.01));
+    expect(a7, closeTo(0.30, 0.01));
     expect(a4 > a5 && a5 > a6 && a6 > a7, isTrue);
-    expect(npLyricRowAlpha(4), closeTo(0.20, 1e-9));
+    expect(npLyricRowAlpha(4), closeTo(0.27, 1e-9));
     expect(npLyricRowAlpha(8), lessThan(npLyricRowAlpha(4)));
-    expect(_mainStyle(tester, 8).color!.a, closeTo(0.20, 0.01));
+    expect(_mainStyle(tester, 8).color!.a, closeTo(0.27, 0.01));
     // Neighbour style: smaller, w700.
     final n = _mainStyle(tester, 5);
     expect(n.fontSize, closeTo(50.4 * 0.67, 0.05));
@@ -221,19 +221,20 @@ void main() {
     expect(s4.fontSize, closeTo(50.4 * 0.70, 0.05));
     expect(s4.color!.a, closeTo(0.70, 0.01));
     expect(s5.color!.a, closeTo(0.40, 0.01));
-    expect(s6.color!.a, closeTo(0.40 * 0.28 / 0.36, 0.02));
+    expect(s6.color!.a, closeTo(0.40 * 0.34 / 0.40, 0.02));
     expect(s5.fontSize, closeTo(50.4 * 0.67 * 0.70, 0.05));
     expect(s4.color!.a > s5.color!.a && s5.color!.a > s6.color!.a, isTrue);
 
     // Pick mode: rows above the picked anchor are visible and dim by
-    // distance (picked 6, singing 4).
+    // distance (picked 6, singing 4). Only the picked line is big and bright;
+    // the still-sung line is a neighbour like any other.
     await _start(tester, rows: _zh, singing: 4, picked: 6);
     expect(find.byKey(const ValueKey('np-lyric-5')), findsOneWidget);
     expect(find.byKey(const ValueKey('np-lyric-3')), findsOneWidget);
-    expect(_mainStyle(tester, 5).color!.a, closeTo(0.36, 0.01));
-    expect(_mainStyle(tester, 4).color!.a, closeTo(0.96, 0.01)); // still singing
-    expect(_mainStyle(tester, 3).color!.a, closeTo(0.23, 0.01)); // distance 3
-    expect(_mainStyle(tester, 7).color!.a, closeTo(0.36, 0.01));
+    expect(_mainStyle(tester, 5).color!.a, closeTo(0.40, 0.01));
+    expect(_mainStyle(tester, 4).color!.a, closeTo(0.34, 0.01)); // distance 2
+    expect(_mainStyle(tester, 3).color!.a, closeTo(0.30, 0.01)); // distance 3
+    expect(_mainStyle(tester, 7).color!.a, closeTo(0.40, 0.01));
   });
 
   testWidgets('non-current rows are blurred, active is crisp, sigma steps by distance', (tester) async {
@@ -285,7 +286,7 @@ void main() {
     expect(npLyricBlurSigma(4, 80.0), 3.0);
   });
 
-  testWidgets('picked row: backdrop, marker, anchor, crisp; singing keeps big style', (tester) async {
+  testWidgets('picked row: backdrop, marker, anchor, crisp; the sung line becomes a neighbour', (tester) async {
     await _start(tester, rows: _zh, singing: 4, picked: 6);
     final viewTop = tester.getTopLeft(find.byKey(_viewKey)).dy;
     // Backdrop + marker exist.
@@ -336,16 +337,21 @@ void main() {
       ),
       findsOneWidget,
     );
-    // The singing line (4) keeps its big style and stays crisp.
+    // The singing line (4) is two rows from the picked anchor (6), so it
+    // drops to the neighbour style, dims and blurs like any other context.
     final singStyle = _mainStyle(tester, 4);
-    expect(singStyle.fontSize, closeTo(NpLyricsView.activeMainSizeFor(720), 0.01));
-    expect(singStyle.color!.a, closeTo(0.96, 0.01));
+    final active = NpLyricsView.activeMainSizeFor(720);
+    expect(
+      singStyle.fontSize,
+      closeTo(active * NpLyricsView.neighbourScale, 0.01),
+    );
+    expect(singStyle.color!.a, closeTo(0.34, 0.01));
     expect(
       find.descendant(
         of: find.byKey(const ValueKey('np-lyric-4')),
         matching: find.byType(ImageFiltered),
       ),
-      findsNothing,
+      findsOneWidget,
     );
   });
 
@@ -522,12 +528,12 @@ void main() {
     expect(pb, lessThan(0.99));
   });
 
-  testWidgets('fade mask stops reflect controlsShown (24% vs 14%, 420 ms)', (tester) async {
+  testWidgets('fade mask stops reflect controlsShown (24% vs 10%, 420 ms)', (tester) async {
     await _start(tester, rows: _zh, singing: 2, controlsShown: false);
     NpLyricsFadeMask mask() => tester.widget<NpLyricsFadeMask>(find.byKey(_fadeKey));
     expect(mask().stops[0], 0.0);
     expect(mask().stops[1], 0.09);
-    expect(mask().stops[2], closeTo(0.86, 1e-9));
+    expect(mask().stops[2], closeTo(0.90, 1e-9));
     expect(mask().stops[3], 1.0);
     expect(find.descendant(of: find.byKey(_fadeKey), matching: find.byType(ShaderMask)),
         findsOneWidget);
@@ -539,7 +545,7 @@ void main() {
     await tester.pumpWidget(_app(rows: _zh, singing: 2, controlsShown: true));
     await tester.pump(const Duration(milliseconds: 210));
     final mid = mask().stops[2];
-    expect(mid, lessThan(0.86));
+    expect(mid, lessThan(0.90));
     expect(mid, greaterThan(0.76));
     await tester.pump(const Duration(milliseconds: 300));
     expect(mask().stops[2], closeTo(0.76, 1e-6));
@@ -548,7 +554,7 @@ void main() {
 
     await tester.pumpWidget(_app(rows: _zh, singing: 2, controlsShown: false));
     await tester.pump(const Duration(milliseconds: 500));
-    expect(mask().stops[2], closeTo(0.86, 1e-6));
+    expect(mask().stops[2], closeTo(0.90, 1e-6));
   });
 
   testWidgets('long rows wrap to multiple lines (no ellipsis until 4 lines)', (tester) async {

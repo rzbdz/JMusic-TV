@@ -54,12 +54,12 @@ class NpLyricRow {
 /// Row opacity for a non-active row at [distance] from the anchor (1 = nearest).
 @visibleForTesting
 double npLyricRowAlpha(int distance) {
-  if (distance <= 1) return 0.36;
-  if (distance == 2) return 0.28;
-  if (distance == 3) return 0.23;
-  if (distance == 4) return 0.20;
-  if (distance == 5) return 0.18;
-  return 0.16;
+  if (distance <= 1) return 0.40;
+  if (distance == 2) return 0.34;
+  if (distance == 3) return 0.30;
+  if (distance == 4) return 0.27;
+  if (distance == 5) return 0.25;
+  return 0.24;
 }
 
 /// Stepwise blur sigma for a row [distance] lines from the anchor.
@@ -171,7 +171,7 @@ class NpLyricsView extends StatefulWidget {
 
   /// Bottom fade with the controls shown / hidden.
   static const double bottomFadeShown = 0.24;
-  static const double bottomFadeHidden = 0.14;
+  static const double bottomFadeHidden = 0.10;
 
   /// Active main text size: `(h * 0.070).clamp(38, 60)` → 50.4 px at 720.
   static double activeMainSizeFor(double h) =>
@@ -533,8 +533,10 @@ class _NpLyricsViewState extends State<NpLyricsView>
     var y = 0.0;
     for (var i = 0; i < rows.length; i++) {
       final row = rows[i];
-      final big = i == anchor || i == w.singing;
+      // While picking, only the picked line is the big, crisp anchor; the
+      // still-sung line drops back to a neighbour so two lines never compete.
       final picked = i == w.picked;
+      final big = i == anchor || (w.picked == null && i == w.singing);
       final mainSize = big ? m.active : m.neighbour;
       final subSize = big ? m.activeSub : m.neighbourSub;
       // The picked row's text starts after the marker + gap (19 px) instead
@@ -562,7 +564,7 @@ class _NpLyricsViewState extends State<NpLyricsView>
         height +=
             NpLyricsView.mainSubGap + _measureHeight(row.sub!, subStyle, textW);
       }
-      final crisp = i == anchor || i == w.singing;
+      final crisp = i == anchor || (w.picked == null && i == w.singing);
       final dist = crisp ? 0 : (i - anchor).abs();
       final alpha = big ? NpLyricsView.activeAlpha : npLyricRowAlpha(dist);
       final subAlpha = big

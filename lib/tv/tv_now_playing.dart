@@ -1058,10 +1058,7 @@ class _TvNowPlayingState extends State<TvNowPlaying>
     // edge: it starts at max(43 % of the width, rest column + gap) and ends
     // (w * 0.065).clamp(52, 80) px from the right edge. It never overlaps
     // the artwork column, and it never moves when the controls appear.
-    final lyricLeft = math.max(
-      w * 0.43,
-      rest.edgeX + rest.slotSize + rest.gap,
-    );
+    final lyricLeft = math.max(w * 0.43, rest.edgeX + rest.slotSize + rest.gap);
     final lyricRight = (w * 0.065).clamp(52.0, 80.0).toDouble();
     // Target cover scale: 1.0 at rest, 0.95 controls shown + playing, 0.91
     // controls shown + paused. NpCoverArt animates to it from the centre
@@ -1093,10 +1090,13 @@ class _TvNowPlayingState extends State<TvNowPlaying>
               sBox = s;
               sContent = s;
             } else {
-              sBox = tvControlsShownScale;
-              sContent =
+              // Paused: the whole column (cover, title, heart) shrinks to
+              // 0.91 together so the title stays flush with the cover; the
+              // control boxes are laid out from the fixed shown box below.
+              sBox =
                   tvControlsShownScale +
                   (tvControlsPausedScale - tvControlsShownScale) * (k - 1.0);
+              sContent = sBox;
             }
             final l = _layoutFor(
               w,
@@ -1183,7 +1183,7 @@ class _TvNowPlayingState extends State<TvNowPlaying>
             _exitHintText(lang),
             (artistSize * 0.9).clamp(16.0, 17.0).toDouble(),
             w: w600,
-            c: wa(0.78),
+            c: wa(0.60),
             lines: 1,
             h: 1.3,
             key: const ValueKey('tv-np-exit-hint'),
@@ -1395,12 +1395,8 @@ class _TvNowPlayingState extends State<TvNowPlaying>
 
     // The keyed wrapper carries the button's id and its unscaled layout box
     // (the focused button scales up past it by 1.07 without moving the row).
-    Widget button(String id, double size, Widget child) => SizedBox(
-      key: ValueKey(id),
-      width: size,
-      height: size,
-      child: child,
-    );
+    Widget button(String id, double size, Widget child) =>
+        SizedBox(key: ValueKey(id), width: size, height: size, child: child);
 
     Widget buttonFor(String id) => switch (id) {
       'tv-np-mode' => button(
@@ -1841,4 +1837,3 @@ class _ArtworkDecelCurve extends Curve {
   @override
   double transformInternal(double t) => 1.0 - math.pow(1.0 - t, 2.4);
 }
-

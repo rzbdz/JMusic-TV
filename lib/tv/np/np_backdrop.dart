@@ -657,7 +657,7 @@ class _NpBackdropState extends State<NpBackdrop>
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
                       stops: <double>[0.65, 1.0],
-                      colors: <Color>[Color(0x00000000), Color(0x73000000)],
+                      colors: <Color>[Color(0x00000000), Color(0x59000000)],
                     ),
                   ),
                 ),

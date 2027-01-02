@@ -213,7 +213,7 @@ class ModesSection extends StatelessWidget {
                   i < (rows.length < perRow ? rows.length : r + perRow);
                   i++
                 ) ...[
-                  if (i > r) const SizedBox(width: 16),
+                  if (i > r) const SizedBox(width: 24),
                   Expanded(
                     child: i < rows.length
                         ? (rows[i].isContinue

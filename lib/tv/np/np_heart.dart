@@ -95,7 +95,7 @@ class NpHeartPainter extends CustomPainter {
   static const double heightFactor = 0.86;
 
   /// Overall opacity of the thin resting outline.
-  static const double restingOpacity = 0.90;
+  static const double restingOpacity = 1.0;
 
   /// Opacity of the untraced outline while a trace is running.
   static const double dimOpacity = 0.30;
@@ -104,7 +104,10 @@ class NpHeartPainter extends CustomPainter {
   static const double traceThickness = 1.15;
 
   /// Resting outline stroke width for an outer box of [size] logical pixels.
-  static double strokeWidthFor(double size) => math.max(1.3, size * 0.050);
+  /// Thin (`size * 0.062` ≈ 2.0 px at a 32 px box, floor 1.6 px) — still much
+  /// lighter than the old 2.2–2.6 px ring, but thick enough to read as red on
+  /// 1080p TV output.
+  static double strokeWidthFor(double size) => math.max(1.6, size * 0.062);
 
   @override
   void paint(Canvas canvas, Size canvasSize) {
@@ -145,22 +148,11 @@ class NpHeartPainter extends CustomPainter {
       }
     } else if (t <= 0) {
       // Resting: a single thin, slightly soft outline.
-      _outline(
-        canvas,
-        path,
-        npHeartRed.withValues(alpha: restingOpacity),
-        sw,
-      );
+      _outline(canvas, path, npHeartRed.withValues(alpha: restingOpacity), sw);
     } else {
       // Liking trace: dim full outline + bright lit segment from the tip.
       _outline(canvas, path, npHeartRed.withValues(alpha: dimOpacity), sw);
-      _traceStroke(
-        canvas,
-        path,
-        t,
-        npHeartFillRed,
-        sw * traceThickness,
-      );
+      _traceStroke(canvas, path, t, npHeartFillRed, sw * traceThickness);
     }
 
     if (b > 0 && b < 1) _paintBurst(canvas, box, b);
@@ -231,8 +223,9 @@ class NpHeartPainter extends CustomPainter {
         p,
         pr,
         Paint()
-          ..color = (i.isEven ? npHeartFillRed : npHeartRed)
-              .withValues(alpha: fade),
+          ..color = (i.isEven ? npHeartFillRed : npHeartRed).withValues(
+            alpha: fade,
+          ),
       );
     }
   }

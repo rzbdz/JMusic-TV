@@ -710,7 +710,7 @@ class NpBandIndicator extends StatefulWidget {
 
 class _NpBandIndicatorState extends State<NpBandIndicator>
     with SingleTickerProviderStateMixin {
-  static const double _restFraction = 0.15;
+  static const double _restFraction = 0.30;
   static const double _loopMs = 50400.0;
 
   final List<double> _level = [0.0, 0.0, 0.0];

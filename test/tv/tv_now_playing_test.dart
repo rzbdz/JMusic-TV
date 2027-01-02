@@ -608,8 +608,12 @@ void main() {
       final pausedTitleSize = t.widget<CjkText>(_text('测试歌曲')).style!.fontSize!;
       expect(pausedTitleSize, closeTo(titleAtRest * sPaused, 0.05));
       expect(heartPaused.height, closeTo(pausedTitleSize * 1.15, 0.5));
-      // The heart is flush with the (scaled) column's right edge.
-      expect(heartPaused.right, closeTo(colLeft + colW, 0.5));
+      // The heart is flush with the (paused, 0.91) column's right edge and
+      // the title with its left edge — the whole column scales together.
+      final pColLeft = edgeX + restW * (1 - sPaused) / 2;
+      final pColW = restW * sPaused;
+      expect(titlePaused.left, closeTo(pColLeft, 1.0));
+      expect(heartPaused.right, closeTo(pColLeft + pColW, 0.5));
       expect(heartPaused.center.dy, closeTo(titlePaused.center.dy, 2.0));
       // Title and heart shift/scale with the cover.
       expect(titlePaused.top, lessThan(titleRest.top));
@@ -704,13 +708,15 @@ void main() {
       expect(playingTitleSize, greaterThan(pausedTitleSize));
       expect(heartPlaying.height, closeTo(playingTitleSize * 1.15, 0.5));
       expect(heartPlaying.right, closeTo(colLeft + colW, 0.5));
-      // Boxes are shared: the title's top/left and the heart's top/right are
-      // the same for (2) and (3); only the sizes change.
-      expect(titlePlaying.top, closeTo(titlePaused.top, 0.01));
-      expect(titlePlaying.left, closeTo(titlePaused.left, 0.01));
-      expect(heartPlaying.right, closeTo(heartPaused.right, 0.01));
-      expect(heartPlaying.top, closeTo(heartPaused.top, 0.01));
+      // The title column (title + heart) follows the cover scale exactly:
+      // 0.91 when paused → 0.95 when playing → 1.0 at rest, flush with the
+      // scaled column edges; the control boxes stay where they were.
+      expect(titlePlaying.left, closeTo(colLeft, 1.0));
+      expect(heartPlaying.right, closeTo(colLeft + colW, 0.5));
+      expect(titlePlaying.left, lessThan(titlePaused.left));
+      expect(heartPlaying.right, greaterThan(heartPaused.right));
       expect(titlePlaying.left, greaterThan(titleRest.left));
+      expect(heartPlaying.right, lessThan(heartRest.right));
       expect(
         t.getRect(find.byKey(const ValueKey('tv-np-controls'))),
         rowPaused,
@@ -1068,8 +1074,8 @@ void main() {
       final heartShown = t.getRect(heart);
       final titleShown = t.getRect(_text('测试歌曲'));
       final coverShown = t.getRect(find.byType(Cover));
-      final colLeft = 128 + 374.4 * (1 - tvControlsShownScale) / 2;
-      final colW = 374.4 * tvControlsShownScale;
+      final colLeft = 128 + 374.4 * (1 - tvControlsPausedScale) / 2;
+      final colW = 374.4 * tvControlsPausedScale;
       expect(heartShown.top, greaterThan(coverShown.bottom));
       expect(heartShown.left, greaterThanOrEqualTo(titleShown.right - 0.5));
       expect(heartShown.center.dy, closeTo(titleShown.center.dy, 2.0));
@@ -2185,11 +2191,12 @@ void main() {
       expect(tvExitHintShown, isTrue);
       expect(hint, findsOneWidget);
       expect(_text('再按下返回退出'), findsOneWidget); // zh UI
-      // Readable contrast: ~16–17 px, w600, 78 % white.
+      // Readable but secondary: ~16–17 px, w600, 60 % white (dimmer than the
+      // 72 % artist line above it).
       final hintStyle = t.widget<CjkText>(_text('再按下返回退出')).style!;
       expect(hintStyle.fontSize, greaterThanOrEqualTo(16));
       expect(hintStyle.fontWeight, w600);
-      expect(hintStyle.color!.a, closeTo(0.78, 0.01));
+      expect(hintStyle.color!.a, closeTo(0.60, 0.01));
       // Under the artist line, aligned with the artist text, which now
       // starts flush with the cover's left edge (the band indicator sits
       // beside the artist instead of a leading badge).
@@ -2361,7 +2368,7 @@ void main() {
   );
 
   testWidgets(
-    'lyrics: non-current rows are blurred stepwise by distance; the sung line and the picked line stay crisp',
+    'lyrics: non-current rows are blurred stepwise by distance; at rest the sung line and while picking the picked line stay crisp',
     (t) async {
       await open(t);
       // Anchor = line 1 (sung): at rest line 0 is above the top edge and not
@@ -2401,13 +2408,14 @@ void main() {
       expect(_text('Line two'), findsOneWidget);
 
       // A picked line (DOWN → line 2) is the anchor: it stays crisp and gets
-      // the marker + backdrop; the sung line is still crisp; line 0 (now
-      // distance 2) and line 3 (distance 1) are blurred.
+      // the marker + backdrop; the sung line (line 1) drops to a neighbour and
+      // is blurred with the rest; line 0 (distance 2) and line 3 (distance 1)
+      // are blurred too.
       await press(t, LogicalKeyboardKey.arrowDown);
       await t.pump(const Duration(milliseconds: 300));
       expect(tvLyricSelection, 2);
       expect(find.byKey(const ValueKey('np-lyric-blur-0')), findsOneWidget);
-      expect(find.byKey(const ValueKey('np-lyric-blur-1')), findsNothing);
+      expect(find.byKey(const ValueKey('np-lyric-blur-1')), findsOneWidget);
       expect(find.byKey(const ValueKey('np-lyric-blur-2')), findsNothing);
       expect(find.byKey(const ValueKey('np-lyric-blur-3')), findsOneWidget);
       expect(find.byKey(const ValueKey('tv-np-lyric-sel')), findsOneWidget);

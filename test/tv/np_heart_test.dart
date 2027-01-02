@@ -121,21 +121,20 @@ void main() {
   });
 
   group('stroke width', () {
-    test('is thin: max(1.3, size * 0.05), well under the old stroke', () {
-      expect(NpHeartPainter.strokeWidthFor(32), closeTo(1.6, 1e-9));
-      expect(NpHeartPainter.strokeWidthFor(24), closeTo(1.3, 1e-9));
-      expect(NpHeartPainter.strokeWidthFor(48), closeTo(2.4, 1e-9));
-      // At/above the 1.3 px floor (size ≥ ~26) the stroke is ≤ 6% of the box.
+    test('is thin: max(1.6, size * 0.062), well under the old stroke', () {
+      expect(NpHeartPainter.strokeWidthFor(32), closeTo(1.984, 1e-9));
+      expect(NpHeartPainter.strokeWidthFor(24), closeTo(1.6, 1e-9));
+      expect(NpHeartPainter.strokeWidthFor(48), closeTo(2.976, 1e-9));
+      // At/above the 1.6 px floor (size ≥ ~26) the stroke is ≤ 6.2% of the box.
       for (final s in [26.0, 32.0, 40.0, 48.0, 64.0, 96.0]) {
         final sw = NpHeartPainter.strokeWidthFor(s);
-        expect(sw, lessThanOrEqualTo(s * 0.06));
-        expect(sw, greaterThanOrEqualTo(1.3));
+        expect(sw, lessThanOrEqualTo(s * 0.062 + 1e-9));
+        expect(sw, greaterThanOrEqualTo(1.6));
       }
-      // Below the floor the clamp keeps it at 1.3 px, never thicker.
-      expect(NpHeartPainter.strokeWidthFor(16), closeTo(1.3, 1e-9));
-      // Old heart used 2.2–2.6 px at TV sizes; the new resting stroke is thinner.
+      // Below the floor the clamp keeps it at 1.6 px, never thicker.
+      expect(NpHeartPainter.strokeWidthFor(16), closeTo(1.6, 1e-9));
+      // Old heart used 2.2–2.6 px at TV sizes; a 32 px box stays under that.
       expect(NpHeartPainter.strokeWidthFor(32), lessThan(2.2));
-      expect(NpHeartPainter.strokeWidthFor(40), lessThan(2.2));
     });
   });
 
@@ -173,9 +172,10 @@ void main() {
         }
       }
       expect(tinted, greaterThan(0));
-      // Soft alpha ~0.9 (anti-aliasing can lower the edge, so only a ceiling).
-      expect(maxA, lessThanOrEqualTo(232));
-      expect(maxA, greaterThan(150));
+      // Full-opacity resting outline (anti-aliasing can lower the edge, so
+      // only a ceiling).
+      expect(maxA, lessThanOrEqualTo(255));
+      expect(maxA, greaterThan(200));
       expect(maxB, greaterThanOrEqualTo(70));
       // No bright trace colours at rest.
       final bright = _count(at, 96, 96, _isBrightFillRed);
@@ -199,7 +199,8 @@ void main() {
       final total = _count(outline, 96, 96, _isTinted);
       final filled = _count(solid, 96, 96, _isTinted);
       expect(total, greaterThan(50));
-      expect(total, lessThan(filled * 0.35));
+      // A slightly firmer outline still covers well under half the solid fill.
+      expect(total, lessThan(filled * 0.40));
     });
   });
 
@@ -295,7 +296,7 @@ void main() {
         oy: 16,
       );
       // Left widest point (box x ≈ 2.6 → canvas x ≈ 18-20) is untraced: ink is
-      // present but dimmer than the resting α0.90 outline.
+      // present but dimmer than the resting α1.0 outline.
       var maxA = 0;
       for (var y = 16; y < 16 + 45; y++) {
         for (var x = 16; x < 16 + 8; x++) {

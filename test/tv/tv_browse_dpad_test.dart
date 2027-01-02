@@ -1095,7 +1095,7 @@ void main() {
       expect(card.top, greaterThan(hero.bottom));
       expect(card.center.dy, closeTo(heart.center.dy, 12));
       expect(card.left, greaterThan(heart.right));
-      expect(card.left, closeTo(modes.center.dx + 8, 2));
+      expect(card.left, closeTo(modes.center.dx + 12, 2));
       expect(card.right, closeTo(modes.right, 1));
 
       // DOWN from the heroes lands on the small row; RIGHT reaches the card.
