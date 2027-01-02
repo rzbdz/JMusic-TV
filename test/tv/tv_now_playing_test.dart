@@ -3078,6 +3078,41 @@ void main() {
       await t.pump(const Duration(seconds: 8));
     },
   );
+  testWidgets(
+    'karaoke fill freezes the moment playback pauses (no frame clock while paused)',
+    (t) async {
+      await open(t);
+      double fill() => t
+          .widget<NpLyricsKaraokeText>(
+            find.byKey(const ValueKey('np-karaoke-active')),
+          )
+          .progress
+          .value;
+      // Playing: the fill advances frame by frame.
+      final a = fill();
+      await t.pump(const Duration(milliseconds: 200));
+      await t.pump(const Duration(milliseconds: 200));
+      expect(fill(), greaterThan(a + 0.02));
+      // Pause (same position sample): the fill must stop right there.
+      app.pause();
+      await t.pump();
+      final frozen = fill();
+      expect(frozen, lessThan(0.5)); // nowhere near 100 % of the cue
+      for (var i = 0; i < 10; i++) {
+        await t.pump(const Duration(milliseconds: 300));
+        expect(fill(), closeTo(frozen, 1e-6), reason: 'frame $i');
+      }
+      expect(t.binding.transientCallbackCount, 0);
+      // Resume: it continues from the frozen point.
+      app.play();
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 200));
+      await t.pump(const Duration(milliseconds: 200));
+      expect(fill(), greaterThan(frozen + 0.02));
+      expect(fill(), lessThan(frozen + 0.5));
+      await t.pump(const Duration(seconds: 8));
+    },
+  );
 }
 
 double mathMin(double a, double b) => a < b ? a : b;

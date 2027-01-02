@@ -816,20 +816,34 @@ class _NpLyricsViewState extends State<NpLyricsView>
   void _attachPosition() {
     final fromWidget = widget.positionSeconds;
     if (fromWidget != null) {
-      _posApp?.pos.removeListener(_onKaraokePosition);
-      _posApp = null;
+      _detachApp();
       _onKaraokePosition();
       return;
     }
     final app = _inheritedApp;
     if (app != null) {
       if (!identical(app, _posApp)) {
-        _posApp?.pos.removeListener(_onKaraokePosition);
+        _detachApp();
         _posApp = app;
         app.pos.addListener(_onKaraokePosition);
+        // Pause / play / seek also notify the app state: the fill must stop
+        // the moment playback pauses (the position notifier alone stops
+        // firing, which would otherwise let the frame clock run on).
+        app.addListener(_onAppChanged);
       }
       _onKaraokePosition();
     }
+  }
+
+  void _detachApp() {
+    _posApp?.pos.removeListener(_onKaraokePosition);
+    _posApp?.removeListener(_onAppChanged);
+    _posApp = null;
+  }
+
+  void _onAppChanged() {
+    if (!mounted) return;
+    _onKaraokePosition();
   }
 
   final Stopwatch _wall = Stopwatch()..start();
@@ -991,8 +1005,7 @@ class _NpLyricsViewState extends State<NpLyricsView>
   @override
   void dispose() {
     _emphCtrl.removeListener(_onEmphTick);
-    _posApp?.pos.removeListener(_onKaraokePosition);
-    _posApp = null;
+    _detachApp();
     _kTimer?.cancel();
     _kTimer = null;
     _scrollCtrl.dispose();
