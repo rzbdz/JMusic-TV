@@ -1962,54 +1962,13 @@ Widget _tx(
 );
 
 /// Whether translations are shown for the current lyrics: the explicit
-/// choice stored by the Translate button wins; otherwise the default.
+/// choice made with the Translate button for THIS track wins; otherwise the
+/// default, resolved afresh for every track (off for English lyrics, on for
+/// Japanese / Korean / Chinese and other languages; the UI language when the
+/// lyrics have no letters). Nothing is saved across tracks.
 bool _translationOn(AppState app, List<LyricLine> lines, String uiLang) =>
-    app.lyricTranslation ?? _defaultTranslationOn(lines, uiLang);
-
-/// Default: off for English lyrics, on for other languages; when the lyrics
-/// have no letters to judge by, the UI language decides (English → off).
-bool _defaultTranslationOn(List<LyricLine> lines, String uiLang) {
-  final english = _lyricsLookEnglish(lines);
-  if (english != null) return !english;
-  return uiLang != 'en';
-}
-
-/// True when the original lyric text reads as English (predominantly Latin
-/// letters); false for CJK, Hangul, Kana, Cyrillic and other scripts; null
-/// when there are no letters at all.
-bool? _lyricsLookEnglish(List<LyricLine> lines) {
-  var latin = 0, other = 0;
-  for (final l in lines) {
-    for (final r in l.text.runes) {
-      if ((r >= 0x41 && r <= 0x5A) ||
-          (r >= 0x61 && r <= 0x7A) ||
-          (r >= 0xC0 && r <= 0x24F)) {
-        latin++;
-      } else if (r > 0x7F && _isOtherScriptLetter(r)) {
-        other++;
-      }
-    }
-  }
-  if (latin + other == 0) return null;
-  if (other == 0) return true;
-  if (latin == 0) return false;
-  // Mixed text (e.g. a Chinese song with an English hook): a third or more
-  // non-Latin letters reads as the song's language.
-  return latin >= other * 3;
-}
-
-bool _isOtherScriptLetter(int r) =>
-    (r >= 0x0370 && r <= 0x052F) || // Greek, Cyrillic
-    (r >= 0x0590 && r <= 0x06FF) || // Hebrew, Arabic
-    (r >= 0x0900 && r <= 0x0E7F) || // Indic scripts, Thai
-    (r >= 0x3040 && r <= 0x30FF) || // Hiragana, Katakana
-    (r >= 0x31F0 && r <= 0x31FF) || // Katakana phonetic extensions
-    (r >= 0x3400 && r <= 0x4DBF) || // CJK Extension A
-    (r >= 0x4E00 && r <= 0x9FFF) || // CJK Unified Ideographs
-    (r >= 0xAC00 && r <= 0xD7AF) || // Hangul syllables
-    (r >= 0x1100 && r <= 0x11FF) || // Hangul Jamo
-    (r >= 0x3130 && r <= 0x318F) || // Hangul compatibility Jamo
-    (r >= 0xFF66 && r <= 0xFF9F); // Halfwidth Katakana
+    app.lyricTranslationForTrack ??
+    AppState.defaultLyricTranslationFor(lines, uiLang);
 
 String _mainText(LyricLine l, LyricMode mode) =>
     mode == LyricMode.trans && l.trans.isNotEmpty ? l.trans : l.text;

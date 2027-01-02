@@ -140,8 +140,9 @@ class ModesSection extends StatelessWidget {
     final rows = [
       for (final x in _phone ? modes : modes.skip(2)) _ModeSlot.mode(x),
     ];
-    // TV: the "Continue Playing" card is a copy of the Heartbeat mode card placed right after it;
-    // it returns to Now Playing, so it only shows while there is something to go back to.
+    // TV: the "Continue Playing" card is a copy of the Heartbeat mode card and
+    // sits on the LEFT, with the Heartbeat mode card on its right. It returns
+    // to Now Playing, so it only shows while there is something to go back to.
     if (tvLayout && context.app.hasQueue) {
       const cont = _ModeSlot.continuePlaying();
       final hero = heroes.indexWhere(
@@ -154,8 +155,9 @@ class ModesSection extends StatelessWidget {
         if (heroes.length < 2) {
           heroes.insert(hero + 1, cont);
         } else {
-          // Two large cards fill the hero row; keep the Heartbeat card and put
-          // the new card right next to it, moving the other hero into the rows.
+          // Two large cards fill the hero row: the Continue Playing card takes
+          // the left slot, the Heartbeat card moves to the right slot, and the
+          // other hero drops into the rows.
           final moved = [
             for (var i = 0; i < heroes.length; i++)
               if (i != hero) heroes[i],
@@ -163,12 +165,12 @@ class ModesSection extends StatelessWidget {
           final heart = heroes[hero];
           heroes
             ..clear()
-            ..add(heart)
-            ..add(cont);
+            ..add(cont)
+            ..add(heart);
           rows.insertAll(0, moved);
         }
       } else if (row >= 0) {
-        rows.insert(row + 1, cont);
+        rows.insert(row, cont);
       } else {
         // No Heartbeat card in this source: lead the small rows with it. A
         // third 200-high card does not fit the hero row at TV widths.
@@ -697,6 +699,13 @@ class _ModeRow extends StatelessWidget {
   }
 }
 
+/// Eyebrow of the TV home Continue Playing card: "继续播放：歌名 歌手" so the
+/// playing song's title and artist are readable right on the card.
+String _continueEyebrow(AppLocalizations l, Track t) {
+  final who = [t.title, t.artist].where((x) => x.isNotEmpty).join(' ');
+  return '${l.homeContinueTitle}：$who';
+}
+
 /// TV home "Continue Playing" card: returns to Now Playing. Shown in the hero row when the
 /// Heartbeat mode card is a hero, styled like [_StationHero] with the current song's cover.
 class _ContinueHero extends StatelessWidget {
@@ -759,12 +768,17 @@ class _ContinueHero extends StatelessWidget {
                   PlayingBars(playing: app.playing, rest: 0.7),
                   const SizedBox(width: 8),
                   Flexible(
-                    child: tx(t.title, 12, w: w700, c: accent),
+                    child: tx(
+                      _continueEyebrow(l, t),
+                      12,
+                      w: w700,
+                      c: accent,
+                    ),
                   ),
                 ],
               ),
-              title: l.homeContinueTitle,
-              sub: l.homeContinueHint,
+              title: t.title,
+              sub: t.artist,
               buttons: [
                 tvSkipFocus(
                   PlayPill(
@@ -824,11 +838,12 @@ class _ContinueRow extends StatelessWidget {
                       const SizedBox(width: 6),
                       Flexible(
                         child: tx(
-                          l.homeContinueTitle,
+                          _continueEyebrow(l, app.track),
                           15,
                           w: w700,
                           f: F.semi,
                           c: accent,
+                          lines: 1,
                         ),
                       ),
                     ],
@@ -839,7 +854,13 @@ class _ContinueRow extends StatelessWidget {
                       Ico('music', size: 16, color: P.faint),
                       const SizedBox(width: 5),
                       Flexible(
-                        child: tx(l.homeContinueHint, 12, w: w500, c: P.faint),
+                        child: tx(
+                          app.track.artist,
+                          12,
+                          w: w500,
+                          c: P.faint,
+                          lines: 1,
+                        ),
                       ),
                     ],
                   ),

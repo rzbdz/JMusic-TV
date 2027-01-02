@@ -600,6 +600,7 @@ String _libraryDefaultTabName(AppLocalizations l, LibraryDefaultTab tab) =>
     switch (tab) {
       LibraryDefaultTab.songs => l.tabSongs,
       LibraryDefaultTab.albums => l.tabAlbums,
+      LibraryDefaultTab.artists => l.tabArtists,
       LibraryDefaultTab.playlists => l.tabPlaylists,
     };
 

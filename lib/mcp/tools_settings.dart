@@ -358,6 +358,18 @@ Future<Map<String, Object?>> _applySetting(
       }
       app.setLibraryDefaultTab(match);
       return {'ok': true, 'key': key, 'value': app.libraryDefaultTab.name};
+    case 'lyricTranslation':
+      // Explicit translation choice for the current track only (true / false
+      // / null = default: off for English, on for other languages). Not
+      // saved anywhere; the next track resolves its own default.
+      final v = raw == null ? null : _asBool(raw, key);
+      app.setLyricTranslation(v);
+      return {
+        'ok': true,
+        'key': key,
+        'value': app.lyricTranslation,
+        'effective': app.lyricTranslationForTrack,
+      };
     case 'keepRunning':
       app.keepRunning = _asBool(raw, key);
       app.notifyListeners();
@@ -479,7 +491,7 @@ Future<Map<String, Object?>> _applySetting(
     default:
       throw ArgumentError(
         'Unknown setting "$key". Supported: tvMode, reduceMotion, theme, swatch, language, debug, '
-        'gainMode, eq, sleepTimerMinutes, sleepAfterTrack, libraryDefaultTab, keepRunning, miniLyric, '
+        'gainMode, eq, sleepTimerMinutes, sleepAfterTrack, libraryDefaultTab, lyricTranslation, keepRunning, miniLyric, '
         'trackChangeNotification, audioPerf, cacheLimitMB, cacheLimitBytes, mcp.',
       );
   }
@@ -543,6 +555,8 @@ List<McpTool> buildSettingsTools() => [
           'libraryDefaultTabs': [
             for (final t in LibraryDefaultTab.values) t.name,
           ],
+          'lyricTranslation': app.lyricTranslationForTrack,
+          'trackKey': app.track.key,
           'keepRunning': app.keepRunning,
           'miniLyric': app.miniLyric,
           'trackChangeNotification': app.trackChangeNotification,
@@ -572,7 +586,8 @@ List<McpTool> buildSettingsTools() => [
         'Change one app setting. Keys: tvMode (auto|on|off), reduceMotion (auto|on|off), theme (system|light|dark), '
         'swatch (index or name: ${'lilac, sky, mint, sun, rose, flame'}), language (code: system, zh, zh_Hant, en, ja, ...), '
         'debug (bool), gainMode (off|track|album|smart), eq ({enabled, preset, custom[10]}), '
-        'sleepTimerMinutes (number, 0/off cancels), sleepAfterTrack (bool), libraryDefaultTab (songs|albums|playlists), '
+        'sleepTimerMinutes (number, 0/off cancels), sleepAfterTrack (bool), libraryDefaultTab (playlists|albums|artists|songs), '
+        'lyricTranslation (true|false|null — explicit translation choice for the CURRENT track only), '
         'keepRunning (bool), miniLyric (bool), trackChangeNotification (bool), '
         'audioPerf ({readAheadSecs, maxBufferMB, backBufferMB, prefetchUrls, prefetchAudio, audioBufferMs, networkTimeoutSecs, reconnect}), '
         'cacheLimitMB (number, 0 = unlimited), cacheLimitBytes (int), '
@@ -584,7 +599,7 @@ List<McpTool> buildSettingsTools() => [
           'type': 'string',
           'description':
               'Setting key: tvMode, reduceMotion, theme, swatch, language, debug, gainMode, eq, '
-              'sleepTimerMinutes, sleepAfterTrack, libraryDefaultTab, keepRunning, miniLyric, '
+              'sleepTimerMinutes, sleepAfterTrack, libraryDefaultTab, lyricTranslation, keepRunning, miniLyric, '
               'trackChangeNotification, audioPerf, cacheLimitMB, cacheLimitBytes, mcp.',
         },
         'value': {

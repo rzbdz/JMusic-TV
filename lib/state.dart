@@ -62,7 +62,7 @@ enum LyricMode { original, both, trans }
 enum LoopMode { off, all, one }
 
 /// Default tab opened when entering the Library page.
-enum LibraryDefaultTab { songs, albums, playlists }
+enum LibraryDefaultTab { playlists, albums, artists, songs }
 
 /// Cache categories that can be cleared individually.
 enum CacheCategory { images, audio, api, coverColors }
@@ -399,18 +399,98 @@ class AppState extends ChangeNotifier {
   );
   LyricMode lyricMode = LyricMode.both;
 
-  /// Explicit lyric-translation choice from the TV Now Playing Translate
-  /// button (`true` = show translations, `false` = hide); null means the
-  /// default for the current lyrics (off for English, on for other languages).
-  bool? lyricTranslation = _prefs()['lyric_trans'] as bool?;
+  /// Explicit lyric-translation choice for the CURRENT track (TV Now Playing
+  /// Translate button: `true` = show translations, `false` = hide); null
+  /// means the default for the current lyrics (off for English, on for
+  /// Japanese / Korean / Chinese and other languages). The choice is
+  /// resolved afresh for every track: it is never saved or carried over to
+  /// the next song.
+  bool? lyricTranslation;
 
-  /// Stores the explicit translation choice; null returns to the default.
+  /// Stores the choice for the current track; null returns to the default.
   void setLyricTranslation(bool? on) {
+    // The choice belongs to the track that is playing now.
+    _lyricTransKey = track.key;
     if (lyricTranslation == on) return;
     lyricTranslation = on;
-    _savePrefs({'lyric_trans': on});
     notifyListeners();
   }
+
+  /// The track key [lyricTranslation] belongs to: the choice is resolved
+  /// afresh for every track (nothing is saved or carried over), so as soon
+  /// as the current track differs the choice is back to null (the default).
+  String? _lyricTransKey;
+
+  /// The explicit per-track translation choice for the CURRENT track, or
+  /// null (use the default for its lyrics).
+  bool? get lyricTranslationForTrack =>
+      _lyricTransKey == track.key ? lyricTranslation : null;
+
+  /// Called whenever the current track changes: forgets the previous track's
+  /// explicit translation choice and re-resolves the default for the new
+  /// track's lyrics (nothing is saved or carried over).
+  void _resetLyricTranslationForTrack() {
+    final k = track.key;
+    if (_lyricTransKey == k) return;
+    _lyricTransKey = k;
+    lyricTranslation = null;
+  }
+
+  /// The resolved lyric-translation state for the current track: the
+  /// explicit choice made with the Translate button while this track plays,
+  /// otherwise the default for the loaded lyrics — off for English lyrics,
+  /// on for Japanese, Korean, Chinese and other languages (UI language when
+  /// the lyrics have no letters). Also the value the TV Translate button
+  /// shows as on / off (see [televisionTranslationOn]).
+  bool lyricTranslationOn(String uiLang) =>
+      lyricTranslationForTrack ??
+      defaultLyricTranslationFor(lyricLines, uiLang);
+
+  /// Default translation for [lines] (see [lyricTranslationOn]).
+  static bool defaultLyricTranslationFor(
+    List<LyricLine> lines,
+    String uiLang,
+  ) {
+    final english = _lyricsLookEnglish(lines);
+    if (english != null) return !english;
+    return uiLang != 'en';
+  }
+
+  /// True when the original lyric text reads as English (predominantly Latin
+  /// letters); false for CJK, Hangul, Kana, Cyrillic and other scripts; null
+  /// when there are no letters at all.
+  static bool? _lyricsLookEnglish(List<LyricLine> lines) {
+    var latin = 0, other = 0;
+    for (final l in lines) {
+      for (final r in l.text.runes) {
+        if ((r >= 0x41 && r <= 0x5A) ||
+            (r >= 0x61 && r <= 0x7A) ||
+            (r >= 0xC0 && r <= 0x24F)) {
+          latin++;
+        } else if (r > 0x7F && _isOtherScriptLetter(r)) {
+          other++;
+        }
+      }
+    }
+    if (latin + other == 0) return null;
+    if (other == 0) return true;
+    if (latin == 0) return false;
+    // Mixed text (e.g. a Chinese song with an English hook): a third or more
+    // non-Latin letters reads as the song's language.
+    return latin >= other * 3;
+  }
+
+  static bool _isOtherScriptLetter(int r) =>
+      (r >= 0x0370 && r <= 0x052F) || // Greek, Cyrillic
+      (r >= 0x0590 && r <= 0x06FF) || // Hebrew, Arabic
+      (r >= 0x0900 && r <= 0x0E7F) || // Indic scripts, Thai
+      (r >= 0x3040 && r <= 0x30FF) || // Hiragana, Katakana
+      (r >= 0x31F0 && r <= 0x31FF) || // Katakana phonetic extensions
+      (r >= 0x3400 && r <= 0x4DBF) || // CJK Extension A
+      (r >= 0x4E00 && r <= 0x9FFF) || // CJK Unified Ideographs
+      (r >= 0xAC00 && r <= 0xD7AF) || // Hangul syllables
+      (r >= 0x1100 && r <= 0x11FF) || // Hangul Jamo
+      (r >= 0x20000 && r <= 0x2FA1F); // CJK extensions B–F, compatibility
 
   void openNowPlaying([NpTab? tab]) {
     if (tab != null) npTab = tab;
@@ -3720,6 +3800,8 @@ class AppState extends ChangeNotifier {
     _scrubbing = false;
     _armedSig = null;
     _gaplessDurationPending = false;
+    // Every track resolves its lyric translation afresh (never carried over).
+    _resetLyricTranslationForTrack();
     // If lyrics are already cached (e.g. preloaded), fill them in synchronously so the first frame after switching doesn't flash the no-lyrics view
     if (_applyCachedLyrics(t)) notifyListeners();
     // Stop the old song first: while fetching the new URL, the old song stays silent and stops reporting progress
@@ -4821,6 +4903,11 @@ class AppState extends ChangeNotifier {
     final on = !liked.contains(k);
     void set(bool v) => v ? liked.add(k) : liked.remove(k);
     set(on);
+    // Remember the local choice so a slow isLiked reply from before this
+    // toggle (asked when the track started / the library loaded) never
+    // overwrites it, and at most one isLiked request per song is in flight.
+    _likeKnown.add(k);
+    _likeLocal[k] = on;
     notifyListeners();
     final ref = tr.ref;
     final s = ref == null ? null : sources[ref.source];
@@ -4830,10 +4917,11 @@ class AppState extends ChangeNotifier {
         .like(ref.id, on)
         .then(
           (_) {
-            _likeKnown.add(k);
+            _likedAt[k] = DateTime.now();
             _libraryTrack(s, tr, on);
           },
           onError: (Object e) {
+            _likeLocal.remove(k);
             set(!on);
             notifyListeners();
             showToast(
@@ -4845,6 +4933,12 @@ class AppState extends ChangeNotifier {
         )
         .whenComplete(() => _liking.remove(k));
   }
+
+  /// Local like choices made recently (key → liked) and when the source
+  /// confirmed the last like change per key. A stale isLiked answer (asked
+  /// before the local change) must not overwrite [liked].
+  final Map<String, bool> _likeLocal = {};
+  final Map<String, DateTime> _likedAt = {};
 
   /// Songs (keys) whose like / unlike is being sent to the source.
   final _liking = <String>{};
@@ -4908,25 +5002,50 @@ class AppState extends ChangeNotifier {
     final bySource = <String, Map<String, String>>{}; // source → song id → key
     for (final t in ts) {
       final ref = t.ref;
-      if (ref == null || ref.id.isEmpty || !_likeKnown.add(t.key)) continue;
+      if (ref == null || ref.id.isEmpty || _likeInFlight.contains(t.key)) continue;
+      // A song whose like was just changed locally is not asked again (its
+      // answer would be stale until the source catches up).
+      if (_likeLocal.containsKey(t.key)) continue;
+      _likeInFlight.add(t.key);
       (bySource[ref.source] ??= {})[ref.id] = t.key;
     }
     for (final MapEntry(key: src, value: ids) in bySource.entries) {
       final s = sources[src];
-      if (s == null || !s.can(Op.isLiked)) continue;
+      if (s == null || !s.can(Op.isLiked)) {
+        _likeInFlight.removeAll(ids.values);
+        continue;
+      }
       try {
+        final asked = DateTime.now();
         final r = await s.isLiked(ids.keys.toList());
+        var changed = false;
         for (final MapEntry(key: id, value: on) in r.entries) {
           final k = ids[id];
           if (k == null) continue;
-          on ? liked.add(k) : liked.remove(k);
+          // Drop the answer when the song was toggled locally before or
+          // while the request ran, or the like was confirmed after it was
+          // sent: the reply is stale and must not clobber the local state.
+          final local = _likeLocal[k];
+          if (local != null && local != on) continue;
+          final at = _likedAt[k];
+          if (at != null && !at.isBefore(asked)) continue;
+          if (local == null) {
+            final had = liked.contains(k);
+            on ? liked.add(k) : liked.remove(k);
+            if (had != on) changed = true;
+          }
         }
-        notifyListeners();
+        if (changed) notifyListeners();
       } catch (_) {
-        _likeKnown.removeAll(ids.values);
+        // Not remembered as known: retried next time.
+      } finally {
+        _likeInFlight.removeAll(ids.values);
       }
     }
   }
+
+  /// Songs with an isLiked request in flight right now.
+  final Set<String> _likeInFlight = {};
 
   void setVolume(double v) {
     volume = v.clamp(0.0, 1.0);
@@ -5093,7 +5212,7 @@ class AppState extends ChangeNotifier {
 
   static LibraryDefaultTab _libraryDefaultTabOf(Object? v) => LibraryDefaultTab
       .values
-      .firstWhere((t) => t.name == v, orElse: () => LibraryDefaultTab.albums);
+      .firstWhere((t) => t.name == v, orElse: () => LibraryDefaultTab.playlists);
 
   static String _initialStartPath() {
     final prefs = _prefs();
