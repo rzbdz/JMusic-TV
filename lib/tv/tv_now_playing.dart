@@ -115,6 +115,8 @@
 // to the UI language when the lyrics have no letters. The Translate button
 // stores an explicit on/off choice in the app prefs (AppState.lyricTranslation).
 
+import '../cover_color.dart';
+
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -405,6 +407,7 @@ class _TvNowPlayingState extends State<TvNowPlaying>
   // mpv ticks the position ~10 times a second, but the lyrics only change
   // with the sung line: listen to [AppState.pos] and rebuild only then.
   AppState? _posApp;
+  String _posTrackCover = '';
   int _singing = -2;
   int _anchor = -2;
   List<LyricLine>? _lines;
@@ -1026,6 +1029,7 @@ class _TvNowPlayingState extends State<TvNowPlaying>
   Widget build(BuildContext context) {
     final app = context.app;
     final t = app.track;
+    _posTrackCover = t.cover;
     final uiLang = Localizations.maybeLocaleOf(context)?.languageCode ?? 'en';
     final wasOpen = _open;
     _open = app.npOpen;
@@ -1060,6 +1064,11 @@ class _TvNowPlayingState extends State<TvNowPlaying>
       _sel = null;
       _cancelPickTimer();
     }
+    // Keep the position caches in sync with what this build actually shows:
+    // lyrics can arrive while the position is unchanged (anchor stays -1),
+    // and a later seek back to before the first line must still rebuild.
+    _singing = app.lyricIndex;
+    _anchor = app.lyricAnchorIndex;
     // Keep the row focus on a button that exists (译 appears with
     // translations); the id is kept across list changes.
     _syncFocus(app);
@@ -1318,6 +1327,14 @@ class _TvNowPlayingState extends State<TvNowPlaying>
                     ),
                   ),
                 ),
+                // Word-sync (TTML) tag: a small glass pill floating on the
+                // artwork's bottom-right corner, only when this song's lyrics
+                // really carry per-word timing. Positioned relative to the
+                // SCALED cover: the slot is the layout box, the artwork
+                // shrinks about its centre to sContent (same blend as the
+                // cover's own 300 ms scale), so the tag tracks the visible
+                // corner while the controls show / pause (0.95 / 0.91).
+                if (app.hasWordSyncLyrics) _ttmlTagOnCover(w, h, l, sContent),
                 // Title / artist / band indicator / heart: the whole row
                 // scales and shifts with the cover.
                 Positioned(
@@ -1367,6 +1384,33 @@ class _TvNowPlayingState extends State<TvNowPlaying>
           ),
         ),
       ],
+    );
+  }
+
+  /// The TTML tag floating on the artwork's bottom-right corner at cover
+  /// scale [s]: the cover is centred in its slot and scaled about the centre
+  /// (see [NpCoverArt]), so the visible corner is at centre + half × s; the
+  /// tag's margin is a fraction of the visible cover side so it keeps the
+  /// same relative inset at every scale.
+  Widget _ttmlTagOnCover(double w, double h, _NpLayout l, double s) {
+    final side = l.slotSize * s;
+    final cx = l.edgeX + l.slotSize / 2;
+    final cy = l.lyricsTop + l.slotSize / 2;
+    final right = cx + side / 2;
+    final bottom = cy + side / 2;
+    final tagH = NpTtmlTag.heightFor(side);
+    final margin = side * NpTtmlTag.coverMarginFactor;
+    return Positioned(
+      right: (w - right + margin).clamp(0.0, double.infinity),
+      bottom: (h - bottom + margin).clamp(0.0, double.infinity),
+      child: CoverTone(
+        coverId: _posTrackCover,
+        builder: (context, p) => NpTtmlTag(
+          key: const ValueKey('tv-np-ttml'),
+          height: tagH,
+          luminance: p.dominant.computeLuminance(),
+        ),
+      ),
     );
   }
 
@@ -1500,12 +1544,6 @@ class _TvNowPlayingState extends State<TvNowPlaying>
                   );
                 },
               ),
-              // Word-sync (TTML) tag under the heart: only when this song's
-              // lyrics really carry per-word timing.
-              if (app.hasWordSyncLyrics) ...[
-                SizedBox(height: l.heartSize * 0.16),
-                const NpTtmlTag(key: ValueKey('tv-np-ttml')),
-              ],
             ],
           ),
         ),
@@ -1550,6 +1588,15 @@ class _TvNowPlayingState extends State<TvNowPlaying>
                             ? totalMs
                             : null)),
               clearAt: lines[i].clearAt,
+              words: [
+                for (final w in lines[i].words)
+                  NpLyricWord(w.start, w.end, w.text),
+              ],
+              // Word timing belongs to the original text; the translation
+              // row (mode trans) has no word timing.
+              original: mode == LyricMode.trans && lines[i].trans.isNotEmpty
+                  ? lines[i].text
+                  : null,
             ),
         ],
         singing: app.lyricIndex,
@@ -1993,9 +2040,9 @@ Widget _tx(
 
 /// Whether translations are shown for the current lyrics: the explicit
 /// choice made with the Translate button for THIS track wins; otherwise the
-/// default, resolved afresh for every track (off for English lyrics, on for
-/// Japanese / Korean / Chinese and other languages; the UI language when the
-/// lyrics have no letters). Nothing is saved across tracks.
+/// default, resolved afresh for every track: ON only for Japanese / Korean
+/// lyrics, OFF for everything else (Chinese incl. Cantonese, English, other).
+/// Nothing is saved across tracks.
 bool _translationOn(AppState app, List<LyricLine> lines, String uiLang) =>
     app.lyricTranslationForTrack ??
     AppState.defaultLyricTranslationFor(lines, uiLang);
@@ -2052,31 +2099,77 @@ class _ArtworkDecelCurve extends Curve {
   double transformInternal(double t) => 1.0 - math.pow(1.0 - t, 2.4);
 }
 
-/// Small glass tag shown under the like heart when the current song's lyrics
-/// have per-word timing (YRC / TTML / enhanced LRC). White-grey pill that
-/// follows the app's rounded, translucent focus/label language.
+/// Small glass tag floating on the artwork's bottom-right corner when the
+/// current song's lyrics have per-word timing (YRC / TTML / enhanced LRC).
+/// White-grey pill that follows the app's rounded, translucent focus/label
+/// language. Its size follows the visible cover side so the relative
+/// position stays right while the cover scales (1.0 / 0.95 / 0.91).
 class NpTtmlTag extends StatelessWidget {
-  const NpTtmlTag({super.key, this.height = 16});
+  const NpTtmlTag({super.key, this.height = 16, this.luminance});
+
+  /// Reference height at the full (rest) cover size.
+  static const double baseHeight = 16;
+
+  /// Inset from the artwork's bottom-right corner as a fraction of the
+  /// visible cover side.
+  static const double coverMarginFactor = 0.045;
+
+  /// Tag height for a visible cover side (clamped to a readable 13–16 px).
+  static double heightFor(double coverSide) =>
+      (baseHeight * coverSide / 267.0).clamp(13.0, baseHeight).toDouble();
 
   final double height;
 
+  /// Relative luminance (0..1) of the cover under the tag, or null when
+  /// unknown (the neutral dark glass look is used).
+  final double? luminance;
+
+  /// Tag colours for a cover background luminance: a glass pill that stays
+  /// legible on both light and dark artwork without shouting — dark artwork →
+  /// light glass + bright text; light artwork → dark ink-wash glass + dark
+  /// text (still translucent, so the artwork shows through).
+  static ({Color fill, Color border, Color text}) colorsFor(double? lum) {
+    if (lum == null) {
+      return (
+        fill: const Color.fromRGBO(255, 255, 255, 0.16),
+        border: const Color.fromRGBO(255, 255, 255, 0.36),
+        text: const Color.fromRGBO(255, 255, 255, 0.92),
+      );
+    }
+    // Light artwork: dark smoked glass with dark text.
+    if (lum >= 0.55) {
+      return (
+        fill: const Color.fromRGBO(16, 16, 20, 0.34),
+        border: const Color.fromRGBO(16, 16, 20, 0.50),
+        text: const Color.fromRGBO(18, 18, 22, 0.92),
+      );
+    }
+    // Dark artwork: brighter frosted glass with near-white text.
+    return (
+      fill: const Color.fromRGBO(255, 255, 255, 0.24),
+      border: const Color.fromRGBO(255, 255, 255, 0.52),
+      text: const Color.fromRGBO(255, 255, 255, 0.97),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final c = colorsFor(luminance);
     return Container(
       height: height,
       padding: EdgeInsets.symmetric(horizontal: height * 0.42),
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: wa(0.14),
+        color: c.fill,
         borderRadius: BorderRadius.circular(height * 0.34),
-        border: Border.all(color: wa(0.30), width: 1),
+        border: Border.all(color: c.border, width: 1),
       ),
       child: Text(
         'TTML',
         style: ts(
           height * 0.62,
           w: w800,
-          c: wa(0.86),
+          c: c.text,
           f: F.wide,
           h: 1.0,
           ls: height * 0.06,

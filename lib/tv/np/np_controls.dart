@@ -4,16 +4,21 @@
 // solid fills, no glass, no blur):
 //
 //   NpProgressLine   bottom persistent progress line. At rest: 3 px
-//                    edge-to-edge line at the very bottom (track white α .15,
-//                    played white α .90). Controls shown: elapsed/remaining
-//                    labels 16 px from the screen edges, 6 px above the line.
+//                    edge-to-edge line at the very bottom, subdued so it only
+//                    faintly shows on the dark backdrop: cool grey played
+//                    rgb(.80 .84 .90) α .34 over a faint white α .12 track.
+//                    Controls shown: elapsed/remaining labels 16 px from the
+//                    screen edges, 6 px above the line (white α .70), and the
+//                    line steps up a little (same grey α .52, track α .16).
 //                    Focused: line grows to a 7 px capsule lifted 10 px off
 //                    the edge (150 ms tween, AnimationBehavior.preserve so it
-//                    still runs when the TV reports animations disabled) with
-//                    a 14 px white thumb centred on the playhead, at least
-//                    4 px above the bottom edge. Pointer: tap/drag anywhere on
-//                    the bottom strip reports the fraction along the full
-//                    width (onSeekPreview during, onSeekFraction on release).
+//                    still runs when the TV reports animations disabled) in
+//                    near-pure white (played α .96, track α .30, labels white)
+//                    with a 14 px white thumb centred on the playhead, at
+//                    least 4 px above the bottom edge. Pointer: tap/drag
+//                    anywhere on the bottom strip reports the fraction along
+//                    the full width (onSeekPreview during, onSeekFraction on
+//                    release).
 //
 //   NpChromeFade     opacity fade helper for the controls chrome: 280 ms in,
 //                    360 ms out, Cubic(0.39, 0.575, 0.565, 1), preserve
@@ -48,6 +53,72 @@ import '../../ui/icons.dart';
 
 // ───────────── NpProgressLine ─────────────
 
+/// The played-segment tint of the bottom progress line in its resting /
+/// controls-shown states: a cool, slightly greyed bluish-white instead of
+/// pure white. A pure white at rest (the old α .92) read as a glaring bar
+/// over the dark, bottom-vignetted cover backdrop; pulling the channels to
+/// 80 / 84 / 90 % grey makes the line sit *in* the backdrop (it only gently
+/// lifts the vignette) while the cool bias keeps it looking like light rather
+/// than dirt. The focused scrubber returns to [white] so seeking stays easy.
+const Color _npProgressRestTint = Color.fromRGBO(204, 214, 230, 1.0);
+
+/// The single source of truth for [NpProgressLine]'s colours.
+///
+/// Three states, keyed by whether the controls are [shown] and the focus
+/// tween `t` (0 = not focused, 1 = scrubber focused, animated over 150 ms by
+/// [_NpProgressBodyState] with [AnimationBehavior.preserve]):
+///
+/// | state            | played                        | track          | time label |
+/// |------------------|-------------------------------|----------------|------------|
+/// | rest (hidden)    | grey tint α .34               | white α .12    | (hidden)   |
+/// | shown, no focus  | grey tint α .52               | white α .16    | white α .70|
+/// | focused (`t`=1)  | near-pure white α .96         | white α .30    | white α 1  |
+///
+/// Rationale for the alphas over the dark bottom vignette (black up to α .45
+/// over the bottom 35 % of the screen, plus the blurred cover):
+///
+/// * Rest: 3 px of played grey at α .34 over near-black composites to about
+///   10 % luminance — *faintly* visible, the played fraction still reads
+///   against the almost invisible α .12 track (≈ 4 % lift, a ~22-point gap
+///   in effective alpha), and it never competes with the lyrics or cover.
+/// * Shown: the elapsed / remaining labels appear, so the line steps up
+///   (α .34 → .52, track .12 → .16) to relate to them, still well short of
+///   the old α .92.
+/// * Focused: the line grows to a 7 px lifted capsule with a thumb and
+///   interpolates both the tint and the alphas to pure white α .96 / .30 so
+///   the seek target is unmistakable. The tint is lerped as a [Color] so
+///   mid-tween frames blend smoothly through the same cool grey → white
+///   ramp instead of popping.
+///
+/// Passing [t] = 1 short-circuits to the focused colours; the endpoint
+/// alphas are written as literals (not `Color.lerp` of the double alphas) so
+/// they stay exact under `closeTo(…, 0.005)` tests.
+@visibleForTesting
+({Color played, Color track, Color time}) npProgressColors({
+  required bool shown,
+  required double t,
+}) {
+  final c = t.clamp(0.0, 1.0).toDouble();
+  if (c >= 1.0) {
+    // Focused scrubber: bright as before.
+    return (
+      played: white.withValues(alpha: 0.96),
+      track: white.withValues(alpha: 0.30),
+      time: white,
+    );
+  }
+  final shownBlend = (shown ? 1.0 : 0.0) * (1.0 - c);
+  final playedAlpha = 0.34 + 0.18 * shownBlend + 0.44 * c;
+  final trackAlpha = 0.12 + 0.04 * shownBlend + 0.14 * c;
+  final timeAlpha = 0.70 + 0.30 * c;
+  final playedTint = Color.lerp(_npProgressRestTint, white, c)!;
+  return (
+    played: playedTint.withValues(alpha: playedAlpha),
+    track: white.withValues(alpha: trackAlpha),
+    time: white.withValues(alpha: timeAlpha),
+  );
+}
+
 /// Bottom persistent progress line for the TV Now Playing page.
 ///
 /// Place it flush at the bottom of the page (`Positioned(left: 0, right: 0,
@@ -74,10 +145,11 @@ class NpProgressLine extends StatelessWidget {
   /// Right label, e.g. `−2:45` (U+2212).
   final String remainingLabel;
 
-  /// Controls visible → labels + tap/drag target.
+  /// Controls visible → labels + tap/drag target, and the line steps up to
+  /// the slightly stronger "shown" palette (see [npProgressColors]).
   final bool shown;
 
-  /// Scrubber focused → thicker brighter line + thumb + brighter labels.
+  /// Scrubber focused → thicker near-white line + thumb + white labels.
   final bool focused;
 
   /// Tap / drag release: fraction 0..1 along the full width.
@@ -201,9 +273,10 @@ class _NpProgressBodyState extends State<_NpProgressBody>
             final lineH = 3.0 + 4.0 * t;
             final lineBottom = 10.0 * t;
             final labelBottom = lineBottom + lineH + 6.0;
-            final timeColor = Color.lerp(wa(0.62), white, t)!;
-            final trackColor = Color.lerp(wa(0.22), wa(0.30), t)!;
-            final playedColor = Color.lerp(wa(0.92), wa(0.96), t)!;
+            final colors = npProgressColors(shown: widget.shown, t: t);
+            final timeColor = colors.time;
+            final trackColor = colors.track;
+            final playedColor = colors.played;
             final radius = BorderRadius.circular(lineH / 2 * t);
             final labelStyle = ts(
               16,

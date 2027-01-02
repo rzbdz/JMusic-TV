@@ -23,9 +23,7 @@ Widget _bottomStage(Widget child) => Directionality(
     width: 800,
     height: 600,
     child: Stack(
-      children: [
-        Positioned(left: 0, right: 0, bottom: 0, child: child),
-      ],
+      children: [Positioned(left: 0, right: 0, bottom: 0, child: child)],
     ),
   ),
 );
@@ -35,28 +33,50 @@ Widget _centered(Widget child) => Directionality(
   child: Center(child: child),
 );
 
-Color _fillOf(WidgetTester t, Finder button) => (t
-        .widget<DecoratedBox>(
-          find.descendant(
-            of: button,
-            matching: find.byKey(const ValueKey('np-control-fill')),
-          ),
-        )
-        .decoration as ShapeDecoration)
-    .color!;
+Color _fillOf(WidgetTester t, Finder button) =>
+    (t
+                .widget<DecoratedBox>(
+                  find.descendant(
+                    of: button,
+                    matching: find.byKey(const ValueKey('np-control-fill')),
+                  ),
+                )
+                .decoration
+            as ShapeDecoration)
+        .color!;
 
-double _scaleOf(WidgetTester t, Finder button) =>
-    t
-        .widget<Transform>(
-          find.descendant(
-            of: button,
-            matching: find.byKey(const ValueKey('np-control-scale')),
-          ),
-        )
-        .transform
-        .storage[0];
+double _scaleOf(WidgetTester t, Finder button) => t
+    .widget<Transform>(
+      find.descendant(
+        of: button,
+        matching: find.byKey(const ValueKey('np-control-scale')),
+      ),
+    )
+    .transform
+    .storage[0];
 
 double _alpha(Color c) => c.a;
+
+/// The line's two [DecoratedBox]es, in paint order: `[track, played]`.
+List<Color> _lineColors(WidgetTester t) => t
+    .widgetList<DecoratedBox>(
+      find.descendant(
+        of: find.byKey(_kLine),
+        matching: find.byType(DecoratedBox),
+      ),
+    )
+    .map((d) => (d.decoration as BoxDecoration).color!)
+    .toList();
+
+/// The effective alpha of [c] when composited over a black backdrop: the
+/// line's drawn lightness on the dark bottom vignette.
+double _overBlack(Color c) => c.a * c.g;
+
+/// Channel spread of [c] (0 = a neutral grey / white, > 0 = tinted). The
+/// resting played segment is cool grey, i.e. visibly *not* pure white.
+double _tintSpread(Color c) =>
+    [c.r, c.g, c.b].reduce((a, b) => a > b ? a : b) -
+    [c.r, c.g, c.b].reduce((a, b) => a < b ? a : b);
 
 void _disablePlatformAnimations(WidgetTester t) {
   t.platformDispatcher.accessibilityFeaturesTestValue =
@@ -99,14 +119,30 @@ void main() {
 
       final decos = t
           .widgetList<DecoratedBox>(
-            find.descendant(of: find.byKey(_kLine), matching: find.byType(DecoratedBox)),
+            find.descendant(
+              of: find.byKey(_kLine),
+              matching: find.byType(DecoratedBox),
+            ),
           )
           .toList();
       expect(decos, hasLength(2));
       final track = (decos[0].decoration as BoxDecoration).color!;
       final played = (decos[1].decoration as BoxDecoration).color!;
-      expect(_alpha(track), closeTo(0.22, 0.001));
-      expect(_alpha(played), closeTo(0.92, 0.001));
+      // Subdued at rest: a cool grey-white played segment over a nearly
+      // invisible track — faintly visible, never competing with the content.
+      expect(_alpha(played), closeTo(0.34, 0.005));
+      expect(_alpha(played), lessThanOrEqualTo(0.45));
+      expect(_alpha(played), greaterThan(_alpha(track) + 0.12));
+      expect(_alpha(track), closeTo(0.12, 0.005));
+      expect(_alpha(track), lessThanOrEqualTo(0.15));
+      // Played is greyed, not pure white: cool tint (blue > red), no pure
+      // white channel, and clearly off the neutral axis.
+      expect(played.r, isNot(1.0));
+      expect(played.b, greaterThan(played.r));
+      expect(_tintSpread(played), greaterThan(0.05));
+      // Still reads as progress: the played 3 px lift ~3× the track over
+      // near-black, even under the darkest part of the bottom vignette.
+      expect(_overBlack(played), greaterThan(_overBlack(track) * 2.0));
 
       expect(find.byKey(_kElapsed), findsNothing);
       expect(find.byKey(_kRemaining), findsNothing);
@@ -153,8 +189,31 @@ void main() {
       expect(st.fontSize, 16);
       expect(st.fontWeight, FontWeight.w700);
       expect(st.fontFeatures!.any((f) => f.feature == 'tnum'), isTrue);
-      expect(_alpha(st.color!), closeTo(0.62, 0.001));
-      expect(_alpha(remainingText.style!.color!), closeTo(0.62, 0.001));
+      expect(_alpha(st.color!), closeTo(0.70, 0.005));
+      expect(_alpha(remainingText.style!.color!), closeTo(0.70, 0.005));
+
+      // Shown but unfocused: the line steps up from rest to relate to the
+      // labels, still greyer / softer than the old white α .92.
+      final colors = _lineColors(t);
+      final track = colors[0];
+      final played = colors[1];
+      expect(colors, hasLength(2));
+      expect(_alpha(played), closeTo(0.52, 0.005));
+      expect(_alpha(played), lessThanOrEqualTo(0.6));
+      expect(_alpha(played), greaterThan(_alpha(track) + 0.12));
+      expect(_alpha(track), closeTo(0.16, 0.005));
+      // Still the cool grey tint, not pure white.
+      expect(played.r, isNot(1.0));
+      expect(_tintSpread(played), greaterThan(0.02));
+
+      // Brighter than rest, in both the played and track segments.
+      final rest = npProgressColors(shown: false, t: 0);
+      expect(_alpha(played), greaterThan(_alpha(rest.played)));
+      expect(_alpha(track), greaterThan(_alpha(rest.track)));
+      expect(
+        _alpha(played),
+        lessThan(_alpha(npProgressColors(shown: true, t: 1).played)),
+      );
     });
 
     testWidgets('focused: line grows 3 → 7 px over 150 ms (even with platform '
@@ -209,18 +268,31 @@ void main() {
       expect(thumb.bottom, lessThanOrEqualTo(600 - 4 + 0.01));
       expect(thumb.top, greaterThanOrEqualTo(0));
 
-      final lineDecos = t
-          .widgetList<DecoratedBox>(
-            find.descendant(of: find.byKey(_kLine), matching: find.byType(DecoratedBox)),
-          )
-          .toList();
+      final focusedColors = _lineColors(t);
+      expect(focusedColors, hasLength(2));
+      // Focused scrubber: bright as before — near-white played, white thumb.
+      expect(_alpha(focusedColors[0]), closeTo(0.30, 0.005));
+      expect(_alpha(focusedColors[1]), closeTo(0.96, 0.005));
+      expect(_alpha(focusedColors[1]), greaterThanOrEqualTo(0.9));
+      expect(focusedColors[1].r, 1.0);
+      expect(focusedColors[1].g, 1.0);
+      expect(focusedColors[1].b, 1.0);
+      expect(_tintSpread(focusedColors[1]), 0.0);
       expect(
-        _alpha((lineDecos[0].decoration as BoxDecoration).color!),
-        closeTo(0.30, 0.001),
+        _alpha(focusedColors[1]),
+        greaterThan(_alpha(focusedColors[0]) + 0.12),
       );
+      // The thumb is mounted and (at t = 1) fully opaque white.
+      final thumbFinder = find.byKey(_kThumb);
+      expect(thumbFinder, findsOneWidget);
+      final thumbOpacity = t.widget<Opacity>(
+        find.ancestor(of: thumbFinder, matching: find.byType(Opacity)),
+      );
+      expect(thumbOpacity.opacity, closeTo(1.0, 0.001));
       expect(
-        _alpha((lineDecos[1].decoration as BoxDecoration).color!),
-        closeTo(0.96, 0.001),
+        ((t.widget<DecoratedBox>(thumbFinder).decoration) as BoxDecoration)
+            .color,
+        white,
       );
 
       final elapsed = t.getRect(find.byKey(_kElapsed));
@@ -228,28 +300,150 @@ void main() {
       expect(elapsed.bottom, closeTo(line.top - 6, 0.01));
       expect(remaining.bottom, closeTo(line.top - 6, 0.01));
       expect(_alpha(t.widget<Text>(find.byKey(_kElapsed)).style!.color!), 1.0);
-      expect(_alpha(t.widget<Text>(find.byKey(_kRemaining)).style!.color!), 1.0);
+      expect(
+        _alpha(t.widget<Text>(find.byKey(_kRemaining)).style!.color!),
+        1.0,
+      );
     });
 
-    testWidgets('focused thumb stays horizontally inside the line at the ends',
-        (t) async {
+    testWidgets('palette helper: rest / shown / focused colours are distinct '
+        'and monotonic in focus', (t) async {
+      final rest = npProgressColors(shown: false, t: 0);
+      final shown = npProgressColors(shown: true, t: 0);
+      final focused = npProgressColors(shown: true, t: 1);
+
+      // Rest: subdued grey-white played, very faint track.
+      expect(_alpha(rest.played), closeTo(0.34, 0.005));
+      expect(_alpha(rest.played), lessThanOrEqualTo(0.45));
+      expect(_alpha(rest.played), greaterThan(_alpha(rest.track) + 0.12));
+      expect(_alpha(rest.track), closeTo(0.12, 0.005));
+      expect(_alpha(rest.track), lessThanOrEqualTo(0.15));
+      expect(rest.played.r, isNot(1.0));
+      expect(rest.played.b, greaterThan(rest.played.r));
+      expect(_tintSpread(rest.played), greaterThan(0.05));
+      expect(rest.track.r, 1.0); // the track stays neutral white, just alpha
+      expect(rest.time, white.withValues(alpha: 0.70));
+
+      // Shown (labels visible): a step up, still soft and below the old .92.
+      expect(_alpha(shown.played), closeTo(0.52, 0.005));
+      expect(_alpha(shown.played), lessThanOrEqualTo(0.6));
+      expect(_alpha(shown.played), greaterThan(_alpha(rest.played)));
+      expect(_alpha(shown.track), closeTo(0.16, 0.005));
+      expect(_alpha(shown.track), greaterThan(_alpha(rest.track)));
+      expect(shown.time, white.withValues(alpha: 0.70));
+
+      // Focused: bright as before.
+      expect(_alpha(focused.played), closeTo(0.96, 0.005));
+      expect(_alpha(focused.played), greaterThanOrEqualTo(0.9));
+      expect(_alpha(focused.track), closeTo(0.30, 0.005));
+      expect(focused.played.r, 1.0);
+      expect(focused.played.g, 1.0);
+      expect(focused.played.b, 1.0);
+      expect(focused.time, white);
+
+      // Monotonic in focus t: played and track glide from the rest / shown
+      // level up to the focused level without overshoot.
+      for (final isShown in [false, true]) {
+        final start = isShown ? shown : rest;
+        var prevPlayed = _alpha(start.played);
+        var prevTrack = _alpha(start.track);
+        var prevTime = _alpha(start.time);
+        for (final step in [0.25, 0.5, 0.75, 1.0]) {
+          final c = npProgressColors(shown: isShown, t: step);
+          expect(_alpha(c.played), greaterThan(prevPlayed - 1e-9));
+          expect(_alpha(c.track), greaterThan(prevTrack - 1e-9));
+          expect(_alpha(c.time), greaterThan(prevTime - 1e-9));
+          // Mid-tween keeps the played/track gap that reads as progress.
+          expect(_alpha(c.played), greaterThan(_alpha(c.track) + 0.12));
+          prevPlayed = _alpha(c.played);
+          prevTrack = _alpha(c.track);
+          prevTime = _alpha(c.time);
+        }
+        expect(prevPlayed, closeTo(_alpha(focused.played), 0.005));
+        expect(prevTrack, closeTo(_alpha(focused.track), 0.005));
+        expect(prevTime, closeTo(1.0, 0.005));
+      }
+      // Out-of-range t is clamped, not extrapolated.
+      expect(npProgressColors(shown: false, t: -1).played, rest.played);
+      expect(npProgressColors(shown: true, t: -1).played, shown.played);
+      expect(npProgressColors(shown: true, t: 2).played, focused.played);
+      expect(npProgressColors(shown: false, t: 2).played, focused.played);
+    });
+
+    testWidgets('focus tween eases the line colours from the soft shown state '
+        'to the bright scrubber state', (t) async {
+      _disablePlatformAnimations(t);
+      Widget line({required bool focused}) => _bottomStage(
+        NpProgressLine(
+          progress: 0.5,
+          elapsedLabel: '1:23',
+          remainingLabel: '−2:45',
+          shown: true,
+          focused: focused,
+        ),
+      );
+      await t.pumpWidget(line(focused: false));
+      final shown = _lineColors(t);
+      expect(_alpha(shown[1]), closeTo(0.52, 0.005));
+      expect(_alpha(shown[0]), closeTo(0.16, 0.005));
+
+      await t.pumpWidget(line(focused: true));
+      await t.pump(const Duration(milliseconds: 60));
+      final mid = _lineColors(t);
+      // Half-way through the grow the played alpha is between shown / focused.
+      expect(_alpha(mid[1]), greaterThan(_alpha(shown[1])));
+      expect(_alpha(mid[1]), lessThan(0.96));
+      expect(_alpha(mid[0]), greaterThan(_alpha(shown[0])));
+      expect(_alpha(mid[0]), lessThan(0.30));
+
+      await t.pump(const Duration(milliseconds: 100));
+      await t.pump();
+      final focused = _lineColors(t);
+      expect(_alpha(focused[1]), closeTo(0.96, 0.005));
+      expect(_alpha(focused[0]), closeTo(0.30, 0.005));
+    });
+
+    testWidgets('resting line is not pure white while the focused line is', (
+      t,
+    ) async {
       await t.pumpWidget(
         _bottomStage(
           const NpProgressLine(
-            progress: 1.0,
-            elapsedLabel: '3:00',
-            remainingLabel: '−0:00',
-            shown: true,
-            focused: true,
+            progress: 0.4,
+            elapsedLabel: '1:23',
+            remainingLabel: '−2:45',
+            shown: false,
+            focused: false,
           ),
         ),
       );
-      await t.pump();
-      final thumb = t.getRect(find.byKey(_kThumb));
-      expect(thumb.left, greaterThanOrEqualTo(0));
-      expect(thumb.right, lessThanOrEqualTo(800 + 0.01));
-      expect(thumb.right, closeTo(800, 0.01));
+      final rest = _lineColors(t);
+      expect(rest[1] == white, isFalse);
+      expect(_overBlack(rest[1]), lessThan(0.35));
+      expect(_overBlack(rest[1]), greaterThan(_overBlack(rest[0]) * 2.0));
     });
+
+    testWidgets(
+      'focused thumb stays horizontally inside the line at the ends',
+      (t) async {
+        await t.pumpWidget(
+          _bottomStage(
+            const NpProgressLine(
+              progress: 1.0,
+              elapsedLabel: '3:00',
+              remainingLabel: '−0:00',
+              shown: true,
+              focused: true,
+            ),
+          ),
+        );
+        await t.pump();
+        final thumb = t.getRect(find.byKey(_kThumb));
+        expect(thumb.left, greaterThanOrEqualTo(0));
+        expect(thumb.right, lessThanOrEqualTo(800 + 0.01));
+        expect(thumb.right, closeTo(800, 0.01));
+      },
+    );
 
     testWidgets('under reduceMotion the focus growth still animates over '
         '150 ms (TV default)', (t) async {
@@ -317,8 +511,9 @@ void main() {
       expect(fractions.single, closeTo(0.75, 0.002));
     });
 
-    testWidgets('drag previews live and reports the release fraction once',
-        (t) async {
+    testWidgets('drag previews live and reports the release fraction once', (
+      t,
+    ) async {
       final fractions = <double>[];
       final previews = <double?>[];
       await t.pumpWidget(
@@ -365,6 +560,8 @@ void main() {
           ),
         ),
       );
+      final restTop = _lineColors(t);
+      expect(_alpha(restTop[1]), closeTo(0.34, 0.005));
       await t.tapAt(const Offset(400, 595));
       expect(fractions, isEmpty);
     });
@@ -381,16 +578,26 @@ void main() {
           child: NpChromeFade(
             visible: visible,
             slide: slide,
-            child: const SizedBox(width: 100, height: 40, child: Text('chrome')),
+            child: const SizedBox(
+              width: 100,
+              height: 40,
+              child: Text('chrome'),
+            ),
           ),
         ),
       );
 
       Opacity opacity() => t.widget<Opacity>(
-        find.descendant(of: find.byType(NpChromeFade), matching: find.byType(Opacity)),
+        find.descendant(
+          of: find.byType(NpChromeFade),
+          matching: find.byType(Opacity),
+        ),
       );
       Transform transform() => t.widget<Transform>(
-        find.descendant(of: find.byType(NpChromeFade), matching: find.byType(Transform)),
+        find.descendant(
+          of: find.byType(NpChromeFade),
+          matching: find.byType(Transform),
+        ),
       );
 
       await t.pumpWidget(stage(false));
@@ -432,7 +639,10 @@ void main() {
         child: NpChromeFade(visible: visible, child: const Text('chrome')),
       );
       Opacity opacity() => t.widget<Opacity>(
-        find.descendant(of: find.byType(NpChromeFade), matching: find.byType(Opacity)),
+        find.descendant(
+          of: find.byType(NpChromeFade),
+          matching: find.byType(Opacity),
+        ),
       );
       await t.pumpWidget(stage(false));
       expect(opacity().opacity, 0);
@@ -502,12 +712,7 @@ void main() {
       debugSetReduceMotionPref(kReduceMotionOn);
       _disablePlatformAnimations(t);
       Widget btn(bool focused) => _centered(
-        NpControlButton(
-          key: kBtn,
-          icon: 'next',
-          size: 48,
-          focused: focused,
-        ),
+        NpControlButton(key: kBtn, icon: 'next', size: 48, focused: focused),
       );
       await t.pumpWidget(btn(false));
       await t.pumpWidget(btn(true));
@@ -599,7 +804,10 @@ void main() {
         findsNothing,
       );
       expect(find.text('译'), findsOneWidget);
-      expect(find.byKey(const ValueKey('np-control-active-dot')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('np-control-active-dot')),
+        findsOneWidget,
+      );
       expect(_fillOf(t, find.byKey(kBtn)), white);
     });
   });
@@ -670,9 +878,7 @@ void main() {
         expect(t.binding.transientCallbackCount, 0);
       }
       expect(seen.length, greaterThanOrEqualTo(3));
-      expect(seen.toSet(), {
-        for (final a in npBandArrangements) a.join(','),
-      });
+      expect(seen.toSet(), {for (final a in npBandArrangements) a.join(',')});
 
       await t.pumpWidget(_centered(const NpBandIndicator(playing: false)));
       await t.pump();
@@ -693,8 +899,9 @@ void main() {
       expect(painterOf(t).levels, npBandStaticLevels(playing: false));
     });
 
-    testWidgets('synthetic mix is bounded 0..1 and differs between bars',
-        (t) async {
+    testWidgets('synthetic mix is bounded 0..1 and differs between bars', (
+      t,
+    ) async {
       for (final ms in [0.0, 250.0, 700.0, 1400.0, 12345.0]) {
         final a = npBandSyntheticLevel(0, ms);
         final b = npBandSyntheticLevel(1, ms);

@@ -17,6 +17,8 @@ import 'data.dart';
 import 'debug.dart';
 import 'l10n/l10n.dart';
 import 'library_pagination.dart';
+import 'log.dart';
+import 'lyrics/word_sync.dart';
 import 'music/local/local_index.dart';
 import 'music/local/local_source.dart';
 import 'music/lrc.dart' as lrc;
@@ -623,10 +625,10 @@ class AppState extends ChangeNotifier {
 
   /// Explicit lyric-translation choice for the CURRENT track (TV Now Playing
   /// Translate button: `true` = show translations, `false` = hide); null
-  /// means the default for the current lyrics (off for English, on for
-  /// Japanese / Korean / Chinese and other languages). The choice is
-  /// resolved afresh for every track: it is never saved or carried over to
-  /// the next song.
+  /// means the default for the current lyrics (ON only for Japanese / Korean
+  /// lyrics; OFF for everything else, including Chinese, Cantonese, English
+  /// and all other languages). The choice is resolved afresh for every track:
+  /// it is never saved or carried over to the next song.
   bool? lyricTranslation;
 
   /// Stores the choice for the current track; null returns to the default.
@@ -660,59 +662,51 @@ class AppState extends ChangeNotifier {
 
   /// The resolved lyric-translation state for the current track: the
   /// explicit choice made with the Translate button while this track plays,
-  /// otherwise the default for the loaded lyrics — off for English lyrics,
-  /// on for Japanese, Korean, Chinese and other languages (UI language when
-  /// the lyrics have no letters). Also the value the TV Translate button
-  /// shows as on / off (see [televisionTranslationOn]).
+  /// otherwise the default for the loaded lyrics — ON only for Japanese and
+  /// Korean lyrics, OFF for everything else (Chinese incl. Cantonese, English,
+  /// other languages). Also the value the TV Translate button shows as on /
+  /// off.
   bool lyricTranslationOn(String uiLang) =>
       lyricTranslationForTrack ??
       defaultLyricTranslationFor(lyricLines, uiLang);
 
-  /// Default translation for [lines] (see [lyricTranslationOn]).
+  /// Default translation for [lines] (see [lyricTranslationOn]): ON only when
+  /// the lyrics read as Japanese or Korean; OFF for every other language
+  /// (Chinese incl. Cantonese, English, mixed/unknown text). [uiLang] is kept
+  /// for API compatibility and does not affect the default.
   static bool defaultLyricTranslationFor(
     List<LyricLine> lines,
     String uiLang,
-  ) {
-    final english = _lyricsLookEnglish(lines);
-    if (english != null) return !english;
-    return uiLang != 'en';
-  }
+  ) => _lyricsLookJaOrKo(lines);
 
-  /// True when the original lyric text reads as English (predominantly Latin
-  /// letters); false for CJK, Hangul, Kana, Cyrillic and other scripts; null
-  /// when there are no letters at all.
-  static bool? _lyricsLookEnglish(List<LyricLine> lines) {
-    var latin = 0, other = 0;
+  /// True when the lyric text reads as Japanese or Korean.
+  ///
+  /// - Kana (Hiragana U+3040–309F / Katakana U+30A0–30FF, halfwidth
+  ///   Katakana U+FF66–FF9D) anywhere → Japanese. Japanese lyrics always mix
+  ///   kana with Kanji, so kana is the reliable signal (a Kanji-only text is
+  ///   treated as Chinese).
+  /// - Hangul (syllables U+AC00–D7A3, Jamo U+1100–11FF / U+3130–318F) →
+  ///   Korean, unless kana is also present (Japanese).
+  /// - Everything else (Han/CJK ideographs, Latin, other scripts) → false.
+  static bool _lyricsLookJaOrKo(List<LyricLine> lines) {
+    var kana = 0, hangul = 0;
     for (final l in lines) {
       for (final r in l.text.runes) {
-        if ((r >= 0x41 && r <= 0x5A) ||
-            (r >= 0x61 && r <= 0x7A) ||
-            (r >= 0xC0 && r <= 0x24F)) {
-          latin++;
-        } else if (r > 0x7F && _isOtherScriptLetter(r)) {
-          other++;
+        if ((r >= 0x3040 && r <= 0x309F) || // Hiragana
+            (r >= 0x30A0 && r <= 0x30FF) || // Katakana
+            (r >= 0x31F0 && r <= 0x31FF) || // Katakana phonetic extensions
+            (r >= 0xFF66 && r <= 0xFF9D)) {
+          kana++;
+        } else if ((r >= 0xAC00 && r <= 0xD7A3) || // Hangul syllables
+            (r >= 0x1100 && r <= 0x11FF) || // Hangul Jamo
+            (r >= 0x3130 && r <= 0x318F)) {
+          hangul++;
         }
       }
     }
-    if (latin + other == 0) return null;
-    if (other == 0) return true;
-    if (latin == 0) return false;
-    // Mixed text (e.g. a Chinese song with an English hook): a third or more
-    // non-Latin letters reads as the song's language.
-    return latin >= other * 3;
+    if (kana > 0) return true;
+    return hangul > 0;
   }
-
-  static bool _isOtherScriptLetter(int r) =>
-      (r >= 0x0370 && r <= 0x052F) || // Greek, Cyrillic
-      (r >= 0x0590 && r <= 0x06FF) || // Hebrew, Arabic
-      (r >= 0x0900 && r <= 0x0E7F) || // Indic scripts, Thai
-      (r >= 0x3040 && r <= 0x30FF) || // Hiragana, Katakana
-      (r >= 0x31F0 && r <= 0x31FF) || // Katakana phonetic extensions
-      (r >= 0x3400 && r <= 0x4DBF) || // CJK Extension A
-      (r >= 0x4E00 && r <= 0x9FFF) || // CJK Unified Ideographs
-      (r >= 0xAC00 && r <= 0xD7AF) || // Hangul syllables
-      (r >= 0x1100 && r <= 0x11FF) || // Hangul Jamo
-      (r >= 0x20000 && r <= 0x2FA1F); // CJK extensions B–F, compatibility
 
   // ───── Now Playing history clear (TV) ─────
   /// After Now Playing has stayed open continuously for this long, every TV
@@ -5442,6 +5436,7 @@ class AppState extends ChangeNotifier {
             i + 1 < lines.length && lines[i + 1].text.isEmpty
                 ? lines[i + 1].start
                 : null,
+            lines[i].words,
           ),
     ];
   }
@@ -5458,7 +5453,74 @@ class AppState extends ChangeNotifier {
     _lyrics = _parseLyrics(cached);
     _lyricsKey = t.key;
     _broadcastLyricsChanged();
+    _maybeEnrichWordSync(t);
     return true;
+  }
+
+  // ───── Online word-sync enrichment (see lib/lyrics/word_sync.dart) ─────
+  WordSyncCache? _wordSyncCache;
+  final Set<String> _wordSyncInFlight = {};
+
+  WordSyncCache get _getWordSyncCache =>
+      _wordSyncCache ??= WordSyncCache(p.join(supportDir(), WordSyncCache.fileName));
+
+  /// Best-effort background enrichment: when the loaded lyrics have no
+  /// per-word timing, look up a word-synced source (AMLL TTML DB, lrc.red,
+  /// lrcmux) and attach its word timings to the matching lines. Never blocks
+  /// the UI; failures are silent (logged) and results are cached per track.
+  void _maybeEnrichWordSync(Track t) {
+    if (!kEnableOnlineWordSync) return;
+    final key = t.key;
+    if (_lyricsKey != key || _lyricsWordSync || _lyrics.isEmpty) return;
+    if (!_wordSyncInFlight.add(key)) return;
+    final ref = t.ref;
+    final q = WordSyncQuery(
+      key: key,
+      source: ref?.source ?? '',
+      songId: ref?.id ?? '',
+      title: t.title,
+      artist: t.artist,
+      album: t.album,
+      durationSec: t.seconds,
+    );
+    unawaited(() async {
+      try {
+        final cache = _getWordSyncCache;
+        final r = await resolveWordSync(q, wordSyncFetcher, cache);
+        if (r == null || _lyricsKey != key || _lyricsWordSync) return;
+        final lines = _lyrics;
+        final words = applyWordSync(
+          [for (final l in lines) l.text],
+          [for (final l in lines) l.start],
+          r,
+        );
+        if (words == null) {
+          // Wrong recording / timing: remember the miss so we do not retry.
+          cache.putMiss(key);
+          cache.flush();
+          AppLog.write('W', 'word_sync: ${r.source} result for $key did not align; discarded');
+          return;
+        }
+        _lyrics = [
+          for (var i = 0; i < lines.length; i++)
+            LyricLine(
+              lines[i].text,
+              lines[i].trans,
+              lines[i].start,
+              lines[i].clearAt,
+              words[i] ?? lines[i].words,
+            ),
+        ];
+        _lyricsWordSync = true;
+        _broadcastLyricsChanged();
+        notifyListeners();
+        AppLog.write('I', 'word_sync: $key enriched by ${r.source}');
+      } catch (e) {
+        AppLog.write('W', 'word_sync: $key failed: $e');
+      } finally {
+        _wordSyncInFlight.remove(key);
+      }
+    }());
   }
 
   /// The line being sung, or -1 when no line is active.
@@ -5533,6 +5595,7 @@ class AppState extends ChangeNotifier {
     _lyricsKey = t.key;
     _broadcastLyricsChanged();
     notifyListeners();
+    _maybeEnrichWordSync(t);
   }
 
   double get effectiveVolume => muted ? 0 : volume;

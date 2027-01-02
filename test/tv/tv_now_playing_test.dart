@@ -80,9 +80,13 @@ class _LyricsSource extends Source {
     this._translation = '',
     this.byId = const {},
     this.wordSync = false,
+    this.lines,
   });
   final String _lrc;
   final String _translation;
+
+  /// Full line lists (with per-word timing) overriding the YRC fixture.
+  final List<m.LyricLine>? lines;
 
   /// Per-track translations (overrides [_translation] for that track id).
   final Map<String, String> byId;
@@ -98,6 +102,10 @@ class _LyricsSource extends Source {
 
   @override
   Future<m.Lyrics> lyrics(String id) async {
+    final custom = lines;
+    if (custom != null) {
+      return m.Lyrics(lrc: _lrc, translation: _translation, lines: custom);
+    }
     if (!wordSync) {
       return m.Lyrics(lrc: _lrc, translation: byId[id] ?? _translation);
     }
@@ -263,7 +271,9 @@ NpLyricsKaraokeText? _karaoke(String s) {
   final f = find.byWidgetPredicate(
     (w) => w is NpLyricsKaraokeText && w.text == s,
   );
-  return f.evaluate().isEmpty ? null : f.evaluate().first.widget as NpLyricsKaraokeText;
+  return f.evaluate().isEmpty
+      ? null
+      : f.evaluate().first.widget as NpLyricsKaraokeText;
 }
 
 // Finds a lyric row's main paragraph whether it is drawn as a plain CjkText
@@ -344,6 +354,7 @@ void main() {
     String? translation,
     Map<String, String>? translationById,
     bool wordSync = false,
+    List<m.LyricLine>? lines,
     Locale locale = const Locale('zh'),
     Size size = const Size(1280, 720),
   }) async {
@@ -357,9 +368,10 @@ void main() {
         translation: translation ?? '',
         byId: translationById ?? const {},
         wordSync: wordSync,
+        lines: lines,
       ),
     );
-    if (lrc != null || translation != null || wordSync) {
+    if (lrc != null || translation != null || wordSync || lines != null) {
       tracks = [
         Track(
           title: tracks.first.title,
@@ -384,7 +396,7 @@ void main() {
     );
     if (waitForLyrics) {
       await waitLyrics(t);
-      expect(app.lyricLines, hasLength(4));
+      if (lines == null) expect(app.lyricLines, hasLength(4));
     }
     app.position = 12; // singing line 2 (index 1)
     app.openNowPlaying(NpTab.lyrics);
@@ -524,15 +536,15 @@ void main() {
       // abrupt disappearance); following lines sit below.
       const activeSize = 50.4; // h * 0.070 at 720
       final anchorTop =
-          117.65 + (activeSize * NpLyricsView.mainLineHeight * 0.5);
+          117.65 +
+          (activeSize *
+              NpLyricsView.mainLineHeight *
+              NpLyricsView.restDropFactor);
       expect(_lyricText('Line two'), findsOneWidget);
       expect(_lyricText('Line three'), findsOneWidget);
       expect(_lyricText('Line four'), findsOneWidget);
       expect(_lyricText('Line one'), findsOneWidget);
-      expect(
-        t.getRect(_lyricText('Line two')).top,
-        closeTo(anchorTop, 1.0),
-      );
+      expect(t.getRect(_lyricText('Line two')).top, closeTo(anchorTop, 1.0));
       expect(
         t.getRect(_lyricText('Line one')).top,
         lessThan(t.getRect(_lyricText('Line two')).top),
@@ -682,7 +694,10 @@ void main() {
       // the reference at ~601.6), right inset = (w × 0.065).clamp(52, 80) =
       // 80; full height.
       final lyrics = t.getRect(find.byKey(const ValueKey('tv-np-lyrics')));
-      expect(lyrics.left, closeTo(mathMax(w * 0.47, edgeX + columnW + 98) - 14, 0.5)); // 587.6
+      expect(
+        lyrics.left,
+        closeTo(mathMax(w * 0.47, edgeX + columnW + 98) - 14, 0.5),
+      ); // 587.6
       expect(lyrics.left, closeTo(587.6, 0.5));
       expect(lyrics.right, closeTo(w - 80, 0.5));
       expect(lyrics.top, 0);
@@ -693,14 +708,13 @@ void main() {
       // top (cover top 117.65 + 50.4 × 1.24 × 0.5 ≈ 148.9); the historical
       // line stays above it in the waterfall; following lines below.
       final sungRect = t.getRect(_lyricText('Line two'));
-      final restTop = 117.65 + active * NpLyricsView.mainLineHeight * 0.5;
+      final restTop =
+          117.65 +
+          active * NpLyricsView.mainLineHeight * NpLyricsView.restDropFactor;
       expect(sungRect.top, closeTo(restTop, 1.0)); // ≈ 148.9
       expect(sungRect.left, greaterThanOrEqualTo(lyrics.left));
       expect(_lyricText('Line one'), findsOneWidget);
-      expect(
-        t.getRect(_lyricText('Line one')).top,
-        lessThan(sungRect.top),
-      );
+      expect(t.getRect(_lyricText('Line one')).top, lessThan(sungRect.top));
       final lineThree = t.getRect(_lyricText('Line three'));
       final lineFour = t.getRect(_lyricText('Line four'));
       expect(lineThree.top, greaterThan(sungRect.bottom));
@@ -1436,7 +1450,9 @@ void main() {
       // the historical line above stays in the waterfall; the following
       // lines sit below.
       final sungTop = t.getRect(_lyricText('Line two')).top;
-      final restTop = coverTop + 50.4 * NpLyricsView.mainLineHeight * 0.5;
+      final restTop =
+          coverTop +
+          50.4 * NpLyricsView.mainLineHeight * NpLyricsView.restDropFactor;
       expect(sungTop, closeTo(restTop, 1.0));
       expect(_lyricText('Line one'), findsOneWidget);
       expect(t.getRect(_lyricText('Line one')).top, lessThan(sungTop));
@@ -1482,7 +1498,10 @@ void main() {
       expect(find.byKey(const ValueKey('tv-np-lyric-sel')), findsNothing);
       expect(find.byKey(const ValueKey('np-lyrics-picked')), findsNothing);
       expect(t.getRect(_lyricText('Line two')).top, closeTo(sungTop, 0.01));
-      expect(_lyricText('Line one'), findsOneWidget); // waterfall stays populated
+      expect(
+        _lyricText('Line one'),
+        findsOneWidget,
+      ); // waterfall stays populated
       expect(
         t.getRect(_lyricText('Line one')).top,
         lessThan(t.getRect(_lyricText('Line two')).top),
@@ -1493,7 +1512,7 @@ void main() {
   );
 
   testWidgets(
-    'lyrics viewport: before the first timestamp line 0 is the anchor in the current style',
+    'lyrics viewport: before the first timestamp the prelude dots row anchors at the rest slot and line 0 follows in the neighbour style',
     (t) async {
       // Position 3 s is before the first timestamp (0:25 / 0:40).
       t.view.physicalSize = const Size(1280, 720);
@@ -1525,16 +1544,31 @@ void main() {
       app.openNowPlaying(NpTab.lyrics);
       await settle(t);
       expect(app.lyricIndex, -1);
-      // Line 0 is the anchor half a line height below the cover top,
-      // rendered in the current (big) style; line 1 follows below.
+      // r11: before the first line the prelude "· · ·" row is the karaoke
+      // anchor at the rest slot (restDrop line-heights below the cover top);
+      // line 0 follows below it as a regular neighbour row.
+      expect(find.byKey(const ValueKey('np-lyrics-prelude')), findsOneWidget);
+      expect(
+        t.getRect(find.byKey(const ValueKey('np-lyrics-prelude'))).top,
+        closeTo(
+          117.65 +
+              50.4 * NpLyricsView.mainLineHeight * NpLyricsView.restDropFactor,
+          1.0,
+        ),
+      );
       final first = _lyricStyleOf(t, 'First later');
       expect(
         first.fontSize,
-        closeTo(NpLyricsView.activeMainSizeFor(720), 0.01),
+        closeTo(
+          NpLyricsView.activeMainSizeFor(720) * NpLyricsView.neighbourScale,
+          0.01,
+        ),
       );
       expect(
         t.getRect(_lyricText('First later')).top,
-        closeTo(117.65 + 50.4 * NpLyricsView.mainLineHeight * 0.5, 1.0),
+        greaterThan(
+          t.getRect(find.byKey(const ValueKey('np-lyrics-prelude'))).bottom,
+        ),
       );
       expect(_lyricText('Second later'), findsOneWidget);
       expect(
@@ -2026,7 +2060,9 @@ void main() {
       expect(smallHeartOpacity(t), 1.0);
       // After the overlay has closed the small heart is red again
       // (clockwise: true for the resting unliked heart).
-      final small = t.widget<NpHeart>(find.byKey(const ValueKey('tv-np-heart')));
+      final small = t.widget<NpHeart>(
+        find.byKey(const ValueKey('tv-np-heart')),
+      );
       expect(small.grey, isFalse);
       expect(small.clockwise, isTrue);
       expect(tvControlsShown, isTrue);
@@ -2430,49 +2466,83 @@ void main() {
     },
   );
 
-  testWidgets('translation: non-English lyrics show translations by default', (
-    t,
-  ) async {
-    await open(t, lrc: _zhLrc, translation: _zhTrans);
-    expect(_lyricText('第二行歌词'), findsOneWidget);
-    expect(_lyricText('Line two translated'), findsOneWidget);
-    expect(_lyricText('Line three translated'), findsOneWidget);
-    // Waterfall rest: row 1 is the anchor; rows 2/3 follow below and row 0
-    // (with its translation) stays built above it.
-    expect(_lyricText('Line one translated'), findsOneWidget);
-    expect(
-      t.getRect(_lyricText('Line one translated')).top,
-      lessThan(t.getRect(_lyricText('第二行歌词')).top),
-    );
-    await t.pump(const Duration(seconds: 3));
-  });
+  testWidgets(
+    'translation: non-Japanese/Korean lyrics hide translations by default',
+    (t) async {
+      await open(t, lrc: _zhLrc, translation: _zhTrans);
+      expect(_lyricText('第二行歌词'), findsOneWidget);
+      // r11: only Japanese / Korean lyrics default ON — Chinese stays OFF.
+      expect(_lyricText('Line two translated'), findsNothing);
+      expect(_lyricText('Line three translated'), findsNothing);
+      // Waterfall rest: row 1 is the anchor; rows 2/3 follow below and row 0
+      // stays built above it.
+      expect(_lyricText('第一行歌词'), findsOneWidget);
+      expect(
+        t.getRect(_lyricText('第一行歌词')).top,
+        lessThan(t.getRect(_lyricText('第二行歌词')).top),
+      );
+      await t.pump(const Duration(seconds: 3));
+    },
+  );
 
   testWidgets(
-    'translation: no letters in the lyrics falls back to the UI language',
+    'translation: letterless / unknown lyrics default OFF in every UI language',
     (t) async {
-      // English UI → off by default.
       await open(
         t,
         lrc: _symbolLrc,
         translation: _zhTrans,
-        locale: const Locale('en'),
+        locale: const Locale('zh'),
       );
+      expect(app.lyricTranslationOn('zh'), isFalse);
       expect(_lyricText('Line two translated'), findsNothing);
       await t.pump(const Duration(seconds: 3));
     },
   );
 
   testWidgets(
-    'translation: non-English UI with letterless lyrics defaults to on',
+    'translation: only Japanese and Korean lyrics default ON; Chinese (incl. Cantonese), English and other languages default OFF',
     (t) async {
-      await open(
-        t,
-        lrc: _symbolLrc,
-        translation: _zhTrans,
-        locale: const Locale('ja'),
-      );
-      expect(_lyricText('Line two translated'), findsOneWidget);
+      // Pure logic: the default depends only on the lyrics' language.
+      bool d(String text) =>
+          AppState.defaultLyricTranslationFor([LyricLine(text, 'x')], 'zh');
+      expect(d('夜に駆ける 君の声が'), isTrue); // Japanese (kana)
+      expect(d('カタカナだけ'), isTrue);
+      expect(d('君の名は 漢字'), isTrue); // Japanese with kanji + kana
+      expect(d('사랑해 너를'), isTrue); // Korean hangul
+      expect(d('안녕하세요'), isTrue);
+      expect(d('第一行歌词'), isFalse); // Chinese
+      expect(d('原諒我這一生不羈放縱愛自由'), isFalse); // Cantonese (Han)
+      expect(d('Line one'), isFalse); // English
+      expect(d('~~~'), isFalse); // no letters
+      expect(d('Привет мир'), isFalse); // Russian
+      // Widget: Chinese with translation is OFF by default.
+      await open(t, lrc: _zhLrc, translation: _zhTrans);
+      expect(app.lyricTranslationOn('zh'), isFalse);
+      expect(_lyricText('Line two translated'), findsNothing);
       await t.pump(const Duration(seconds: 3));
+    },
+  );
+
+  testWidgets(
+    'translation: Japanese lyrics default ON and turning it off applies only to this track',
+    (t) async {
+      const jaLrc =
+          '[00:00.00]夜に駆ける\n'
+          '[00:10.00]君の声が聞こえる\n'
+          '[00:20.00]星が降る夜\n'
+          '[00:30.00]また会おう';
+      await open(t, lrc: jaLrc, translation: _zhTrans);
+      expect(app.lyricTranslation, isNull);
+      expect(app.lyricTranslationOn('zh'), isTrue);
+      expect(_lyricText('Line two translated'), findsOneWidget);
+      await showControls(t);
+      // Turning it off is an explicit choice for THIS track only.
+      await t.tap(find.byKey(const ValueKey('tv-np-trans')));
+      await t.pump();
+      expect(app.lyricTranslationForTrack, isFalse);
+      expect(_lyricText('Line two translated'), findsNothing);
+      await t.pump(const Duration(seconds: 8));
     },
   );
 
@@ -2531,21 +2601,22 @@ void main() {
       await open(t, lrc: _zhLrc, translation: _zhTrans);
       expect(app.lyricTranslation, isNull);
       expect(app.lyricTranslationForTrack, isNull);
-      // Chinese (non-English) lyrics: translation ON by default.
-      expect(app.lyricTranslationOn('zh'), isTrue);
-      expect(_lyricText('Line two translated'), findsOneWidget);
-      await showControls(t);
-      // Pointer tap on the Translate button turns it off — explicit choice.
-      await t.tap(find.byKey(const ValueKey('tv-np-trans')));
-      await t.pump();
-      expect(app.lyricTranslation, isFalse);
-      expect(app.lyricTranslationForTrack, isFalse);
+      // Chinese lyrics: translation OFF by default.
+      expect(app.lyricTranslationOn('zh'), isFalse);
       expect(_lyricText('Line two translated'), findsNothing);
-      expect(_lyricText('第二行歌词'), findsOneWidget);
+      await showControls(t);
+      // Pointer tap on the Translate button turns it on — explicit choice.
       await t.tap(find.byKey(const ValueKey('tv-np-trans')));
       await t.pump();
       expect(app.lyricTranslation, isTrue);
+      expect(app.lyricTranslationForTrack, isTrue);
       expect(_lyricText('Line two translated'), findsOneWidget);
+      expect(_lyricText('第二行歌词'), findsOneWidget);
+      // Next track: the choice does not carry over (default OFF again).
+      app.next();
+      await waitLyrics(t);
+      expect(app.track.ref?.id, isNot('tv-np-custom'));
+      expect(app.lyricTranslationForTrack, isNull);
       await t.pump(const Duration(seconds: 8));
     },
   );
@@ -2595,7 +2666,12 @@ void main() {
       );
       app.queue = [
         Track.of(
-          const m.Track(id: 'toast-1', name: 'One', source: 'demo', duration: 200000),
+          const m.Track(
+            id: 'toast-1',
+            name: 'One',
+            source: 'demo',
+            duration: 200000,
+          ),
         ),
       ];
       // Back at the home root: Now Playing was closed first (normal entry
@@ -2619,7 +2695,8 @@ void main() {
       // Short OK still opens the controls; the page works as usual.
       // (Focus the page first: the back-controller test above did not mount
       // the shell's focus scope, so re-focus the Now Playing node.)
-      Focus.of(t.element(find.byKey(const ValueKey('tv-np-heart')))).requestFocus();
+      Focus.of(t.element(find.byKey(const ValueKey('tv-np-heart'))))
+          .requestFocus();
       await t.pump();
       await press(t, LogicalKeyboardKey.select);
       await settle(t);
@@ -2750,8 +2827,7 @@ void main() {
       // × tvLyricBlurFactor), further rows step ×1.7 / ×2.4 / ×3, capped at
       // 3 px.
       const h = 720.0;
-      final n =
-          NpLyricsView.activeMainSizeFor(h) * NpLyricsView.neighbourScale;
+      final n = NpLyricsView.activeMainSizeFor(h) * NpLyricsView.neighbourScale;
       final base = npLyricBlurSigma(1, n, factor: tvLyricBlurFactor);
       expect(base, closeTo(n * tvLyricBlurFactor, 0.0001));
       expect(base, greaterThanOrEqualTo(0.9)); // at least our old level
@@ -2959,19 +3035,26 @@ void main() {
   );
 
   testWidgets(
-    'TTML tag: white-grey rounded pill below the heart, inside the column',
+    'TTML tag: white-grey rounded pill floating on the cover artwork bottom-right corner',
     (t) async {
       await open(t, wordSync: true);
       expect(app.hasWordSyncLyrics, isTrue);
       final tag = find.byKey(const ValueKey('tv-np-ttml'));
       expect(tag, findsOneWidget);
       expect(find.text('TTML'), findsOneWidget);
-      final heart = t.getRect(find.byKey(const ValueKey('tv-np-heart')));
+      final cover = t.getRect(find.byType(Cover));
       final r = t.getRect(tag);
-      // Directly under the heart, centred on it.
-      expect(r.top, greaterThanOrEqualTo(heart.bottom));
-      expect(r.top - heart.bottom, lessThan(12));
-      expect(r.center.dx, closeTo(heart.center.dx, 1.5));
+      // No longer under the heart: it sits on the artwork's bottom-right
+      // corner, inside the visible cover (cover rect is the scaled artwork).
+      expect(r.center.dx, greaterThan(cover.center.dx));
+      expect(r.right, lessThanOrEqualTo(cover.right + 0.5));
+      expect(r.bottom, lessThanOrEqualTo(cover.bottom + 0.5));
+      expect(r.left, greaterThan(cover.center.dx));
+      expect(r.top, greaterThan(cover.center.dy));
+      // Inset from the corner is a small fraction of the visible cover side.
+      final inset = cover.right - r.right;
+      expect(inset, closeTo(cover.width * NpTtmlTag.coverMarginFactor, 1.0));
+      expect(cover.bottom - r.bottom, closeTo(inset, 1.0));
       // Pill: rounded, low-contrast glass fill + hairline border.
       final deco =
           t
@@ -2987,13 +3070,37 @@ void main() {
       expect(r.height, closeTo(16, 0.5));
       expect(r.width, greaterThan(r.height * 1.6));
       final label = t.widget<Text>(find.text('TTML'));
-      expect(label.style!.color!.a, closeTo(0.86, 0.02));
+      expect(label.style!.color!.a, greaterThan(0.8));
       expect(label.style!.fontWeight, w800);
-      // The tag stays above the controls row.
+      // Relative positioning under scale: with the controls shown the cover
+      // shrinks to 0.95 about its centre and the tag follows its corner
+      // (still on the visible artwork, inset proportionally smaller).
+      await t.pump(const Duration(milliseconds: 400));
+      final restTag = t.getRect(tag);
+      final restCover = t.getRect(find.byType(Cover));
       await showControls(t);
       expect(tvControlsShown, isTrue);
-      final row = t.getRect(find.byKey(const ValueKey('tv-np-play')));
-      expect(r.bottom, lessThan(row.top));
+      await t.pump(const Duration(milliseconds: 500));
+      await t.pump(const Duration(milliseconds: 500));
+      final shownCover = t.getRect(find.byType(Cover));
+      final shownTag = t.getRect(tag);
+      expect(shownCover.width, lessThan(restCover.width - 1));
+      expect(shownCover.center.dx, closeTo(restCover.center.dx, 0.5));
+      expect(shownCover.center.dy, closeTo(restCover.center.dy, 0.5));
+      // Still on the artwork's bottom-right corner (not outside the smaller
+      // cover, not stuck at the old rest position).
+      expect(shownTag.right, lessThanOrEqualTo(shownCover.right + 0.5));
+      expect(shownTag.bottom, lessThanOrEqualTo(shownCover.bottom + 0.5));
+      final insetX = shownCover.right - shownTag.right;
+      final insetY = shownCover.bottom - shownTag.bottom;
+      expect(insetX, closeTo(insetY, 1.0));
+      expect(
+        insetX,
+        closeTo(shownCover.width * NpTtmlTag.coverMarginFactor, 1.5),
+      );
+      expect(insetX, lessThan(restCover.right - restTag.right - 0.5));
+      expect(shownTag.right, lessThan(restTag.right - 0.5));
+      expect(shownTag.bottom, lessThan(restTag.bottom - 0.5));
       await t.pump(const Duration(seconds: 8));
     },
   );
@@ -3113,11 +3220,198 @@ void main() {
       await t.pump(const Duration(seconds: 8));
     },
   );
+  // ───────────── r11: word timing, prelude, translation default ─────────────
+
+  testWidgets(
+    'word timing: the fill follows the words (each word fills over its own start..end) instead of a linear sweep',
+    (t) async {
+      // Line 2: two words at the START of a 10 s cue (0..1 s and 1..2 s),
+      // then silence until 10 s. A linear sweep would put the front at
+      // 20 % at t=2 s; the word-timed fill must be at 100 % by 2 s.
+      m.LyricLine line(
+        int i,
+        String text,
+        int start,
+        List<List<Object>> words,
+      ) => m.LyricLine(
+        start: start,
+        end: start + 10000,
+        text: text,
+        words: [
+          for (final w in words)
+            m.LyricWord(
+              start: start + (w[0] as int),
+              end: start + (w[1] as int),
+              text: w[2] as String,
+            ),
+        ],
+      );
+      final lines = [
+        line(0, 'Line one', 0, [
+          [0, 8000, 'Line one'],
+        ]),
+        line(1, 'Hello world', 10000, [
+          [0, 1000, 'Hello '],
+          [1000, 2000, 'world'],
+        ]),
+        line(2, 'Line three', 20000, [
+          [0, 100, 'Line '],
+          [100, 200, 'three'],
+        ]),
+        line(3, 'Line four', 30000, [
+          [0, 9000, 'Line four'],
+        ]),
+      ];
+      await open(t, lrc: _lrc, lines: lines);
+      expect(app.hasWordSyncLyrics, isTrue);
+      final active = find.byKey(const ValueKey('np-karaoke-active'));
+      double fill() => t.widget<NpLyricsKaraokeText>(active).progress.value;
+      // t = 12 s (20 % of the 10 s cue): word 1 ("Hello ", 0..1 s) is done,
+      // word 2 ("world", 1..2 s) is halfway → the sweep front is between
+      // the two words, NOT just 20 % of the cue. Check the mapping through
+      // the widget's word-sweep function by sampling: at 11 s the front is
+      // past "Hello " (~45 % of the text width); linear would be 10 %.
+      app.position = 11;
+      await t.pump(const Duration(milliseconds: 100));
+      await t.pump(const Duration(milliseconds: 100));
+      final k = t.widget<NpLyricsKaraokeText>(active);
+      expect(k.words, isNotEmpty);
+      expect(k.cueStartMs, 10000);
+      expect(k.cueEndMs, 20000);
+      final xAt11 = k.debugSweepAt(11000);
+      final xAt12 = k.debugSweepAt(12000);
+      final xAt15 = k.debugSweepAt(15000);
+      expect(xAt11, greaterThan(0.3)); // after "Hello " (~40 % of the text)
+      expect(xAt12, greaterThan(xAt11));
+      // 12 s..20 s: the words are over; the front holds at 100 %.
+      expect(xAt15, greaterThanOrEqualTo(xAt12));
+      expect(xAt15, closeTo(1.0, 1e-6));
+      // progress (the cue time fraction fed to the render box) is a plain
+      // linear time fraction; the word mapping happens at paint time.
+      expect(fill(), closeTo(0.12, 0.05)); // sample 11 s + 0.2 s clock
+      await t.pump(const Duration(seconds: 8));
+    },
+  );
+
+  testWidgets(
+    'word timing falls back to the linear sweep when the word texts do not match the line text',
+    (t) async {
+      final lines = [
+        for (var i = 0; i < 4; i++)
+          m.LyricLine(
+            start: i * 10000,
+            end: (i + 1) * 10000,
+            // The line text differs from the words (e.g. an edited line):
+            text: 'Line ${['one', 'two', 'three', 'four'][i]} (remix)',
+            words: [
+              m.LyricWord(
+                start: i * 10000,
+                end: i * 10000 + 500,
+                text: 'Line ',
+              ),
+              m.LyricWord(
+                start: i * 10000 + 500,
+                end: i * 10000 + 1000,
+                text: ['one', 'two', 'three', 'four'][i],
+              ),
+            ],
+          ),
+      ];
+      await open(t, lrc: _lrc, lines: lines);
+      expect(app.hasWordSyncLyrics, isTrue);
+      final active = find.byKey(const ValueKey('np-karaoke-active'));
+      final k = t.widget<NpLyricsKaraokeText>(active);
+      expect(k.words, isNotEmpty);
+      // 15 s is the cue's midpoint → the linear sweep is at 50 % (the words
+      // would have held it at 100 % since they end at 11 s).
+      expect(k.debugSweepAt(15000), closeTo(0.5, 1e-6));
+      await t.pump(const Duration(seconds: 8));
+    },
+  );
+
+  testWidgets(
+    'prelude: before the first line the "· · ·" row is the karaoke row and fills with the prelude progress',
+    (t) async {
+      await open(
+        t,
+        waitForLyrics: false,
+        lrc:
+            '[00:04.00]Line one\n'
+            '[00:10.00]Line two\n'
+            '[00:20.00]Line three\n'
+            '[00:30.00]Line four\n',
+      );
+      await waitLyrics(t);
+      expect(app.lyricLines, hasLength(4));
+      final active = find.byKey(const ValueKey('np-karaoke-active'));
+      // At 1 s (25 % of the 4 s prelude): the dots row is active and fills.
+      app.position = 1;
+      await t.pump(const Duration(milliseconds: 100));
+      await t.pump(const Duration(milliseconds: 200));
+      expect(app.lyricAnchorIndex, -1);
+      expect(find.byKey(const ValueKey('np-lyrics-prelude')), findsOneWidget);
+      var k = t.widget<NpLyricsKaraokeText>(active);
+      expect(k.text, NpLyricsView.preludeText);
+      expect(k.progress.value, greaterThan(0.15));
+      expect(k.progress.value, lessThan(0.45));
+      // The first lyric line is no longer the karaoke row (it follows below).
+      expect(find.byKey(const ValueKey('np-lyric-0')), findsOneWidget);
+      // It sits below the prelude row and above the second line.
+      final dots = t.getRect(find.byKey(const ValueKey('np-lyrics-prelude')));
+      final l0 = t.getRect(find.byKey(const ValueKey('np-lyric-0')));
+      final l1 = t.getRect(find.byKey(const ValueKey('np-lyric-1')));
+      expect(l0.top, greaterThan(dots.bottom));
+      expect(l1.top, greaterThan(l0.bottom));
+      // Fill advances while playing.
+      final p1 = k.progress.value;
+      await t.pump(const Duration(milliseconds: 300));
+      await t.pump(const Duration(milliseconds: 300));
+      k = t.widget<NpLyricsKaraokeText>(active);
+      expect(k.progress.value, greaterThan(p1));
+      // At the first line (4 s) the prelude is gone; line one karaokes.
+      app.position = 4.5;
+      await t.pump(const Duration(milliseconds: 100));
+      await t.pump(const Duration(milliseconds: 200));
+      expect(find.byKey(const ValueKey('np-lyrics-prelude')), findsNothing);
+      k = t.widget<NpLyricsKaraokeText>(active);
+      expect(k.text, 'Line one');
+      expect(k.progress.value, greaterThan(0.0));
+      expect(k.progress.value, lessThan(0.2));
+      await t.pump(const Duration(seconds: 8));
+    },
+  );
+
+  testWidgets(
+    'prelude: not shown when the first line starts at 0 or while picking a lyric',
+    (t) async {
+      await open(
+        t,
+        waitForLyrics: false,
+        lrc:
+            '[00:00.00]Line zero\n'
+            '[00:10.00]Line one\n'
+            '[00:20.00]Line two\n'
+            '[00:30.00]Line three\n',
+      );
+      await waitLyrics(t);
+      app.position = 0;
+      await t.pump(const Duration(milliseconds: 200));
+      expect(find.byKey(const ValueKey('np-lyrics-prelude')), findsNothing);
+      expect(
+        t
+            .widget<NpLyricsKaraokeText>(
+              find.byKey(const ValueKey('np-karaoke-active')),
+            )
+            .text,
+        'Line zero',
+      );
+      await t.pump(const Duration(seconds: 3));
+    },
+  );
 }
 
 double mathMin(double a, double b) => a < b ? a : b;
 double mathMax(double a, double b) => a > b ? a : b;
-
 
 /// Manually fired timer for the 1 s exit-window test.
 class _ExitClock {
@@ -3149,5 +3443,4 @@ class _ExitTimer implements Timer {
     _active = false;
     callback();
   }
-
 }

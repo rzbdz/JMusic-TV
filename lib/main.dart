@@ -35,6 +35,7 @@ import 'state.dart';
 import 'storage_permission.dart';
 import 'track_notification.dart';
 import 'tv.dart';
+import 'tv/np/np_track_panel.dart' show closeTvTrackPanel, showTvTrackPanel;
 import 'tv/tv_now_playing.dart' show hideTvControls;
 import 'tv_back.dart';
 import 'tv_input.dart';
@@ -156,6 +157,10 @@ class _YesPlayMusicState extends State<YesPlayMusic>
   late final TvInput _tvInput;
   late final AppLifecycleListener _lifecycle;
 
+  /// The root overlay hosting the Shell and floating TV panels (the track
+  /// detail panel opened by the remote MENU / INFO key on Now Playing).
+  final GlobalKey<OverlayState> _overlayKey = GlobalKey<OverlayState>();
+
   /// The TV Back state machine (home-root rule: Now Playing + 1 s
   /// 「再按返回退出」 toast window, then overlays, Now Playing, page stack).
   late final TvBackController _backController = TvBackController(
@@ -167,8 +172,7 @@ class _YesPlayMusicState extends State<YesPlayMusic>
     hideNpControls: hideTvControls,
     canBack: () => state.canBack,
     back: state.back,
-    isTvHomeRoot: () =>
-        tvLayout && state.path == '/home' && state.hasQueue,
+    isTvHomeRoot: () => tvLayout && state.path == '/home' && state.hasQueue,
     lang: _toastLang,
   );
 
@@ -186,12 +190,21 @@ class _YesPlayMusicState extends State<YesPlayMusic>
       onPrev: () => state.prev(restart: false),
       onNext: () => state.next(),
       onTogglePlay: state.togglePlay,
-      // Remote MENU / INFO on TV Now Playing: same as Back at rest — hide the
-      // controls (or drop a lyric pick) first, else close Now Playing.
+      // Remote MENU / INFO on TV Now Playing toggles the single-track detail
+      // panel floating over the page (track info + trackMenu actions such as
+      // Go to Album / Go to Artist). Without a root overlay (should not happen
+      // in the app) it falls back to the old behaviour: hide the controls (or
+      // drop a lyric pick) first, else close Now Playing.
       onNpMenu: () {
         if (!state.npOpen) return;
         _backController.cancelExitWindow();
-        if (!hideTvControls()) state.closeNowPlaying();
+        if (closeTvTrackPanel()) return;
+        final overlay = _overlayKey.currentState;
+        if (overlay != null) {
+          showTvTrackPanel(overlay, state.track);
+        } else if (!hideTvControls()) {
+          state.closeNowPlaying();
+        }
       },
     );
     // The back gesture arrives from MainActivity and is answered by handleBack()
@@ -282,6 +295,7 @@ class _YesPlayMusicState extends State<YesPlayMusic>
   Future<bool> handleBack() async {
     if (closePluginDialog()) return true;
     if (closeSourceSwitcher()) return true;
+    if (closeTvTrackPanel()) return true;
     if (closeMenu()) return true;
     if (closeDialogCard()) return true;
     if (closeQueueSheet()) return true;
@@ -336,6 +350,7 @@ class _YesPlayMusicState extends State<YesPlayMusic>
                     child: AppMenuBar(
                       app: state,
                       child: Overlay(
+                        key: _overlayKey,
                         initialEntries: [
                           OverlayEntry(builder: (_) => const Shell()),
                         ],

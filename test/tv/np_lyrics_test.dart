@@ -79,8 +79,8 @@ const double _topInset = 117.65;
 // Row gap at 720: (720 * 0.068).clamp(32, 64) = 48.96.
 const double _gap720 = 720 * 0.068;
 
-// Rest anchor top at 720: topInset + activeMain * mainLineHeight * 0.5
-// = 117.65 + 50.4 * 1.24 * 0.5 ≈ 148.898.
+// Rest anchor top at 720: topInset + activeMain * mainLineHeight * 1.5
+// = 117.65 + 50.4 * 1.24 * 1.5 ≈ 211.394.
 double _restTop({double topInset = _topInset}) =>
     topInset +
     NpLyricsView.activeMainSizeFor(720) *
@@ -194,6 +194,7 @@ TextStyle _mainStyle(WidgetTester tester, int i) {
   if (k != null) return k.style;
   return _rowTexts(tester, i).first.style!;
 }
+
 // The karaoke main paragraph is a render box, not a CjkText, so the
 // translation is the last CjkText in the row.
 TextStyle _subStyle(WidgetTester tester, int i) =>
@@ -206,11 +207,11 @@ void main() {
   test('layout constants retuned to the reference', () {
     expect(NpLyricsView.neighbourScale, 0.85);
     expect(NpLyricsView.topFadeFactor, 0.03);
-    expect(NpLyricsView.restDropFactor, 0.5);
+    expect(NpLyricsView.restDropFactor, 1.5);
     expect(NpLyricsView.pickCenterFactor, 0.5);
     expect(NpLyricsView.bottomFadeShown, 0.24);
     expect(NpLyricsView.bottomFadeHidden, 0.10);
-    expect(NpLyricsView.scrollMs, 750);
+    expect(NpLyricsView.scrollMs, 380);
     expect(NpLyricsView.mainLineHeight, 1.24);
     final active = NpLyricsView.activeMainSizeFor(720);
     expect(active, closeTo(50.4, 1e-9));
@@ -223,7 +224,7 @@ void main() {
     expect(gapFor(200), 32.0);
     expect(gapFor(1200), 64.0);
     expect(_topInset, 117.65);
-    expect(_restTop(), closeTo(148.898, 1e-9));
+    expect(_restTop(), closeTo(211.394, 1e-9));
   });
 
   testWidgets('empty rows render a shrink box', (tester) async {
@@ -289,12 +290,6 @@ void main() {
             closeTo(viewTop + restTop - (h1 + _gap720) - (h2 + _gap720), 0.6),
           );
         }
-        if (singing == 5) {
-          // Rows further than the 260 px overscan above the viewport are not
-          // built (they are invisible and would not be reached by a FLIP).
-          expect(find.byKey(const ValueKey('np-lyric-0')), findsNothing);
-          expect(find.byKey(const ValueKey('np-lyric-1')), findsNothing);
-        }
         if (singing + 1 < _zh.length) {
           expect(
             tester
@@ -340,7 +335,8 @@ void main() {
         tester.getTopLeft(find.byKey(_activeKey)).dy - vt2,
         closeTo(_restTop(topInset: 80), 1.0),
       );
-      expect(_restTop(topInset: 80), closeTo(111.248, 1e-9));
+      // r11: 1.5 line-heights → 80 + 50.4 × 1.24 × 1.5 = 173.744.
+      expect(_restTop(topInset: 80), closeTo(173.744, 1e-9));
     },
   );
 
@@ -351,8 +347,10 @@ void main() {
       // At rest the history rows within the overscan exist, as do the upcoming.
       expect(find.byKey(const ValueKey('np-lyric-3')), findsOneWidget);
       expect(find.byKey(const ValueKey('np-lyric-2')), findsOneWidget);
-      // anchor-4 is beyond the 260 px overscan above the viewport.
-      expect(find.byKey(const ValueKey('np-lyric-0')), findsNothing);
+      // r11: overscan 400 px (rest drop 1.5 lines): anchor-4 (row 0) is now
+      // inside the overscan above the viewport, anchor-5 is not built.
+      expect(find.byKey(const ValueKey('np-lyric-0')), findsOneWidget);
+      expect(find.byKey(const ValueKey('np-lyric-1')), findsOneWidget);
       expect(find.byKey(const ValueKey('np-lyric-4')), findsOneWidget);
       expect(find.byKey(const ValueKey('np-lyric-5')), findsOneWidget);
       expect(find.byKey(const ValueKey('np-lyric-6')), findsOneWidget);
@@ -408,8 +406,8 @@ void main() {
     (tester) async {
       await _start(tester, rows: _zh, singing: 4);
       // At rest past rows within the overscan are built and blurred like the
-      // upcoming neighbours; only rows beyond the overscan are skipped.
-      expect(find.byKey(const ValueKey('np-lyric-0')), findsNothing);
+      // upcoming neighbours (r11: 400 px overscan, row 0 inside it).
+      expect(find.byKey(const ValueKey('np-lyric-0')), findsOneWidget);
       for (final i in [2, 3]) {
         expect(find.byKey(ValueKey('np-lyric-$i')), findsOneWidget);
         expect(
@@ -553,7 +551,7 @@ void main() {
     },
   );
 
-  testWidgets('singing change scrolls 750 ms with per-row stagger', (
+  testWidgets('singing change scrolls 380 ms with per-row stagger', (
     tester,
   ) async {
     await _start(tester, rows: _zh, singing: 2);
@@ -563,7 +561,7 @@ void main() {
     final old6 = _rowTop(tester, 6);
 
     await tester.pumpWidget(_app(rows: _zh, singing: 3));
-    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 200));
     final mid3 = _rowTop(tester, 3);
     final mid4 = _rowTop(tester, 4);
     final mid6 = _rowTop(tester, 6);
@@ -575,24 +573,24 @@ void main() {
 
     // Settled: new anchor sits at the rest drop below topInset.
     expect(fin3 - viewTop, closeTo(_restTop(), 2.0));
-    // Partway at 300 ms (new anchor starts immediately, 750 ms curve).
+    // Partway at 200 ms of the 380 ms scroll (new anchor starts immediately).
     final p3mid = _progress(mid3, old3, fin3);
     expect(p3mid, greaterThan(0.2));
     expect(p3mid, lessThan(0.95));
     final p4mid = _progress(mid4, old4, fin4);
     expect(p4mid, greaterThan(0.2));
     expect(p4mid, lessThan(0.95));
-    // Row +3 (delay 114 ms) lags the anchor.
+    // Row +3 (delay 56 ms) lags the anchor.
     final p6mid = _progress(mid6, old6, fin6);
     expect(p6mid, greaterThan(0.0));
     expect(p6mid, lessThan(p3mid - 0.05));
     expect(p4mid, lessThan(p3mid + 0.02));
-    expect(NpLyricsView.staggerDelayMs(3), 114);
-    expect(NpLyricsView.staggerDelayMs(2), 65);
-    expect(NpLyricsView.staggerDelayMs(5), 163);
-    // Settled after 750 ms: no motion, exact final positions; the old anchor
+    expect(NpLyricsView.staggerDelayMs(3), 56);
+    expect(NpLyricsView.staggerDelayMs(2), 32);
+    expect(NpLyricsView.staggerDelayMs(5), 88);
+    // Settled after 380 ms: no motion, exact final positions; the old anchor
     // is still mounted as the first history row above the new anchor.
-    await tester.pump(const Duration(milliseconds: 800));
+    await tester.pump(const Duration(milliseconds: 400));
     expect(_rowTop(tester, 3), closeTo(fin3, 0.01));
     expect(_rowTop(tester, 4), closeTo(fin4, 0.01));
     expect(_rowTop(tester, 6), closeTo(fin6, 0.01));
@@ -602,7 +600,7 @@ void main() {
   });
 
   testWidgets(
-    'previous anchor row stays mounted through the whole 750 ms scroll and after',
+    'previous anchor row stays mounted through the whole 380 ms scroll and after',
     (tester) async {
       await _start(tester, rows: _zh, singing: 2);
       final old2 = _rowTop(tester, 2);
@@ -618,7 +616,7 @@ void main() {
 
       var prevTop = old2;
       var moved = false;
-      for (final step in [100, 100, 100, 150, 150, 150]) {
+      for (final step in [50, 50, 50, 80, 80, 80]) {
         await tester.pump(Duration(milliseconds: step));
         expect(
           find.byKey(const ValueKey('np-lyric-2')),
@@ -635,7 +633,7 @@ void main() {
         prevTop = t;
       }
       expect(moved, isTrue, reason: 'row moves continuously, not in one jump');
-      // After the 750 ms scroll the old anchor remains mounted above the top
+      // After the 380 ms scroll the old anchor remains mounted above the top
       // edge, exactly one row gap above the new anchor.
       final fin3 = _rowTop(tester, 3);
       final h2 = _rowHeight(tester, 2);
@@ -662,18 +660,18 @@ void main() {
     final old2 = _rowTop(tester, 2);
     final old6 = _rowTop(tester, 6);
     await tester.pumpWidget(_app(rows: _en, singing: 3));
-    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 200));
     final mid2 = _rowTop(tester, 2);
     final mid6 = _rowTop(tester, 6);
     final h2 = _rowHeight(tester, 2); // new (neighbour) geometry
-    await tester.pump(const Duration(milliseconds: 800));
+    await tester.pump(const Duration(milliseconds: 400));
     final fin3 = _rowTop(tester, 3);
     final fin6 = _rowTop(tester, 6);
     // Row 2 (old anchor) slides above the rest anchor: its settled top is the
     // new anchor top minus the row gap and its (neighbour) height.
     final target2 = fin3 - _gap720 - h2;
     final p2 = _progress(mid2, old2, target2);
-    final p6 = _progress(mid6, old6, fin6); // row +3 → delay 114
+    final p6 = _progress(mid6, old6, fin6); // row +3 → delay 56
     expect(p2, greaterThan(0.2));
     expect(p6, lessThan(p2 - 0.05));
     // Once settled the past line is still built above the top edge.
@@ -911,9 +909,9 @@ void main() {
       );
       final old3 = _rowTop(tester, 3);
       await tester.pumpWidget(_app(rows: _zh, singing: 3));
-      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 200));
       final mid3 = _rowTop(tester, 3);
-      await tester.pump(const Duration(milliseconds: 800));
+      await tester.pump(const Duration(milliseconds: 400));
       final fin3 = _rowTop(tester, 3);
       final p = _progress(mid3, old3, fin3);
       expect(p, greaterThan(0.2));
@@ -942,9 +940,7 @@ void main() {
     testWidgets('interlude after a blank cue keeps the fill on the last line '
         'and runs it to 100 % at clearAt', (tester) async {
       _setView(tester);
-      await tester.pumpWidget(
-        _app(rows: cleared, singing: -1, anchor: 1),
-      );
+      await tester.pumpWidget(_app(rows: cleared, singing: -1, anchor: 1));
       await tester.pump();
       // The karaoke box is still on row 1 (the last reached line).
       expect(_karaokeText(tester, 1), isNotNull);
@@ -960,12 +956,100 @@ void main() {
       );
     });
 
-    testWidgets('before the first line (anchor −1, singing −1) nothing is '
-        'karaoke', (tester) async {
+    testWidgets('before the first line (anchor −1, singing −1) the prelude '
+        'row is the karaoke row instead of the first line', (tester) async {
       _setView(tester);
-      await tester.pumpWidget(_app(rows: cleared, singing: -1, anchor: -1));
+      const delayed = [
+        NpLyricRow(main: '第一句歌词', startMs: 4000),
+        NpLyricRow(main: '第二句歌词', startMs: 8000),
+        NpLyricRow(main: '第三句歌词', startMs: 12000),
+        NpLyricRow(main: '第四句歌词', startMs: 16000),
+      ];
+      await tester.pumpWidget(_app(rows: delayed, singing: -1, anchor: -1));
       await tester.pump();
+      // The first lyric line is a plain (dim) neighbour row, not karaoke.
       expect(_karaokeText(tester, 0), isNull);
+      // The prelude "· · ·" row (key np-lyrics-prelude) is the karaoke box.
+      final pre = find.descendant(
+        of: find.byKey(const ValueKey('np-lyrics-prelude')),
+        matching: find.byType(NpLyricsKaraokeText),
+      );
+      expect(pre, findsOneWidget);
+      final k = tester.widget<NpLyricsKaraokeText>(pre);
+      expect(k.text, NpLyricsView.preludeText);
+      // It takes the first line's rest slot (the anchor at restDrop), and
+      // the first lyric line follows below it.
+      final viewTop = tester.getTopLeft(find.byKey(_viewKey)).dy;
+      final preTop =
+          tester
+              .getTopLeft(find.byKey(const ValueKey('np-lyrics-prelude')))
+              .dy -
+          viewTop;
+      expect(preTop, closeTo(_restTop(), 1.0));
+      expect(
+        tester.getTopLeft(find.byKey(const ValueKey('np-lyric-0'))).dy,
+        greaterThan(
+          tester
+              .getBottomLeft(find.byKey(const ValueKey('np-lyrics-prelude')))
+              .dy,
+        ),
+      );
+    });
+
+    testWidgets('prelude row fills linearly with the prelude progress '
+        '(positionSeconds 0..first start)', (tester) async {
+      _setView(tester);
+      final pos = ValueNotifier<double>(0.5);
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: MediaQuery(
+            data: const MediaQueryData(size: Size(1280, 720)),
+            child: DefaultTextStyle(
+              style: const TextStyle(color: Color(0xFFFFFFFF)),
+              child: ColoredBox(
+                color: const Color(0xFF000000),
+                child: Stack(
+                  children: [
+                    Positioned(
+                      left: 550,
+                      top: 0,
+                      width: 680,
+                      height: 720,
+                      child: ValueListenableBuilder<double>(
+                        valueListenable: pos,
+                        builder: (_, p, _) => NpLyricsView(
+                          rows: const [
+                            NpLyricRow(main: '第一句', startMs: 4000),
+                            NpLyricRow(main: '第二句', startMs: 8000),
+                          ],
+                          singing: -1,
+                          anchor: -1,
+                          picked: null,
+                          topInset: _topInset,
+                          positionSeconds: p,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      NpLyricsKaraokeText k() => tester.widget<NpLyricsKaraokeText>(
+        find.byKey(const ValueKey('np-karaoke-active')),
+      );
+      expect(k().text, NpLyricsView.preludeText);
+      expect(k().progress.value, closeTo(0.125, 1e-6)); // 0.5 s / 4 s
+      pos.value = 2.0;
+      await tester.pump();
+      expect(k().progress.value, closeTo(0.5, 1e-6));
+      pos.value = 3.9;
+      await tester.pump();
+      expect(k().progress.value, closeTo(0.975, 1e-6));
     });
 
     testWidgets('karaoke box at the anchor row uses the current-line grey: '

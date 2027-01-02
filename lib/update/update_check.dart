@@ -128,14 +128,66 @@ bool isNewerVersion(String a, String b) => compareVersionStrings(a, b) > 0;
 
 /// Three-way comparison behind [isNewerVersion]: >0 when [a] is newer, 0 when
 /// equal, <0 when older.
+///
+/// Semver-style pre-release ordering on top of the numeric comparison:
+/// `1.0.0-rc.2` > `1.0.0-rc.1`, `1.0.0-rc.10` > `1.0.0-rc.9` (numeric
+/// identifiers compare numerically), and a final release beats any
+/// pre-release of the same version (`1.0.0` > `1.0.0-rc.10`). Build metadata
+/// (`+7`) is ignored. Legacy TV tags (`r9`, `r10`) still compare numerically
+/// among themselves and sort below `1.0.0-rc.1` (they are pre-1.0 builds).
 int compareVersionStrings(String a, String b) {
-  final x = versionParts(a), y = versionParts(b);
+  final x = _compareParts(a), y = _compareParts(b);
   final n = x.length > y.length ? x.length : y.length;
   for (var i = 0; i < n; i++) {
     final d = (i < x.length ? x[i] : 0) - (i < y.length ? y[i] : 0);
     if (d != 0) return d;
   }
+  final pa = _preRelease(a), pb = _preRelease(b);
+  if (pa.isEmpty && pb.isEmpty) return 0;
+  if (pa.isEmpty) return 1;
+  if (pb.isEmpty) return -1;
+  final m = pa.length > pb.length ? pa.length : pb.length;
+  for (var i = 0; i < m; i++) {
+    if (i >= pa.length) return -1;
+    if (i >= pb.length) return 1;
+    final ia = pa[i], ib = pb[i];
+    final na = int.tryParse(ia), nb = int.tryParse(ib);
+    if (na != null && nb != null) {
+      if (na != nb) return na - nb;
+    } else if (na != null) {
+      return -1; // numeric identifiers sort before alphanumeric ones
+    } else if (nb != null) {
+      return 1;
+    } else {
+      final c = ia.compareTo(ib);
+      if (c != 0) return c;
+    }
+  }
   return 0;
+}
+
+/// Legacy TV iteration tag (`r9`, `vr10`): mapped to `0.N` for comparison so
+/// every `1.x` version (including `1.0.0-rc.1`) is newer than it.
+bool _isLegacyR(String v) {
+  var s = v.trim();
+  if (s.startsWith('v') || s.startsWith('V')) s = s.substring(1);
+  return RegExp(r'^r\d+$').hasMatch(s);
+}
+
+List<int> _compareParts(String v) =>
+    _isLegacyR(v) ? [0, ...versionParts(v)] : versionParts(v);
+
+/// Pre-release identifiers of [v]: the part after the first `-` (before any
+/// `+` build metadata), split on `.`; empty for a final release or `rN`.
+List<String> _preRelease(String v) {
+  var s = v.trim();
+  if (s.startsWith('v') || s.startsWith('V')) s = s.substring(1);
+  s = s.split('+').first;
+  final i = s.indexOf('-');
+  if (i < 0) return const [];
+  final rest = s.substring(i + 1).trim();
+  if (rest.isEmpty) return const [];
+  return rest.split('.').where((p) => p.isNotEmpty).toList();
 }
 
 /// Picks the APK asset from a release's `assets` list: an asset named

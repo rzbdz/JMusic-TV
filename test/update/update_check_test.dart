@@ -81,6 +81,19 @@ void main() {
       expect(versionParts('r9'), [9]);
       expect(versionParts('V2'), [2]);
     });
+
+    test('rc pre-releases order numerically and final beats rc', () {
+      expect(isNewerVersion('v1.0.0-rc.2', '1.0.0-rc.1'), isTrue);
+      expect(isNewerVersion('1.0.0-rc.1', '1.0.0-rc.2'), isFalse);
+      expect(isNewerVersion('1.0.0-rc.10', '1.0.0-rc.9'), isTrue);
+      expect(isNewerVersion('v1.0.0', '1.0.0-rc.10'), isTrue);
+      expect(isNewerVersion('1.0.0-rc.10', '1.0.0'), isFalse);
+      expect(compareVersionStrings('1.0.0-rc.3', 'v1.0.0-rc.3'), 0);
+      // Legacy rN builds are pre-1.0: the first rc is newer than r10.
+      expect(isNewerVersion('1.0.0-rc.1', 'r10'), isTrue);
+      expect(isNewerVersion('r10', '1.0.0-rc.1'), isFalse);
+      expect(isNewerVersion('1.0.0-rc.1', 'r9'), isTrue);
+    });
   });
 
   group('asset selection', () {

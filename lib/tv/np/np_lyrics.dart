@@ -44,7 +44,7 @@ import 'dart:async' show Timer;
 import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
-import 'package:flutter/scheduler.dart' show SchedulerBinding;
+import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:flutter/widgets.dart';
 import 'package:yesplaymusic/state.dart' show AppScope, AppState;
 import 'package:yesplaymusic/theme.dart';
@@ -63,6 +63,30 @@ TextStyle _kLayerStyle(TextStyle style, Color color) => style.copyWith(
 );
 
 /// One display row of lyrics (integrator precomputes main / translation text).
+/// One timed word of a lyric line (start/end in milliseconds + text), used
+/// for the karaoke fill when the source provides per-word timing (YRC /
+/// enhanced LRC / TTML). A plain value type (no Flutter/model imports here).
+class NpLyricWord {
+  const NpLyricWord(this.startMs, this.endMs, this.text);
+
+  final int startMs;
+  final int endMs;
+  final String text;
+
+  @override
+  bool operator ==(Object other) =>
+      other is NpLyricWord &&
+      other.startMs == startMs &&
+      other.endMs == endMs &&
+      other.text == text;
+
+  @override
+  int get hashCode => Object.hash(startMs, endMs, text);
+
+  @override
+  String toString() => 'NpLyricWord($startMs..$endMs, $text)';
+}
+
 class NpLyricRow {
   const NpLyricRow({
     required this.main,
@@ -70,6 +94,8 @@ class NpLyricRow {
     required this.startMs,
     this.endMs,
     this.clearAt,
+    this.words = const [],
+    this.original,
   });
 
   /// Original text (or translation when the mode says so).
@@ -91,6 +117,17 @@ class NpLyricRow {
   /// (interlude, app.lyricIndex = −1) but the karaoke fill still runs to
   /// [endMs] under the last sung row.
   final int? clearAt;
+
+  /// Per-word timing of the main text (the original lyric), when the source
+  /// provides it; empty = line-timed only (the fill then sweeps linearly over
+  /// the cue). Only used when the original text is the main text shown.
+  final List<NpLyricWord> words;
+
+  /// The original lyric text when [main] shows something else (the
+  /// translation): [words]' texts match this text. Null = [main] is the
+  /// original text. Word timing is ignored when [main] is not the text the
+  /// words belong to.
+  final String? original;
 }
 
 /// Row opacity for a non-active row at [distance] from the anchor (1 = nearest).
@@ -227,10 +264,14 @@ class NpLyricsView extends StatefulWidget {
   /// height (its top at `h * 0.5 - rowHeight / 2`).
   static const double pickCenterFactor = 0.5;
 
-  /// Rest mode: the anchor line's block starts this fraction of one active
-  /// main line-height below [topInset] (anchor top = topInset +
-  /// activeMainSize * mainLineHeight * restDropFactor ≈ 148.9 px at 720).
-  static const double restDropFactor = 0.5;
+  /// Rest mode: the anchor line's block starts this many active main
+  /// line-heights below [topInset] (anchor top = topInset +
+  /// activeMainSize * mainLineHeight * restDropFactor ≈ 211.4 px at 720).
+  /// r11: 0.5 → 1.5 — the current line sits one more line-height down so
+  /// the previous line is cut by the top edge (half a line + one line of
+  /// history with single-line rows) and the lines below bleed past the
+  /// bottom edge: the borderless waterfall reads on both edges.
+  static const double restDropFactor = 1.5;
 
   /// Top fade gradient length as a fraction of the view height (3 % ≈ 21.6 px
   /// at 720): the top text almost fully passes through the top edge.
@@ -264,15 +305,19 @@ class NpLyricsView extends StatefulWidget {
   static const double activeSubAlpha = 0.70;
   static const double neighbourSubAlpha = 0.40;
 
-  static const int scrollMs = 750;
+  /// Text of the prelude row shown before the first lyric line (three
+  /// spaced dots; the row fills left → right with the prelude progress).
+  static const String preludeText = '· · ·';
+
+  static const int scrollMs = 380;
   static const int pickMs = 240;
-  static const Duration emphasisDuration = Duration(milliseconds: 650);
+  static const Duration emphasisDuration = Duration(milliseconds: 360);
   static const Duration fadeDuration = Duration(milliseconds: 420);
 
   /// Stagger delay (ms) for a row [m] lines below the new anchor.
   static int staggerDelayMs(int m) {
     if (m <= 1) return 0;
-    const table = [0, 65, 114, 146, 163];
+    const table = [0, 32, 56, 74, 88];
     return table[(m.clamp(1, 5)) - 1];
   }
 
@@ -299,7 +344,11 @@ const double _backdropAlpha = 0.17;
 
 // Build window around the anchor and off-screen overscan.
 const int _kWindow = 8;
-const double _kOverscan = 260;
+// Vertical overscan around the viewport for building rows. r11: the current
+// line sits 1.5 line-heights down (restDropFactor), so the room above the
+// viewport for history rows that enter during a FLIP grew by ~1 row height
+// + half a line (≈ 130 px): 260 → 400.
+const double _kOverscan = 400;
 
 typedef _Metrics = ({
   double active,
@@ -339,6 +388,15 @@ double _measureHeight(String text, TextStyle style, double maxW) {
   return h;
 }
 
+bool _wordsEqual(List<NpLyricWord> a, List<NpLyricWord> b) {
+  if (identical(a, b)) return true;
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
+}
+
 bool _rowsEqual(List<NpLyricRow> a, List<NpLyricRow> b) {
   if (identical(a, b)) return true;
   if (a.length != b.length) return false;
@@ -347,7 +405,9 @@ bool _rowsEqual(List<NpLyricRow> a, List<NpLyricRow> b) {
         a[i].endMs != b[i].endMs ||
         a[i].clearAt != b[i].clearAt ||
         a[i].main != b[i].main ||
-        a[i].sub != b[i].sub) {
+        a[i].sub != b[i].sub ||
+        a[i].original != b[i].original ||
+        !_wordsEqual(a[i].words, b[i].words)) {
       return false;
     }
   }
@@ -367,7 +427,10 @@ class _NpEmphasis extends SingleChildRenderObjectWidget {
       _RenderNpEmphasis(scale);
 
   @override
-  void updateRenderObject(BuildContext context, _RenderNpEmphasis renderObject) {
+  void updateRenderObject(
+    BuildContext context,
+    _RenderNpEmphasis renderObject,
+  ) {
     renderObject.scale = scale;
   }
 }
@@ -412,6 +475,25 @@ class _RenderNpEmphasis extends RenderProxyBox {
   bool hitTestSelf(Offset position) => false;
 }
 
+/// Effective text scaler for the text the karaoke render box lays out at
+/// [paragraphWidth]: the app's MediaQuery scaler, clamped to 1.0 when it
+/// would push the measured paragraph past the row width (the paragraph is
+/// measured at the row width without scaling, so scaling past it would wrap
+/// differently and break the sweep).
+TextScaler _kTextScalerOf(BuildContext context, double paragraphWidth) {
+  final s = MediaQuery.maybeTextScalerOf(context) ?? TextScaler.noScaling;
+  if (s == TextScaler.noScaling) return s;
+  final probe = TextPainter(
+    text: TextSpan(text: 'M', style: const TextStyle(fontSize: 20)),
+    textDirection: TextDirection.ltr,
+    textScaler: s,
+  )..layout();
+  final f = probe.width / 20.0;
+  probe.dispose();
+  if (f > 1.02) return TextScaler.noScaling;
+  return s;
+}
+
 /// The active row's main paragraph painted as a karaoke fill: the paragraph
 /// is laid out at [paragraphWidth] (what NpLyricsView measured the row at)
 /// and the box is the paragraph's size + shadow slack on each side.
@@ -427,6 +509,9 @@ class NpLyricsKaraokeText extends LeafRenderObjectWidget {
     required this.progress,
     required this.textScaler,
     required this.paragraphWidth,
+    this.words = const [],
+    this.cueStartMs = 0,
+    this.cueEndMs = 0,
   });
 
   final String text;
@@ -436,6 +521,40 @@ class NpLyricsKaraokeText extends LeafRenderObjectWidget {
   final ValueNotifier<double> progress;
   final TextScaler textScaler;
   final double paragraphWidth;
+
+  /// Per-word timing of [text] (original lyric), when known. With it the
+  /// fill follows the words (see [_wordTargets]): each word fills over its
+  /// own start..end, the gaps between words hold. Empty = linear sweep over
+  /// the cue. Ignored when the word texts do not match [text] (e.g. the
+  /// translation is shown instead).
+  final List<NpLyricWord> words;
+
+  /// The cue [progress] spans (ms): [progress] 0 → [cueStartMs], 1 →
+  /// [cueEndMs]. Used with [words] to place each word on the cue's timeline.
+  final int cueStartMs;
+  final int cueEndMs;
+
+  /// Test / debug hook: the fill front's x fraction (0..1) for the absolute
+  /// playback time [ms] when the words match the text (linear otherwise).
+  @visibleForTesting
+  double debugSweepAt(int ms) {
+    final tp = buildNpKaraokeTextPainter(
+      text: text,
+      style: style,
+      maxWidth: paragraphWidth,
+      textAlign: TextAlign.left,
+      maxLines: 4,
+      overflow: TextOverflow.ellipsis,
+      textScaler: textScaler,
+    );
+    final t = _wordTargets(tp, words);
+    tp.dispose();
+    if (t.isEmpty || cueEndMs <= cueStartMs) {
+      final span = (cueEndMs - cueStartMs).toDouble();
+      return ((ms - cueStartMs) / span).clamp(0.0, 1.0).toDouble();
+    }
+    return _wordSweepFor(t, words, cueStartMs, cueEndMs, ms.toDouble());
+  }
 
   @override
   RenderObject createRenderObject(BuildContext context) =>
@@ -447,6 +566,9 @@ class NpLyricsKaraokeText extends LeafRenderObjectWidget {
         progress: progress,
         textScaler: textScaler,
         paragraphWidth: paragraphWidth,
+        words: words,
+        cueStartMs: cueStartMs,
+        cueEndMs: cueEndMs,
       );
 
   @override
@@ -460,8 +582,91 @@ class NpLyricsKaraokeText extends LeafRenderObjectWidget {
         fillColor: fillColor,
         textScaler: textScaler,
         paragraphWidth: paragraphWidth,
+        words: words,
+        cueStartMs: cueStartMs,
+        cueEndMs: cueEndMs,
       );
   }
+}
+
+/// One sweep target per timed word: where the sweep front stands when that
+/// word ends, as a fraction (0..1) of the paragraph's cumulative ink width
+/// (the same 0..1 space as the plain linear sweep, so the paint clips work
+/// unchanged). The coordinate is cumulative across visual lines (visual line
+/// 1 left → right, then line 2 …), matching [NpKaraokeLayout].
+///
+/// The words' texts are matched against the paragraph text: [NpLyricRow.words]
+/// is the original lyric, whose main text may be trimmed. If the word texts do
+/// not match the paragraph (e.g. the translation is shown instead, or the
+/// wording differs), an empty list is returned and the fill falls back to the
+/// linear sweep over the cue.
+List<double> _wordTargets(TextPainter tp, List<NpLyricWord> words) {
+  if (words.isEmpty) return const [];
+  final k = npKaraokeLayoutOf(tp);
+  if (k.totalWidth <= 0 || k.lines.isEmpty) return const [];
+  final plain = tp.text?.toPlainText() ?? '';
+  if (plain.isEmpty) return const [];
+  final joined = words.map((w) => w.text).join();
+  final int start;
+  if (joined == plain) {
+    start = 0;
+  } else {
+    final p = plain.trim();
+    if (joined.trim() != p) return const [];
+    start = plain.indexOf(p);
+    if (start < 0) return const [];
+  }
+  final out = <double>[];
+  var off = 0;
+  for (final w in words) {
+    off += w.text.length;
+    if (off <= start) continue;
+    final boxes = tp.getBoxesForSelection(
+      TextSelection(baseOffset: start, extentOffset: start + off),
+    );
+    if (boxes.isEmpty) continue;
+    final last = boxes.last;
+    final cy = (last.top + last.bottom) / 2;
+    var acc = 0.0;
+    var x = k.totalWidth;
+    for (final l in k.lines) {
+      if (cy >= l.top - 0.5 && cy <= l.bottom + 0.5) {
+        final inLine = (last.right - l.left).clamp(0.0, l.width);
+        x = acc + inLine;
+        break;
+      }
+      acc += l.width;
+    }
+    out.add((x / k.totalWidth).clamp(0.0, 1.0).toDouble());
+  }
+  return out;
+}
+
+/// Word-timed sweep front (0..1 of the paragraph's ink width) at absolute
+/// time [ms]: each word fills over its own start..end to its target [t][i];
+/// the gaps between words hold; before the first word the front stays at 0,
+/// after the last it rests at the last target.
+double _wordSweepFor(
+  List<double> t,
+  List<NpLyricWord> words,
+  int cueStartMs,
+  int cueEndMs,
+  double ms,
+) {
+  if (t.isEmpty) return 0;
+  var prevX = 0.0;
+  for (var i = 0; i < words.length && i < t.length; i++) {
+    final w = words[i];
+    if (ms >= w.endMs) {
+      prevX = t[i];
+      continue;
+    }
+    if (ms <= w.startMs) return prevX.clamp(0.0, 1.0).toDouble();
+    final dt = w.endMs - w.startMs;
+    final f = dt <= 0 ? 1.0 : (ms - w.startMs) / dt;
+    return (prevX + (t[i] - prevX) * f).clamp(0.0, 1.0).toDouble();
+  }
+  return prevX.clamp(0.0, 1.0).toDouble();
 }
 
 class _RenderNpLyricsKaraokeText extends RenderBox {
@@ -473,6 +678,9 @@ class _RenderNpLyricsKaraokeText extends RenderBox {
     required ValueNotifier<double> progress,
     required TextScaler textScaler,
     required double paragraphWidth,
+    required List<NpLyricWord> words,
+    required int cueStartMs,
+    required int cueEndMs,
   }) {
     _progress = progress..addListener(_markNeedsPaint);
     _configureCore(
@@ -482,6 +690,9 @@ class _RenderNpLyricsKaraokeText extends RenderBox {
       fillColor: fillColor,
       textScaler: textScaler,
       paragraphWidth: paragraphWidth,
+      words: words,
+      cueStartMs: cueStartMs,
+      cueEndMs: cueEndMs,
     );
   }
 
@@ -496,6 +707,12 @@ class _RenderNpLyricsKaraokeText extends RenderBox {
   late Color _fillColor;
   late TextScaler _textScaler;
   late double _paragraphWidth;
+  late List<NpLyricWord> _words;
+  late int _cueStartMs;
+  late int _cueEndMs;
+  // Sweep targets in word order (see [_wordTargets]), measured once per
+  // paragraph layout; empty = linear sweep.
+  List<double> _targets = const [];
   TextPainter? _measure;
   TextPainter? _fill;
   NpKaraokeLayout? _kLayout;
@@ -516,6 +733,9 @@ class _RenderNpLyricsKaraokeText extends RenderBox {
     required Color fillColor,
     required TextScaler textScaler,
     required double paragraphWidth,
+    required List<NpLyricWord> words,
+    required int cueStartMs,
+    required int cueEndMs,
   }) {
     _text = text;
     _style = style;
@@ -523,6 +743,9 @@ class _RenderNpLyricsKaraokeText extends RenderBox {
     _fillColor = fillColor;
     _textScaler = textScaler;
     _paragraphWidth = paragraphWidth;
+    _words = words;
+    _cueStartMs = cueStartMs;
+    _cueEndMs = cueEndMs;
     _measure?.dispose();
     _fill?.dispose();
     _fill = null;
@@ -545,10 +768,8 @@ class _RenderNpLyricsKaraokeText extends RenderBox {
       overflow: TextOverflow.ellipsis,
       textScaler: textScaler,
     );
-    _size = Size(
-      _measure!.width + 2 * _slack,
-      _measure!.height + 2 * _slack,
-    );
+    _size = Size(_measure!.width + 2 * _slack, _measure!.height + 2 * _slack);
+    _targets = _wordTargets(_measure!, words);
   }
 
   void configure({
@@ -558,13 +779,19 @@ class _RenderNpLyricsKaraokeText extends RenderBox {
     required Color fillColor,
     required TextScaler textScaler,
     required double paragraphWidth,
+    required List<NpLyricWord> words,
+    required int cueStartMs,
+    required int cueEndMs,
   }) {
     if (text == _text &&
         style == _style &&
         baseColor == _baseColor &&
         fillColor == _fillColor &&
         textScaler == _textScaler &&
-        paragraphWidth == _paragraphWidth) {
+        paragraphWidth == _paragraphWidth &&
+        cueStartMs == _cueStartMs &&
+        cueEndMs == _cueEndMs &&
+        _wordsEqual(words, _words)) {
       return;
     }
     _configureCore(
@@ -574,6 +801,9 @@ class _RenderNpLyricsKaraokeText extends RenderBox {
       fillColor: fillColor,
       textScaler: textScaler,
       paragraphWidth: paragraphWidth,
+      words: words,
+      cueStartMs: cueStartMs,
+      cueEndMs: cueEndMs,
     );
     markNeedsLayout();
   }
@@ -608,7 +838,8 @@ class _RenderNpLyricsKaraokeText extends RenderBox {
     final k = _kLayout ??= npKaraokeLayoutOf(m);
     m.paint(context.canvas, origin);
     final raw = _progress.value;
-    final p = raw.isNaN ? 0.0 : raw.clamp(0.0, 1.0);
+    final timeP = raw.isNaN ? 0.0 : raw.clamp(0.0, 1.0);
+    final p = _targets.isEmpty ? timeP : _wordSweep(timeP);
     if (p <= 0 || k.totalWidth <= 0) return;
     final canvas = context.canvas;
     if (p >= 1) {
@@ -622,6 +853,25 @@ class _RenderNpLyricsKaraokeText extends RenderBox {
     // fill x. Fully lit lines get their whole width; the line holding the
     // front gets a partial rect (a hard, anti-aliased edge splitting glyphs).
     _paintFill(canvas, origin, m, fill, k, p);
+  }
+
+  /// Word-timed sweep: maps the cue's time progress [timeP] (0..1 over
+  /// [cueStartMs]..[cueEndMs]) to the fill front's x fraction (0..1) using
+  /// the per-word targets: each word fills over its own start..end, the gaps
+  /// between words hold, before the first word and after the last the front
+  /// holds at the ends.
+  double _wordSweep(double timeP) {
+    final t = _targets;
+    if (t.isEmpty) return timeP;
+    final span = _cueEndMs - _cueStartMs;
+    if (span <= 0) return timeP;
+    return _wordSweepFor(
+      t,
+      _words,
+      _cueStartMs,
+      _cueEndMs,
+      _cueStartMs + timeP * span,
+    );
   }
 
   // Paints the fill layer of the paragraph through the sweep clips.
@@ -684,6 +934,7 @@ class _RowGeo {
     required this.textW,
     required this.karaoke,
     required this.karaokeStartMs,
+    this.prelude = false,
   });
 
   final double top;
@@ -708,6 +959,11 @@ class _RowGeo {
   /// and playback is in the interlude before the next line) the previous
   /// line keeps the fill and [karaokeStartMs] is that line's start.
   final int? karaokeStartMs;
+
+  /// True for the prelude row: the "· · ·" karaoke row shown in place of the
+  /// first lyric line before the first line starts (it fills with the
+  /// prelude progress).
+  final bool prelude;
 }
 
 class _Geom {
@@ -716,12 +972,17 @@ class _Geom {
     required this.metrics,
     required this.anchor,
     required this.size,
+    this.prelude = false,
   });
 
   final List<_RowGeo> rows;
   final _Metrics metrics;
   final int anchor;
   final Size size;
+
+  /// True when row 0 is the prelude "· · ·" row: every lyric row index is
+  /// shifted by one (row i of [rows] is lyric line i − 1).
+  final bool prelude;
 }
 
 class _NpLyricsViewState extends State<NpLyricsView>
@@ -742,6 +1003,10 @@ class _NpLyricsViewState extends State<NpLyricsView>
   final ValueNotifier<double> _kProgress = ValueNotifier<double>(0);
   AppState? _posApp;
   Timer? _kTimer;
+
+  // Prelude "· · ·" row: shown at the anchor while the playback is before the
+  // first lyric line (anchor −1), filling linearly over [0, firstLine.start].
+  bool _prelude = false;
 
   static Transform _emphTransformFor(double t) => Transform.scale(
     scale: 0.98 + 0.02 * Curves.easeOutCubic.transform(t),
@@ -764,6 +1029,7 @@ class _NpLyricsViewState extends State<NpLyricsView>
   int? _geomPicked;
   double? _geomFactor;
   List<NpLyricRow>? _geomRows;
+  bool _geomPrelude = false;
   Size? _lastSize;
 
   @override
@@ -847,6 +1113,12 @@ class _NpLyricsViewState extends State<NpLyricsView>
   }
 
   final Stopwatch _wall = Stopwatch()..start();
+
+  static bool _inBuildPhase() =>
+      SchedulerBinding.instance.schedulerPhase ==
+          SchedulerPhase.persistentCallbacks ||
+      SchedulerBinding.instance.schedulerPhase ==
+          SchedulerPhase.midFrameMicrotasks;
 
   // Smooth clock for the fill. The engine reports the position only ~10 times
   // a second (`AppState.pos`); driving the fill straight from those samples
@@ -938,58 +1210,96 @@ class _NpLyricsViewState extends State<NpLyricsView>
     }
   }
 
-  /// The row whose karaoke fill is running: the singing line, or — during
-  /// the interlude after the blank cue that ended it (singing = −1, the
-  /// anchor still on that line) — the anchor line itself. Null when there is
-  /// nothing to fill (before the first line, or a picked row, or the cue
-  /// has no end).
-  int? _karaokeRowIndex() {
+  /// Resolved karaoke target for the current playback position [ms]:
+  /// - prelude: before the first lyric line (anchor −1, singing −1, not
+  ///   picking) the "· · ·" prelude row fills linearly over [0, first start];
+  /// - line: the singing line, or — during the interlude after the blank cue
+  ///   that ended it (singing = −1, anchor on that line) — the anchor line
+  ///   itself, filling to the end of its cue;
+  /// - none: nothing to fill (a picked row, no cue end, last line with no
+  ///   end).
+  ({bool prelude, int row, double start, double end})? _karaokeTarget() {
     final rows = widget.rows;
-    if (rows.isEmpty) return null;
-    if (widget.picked != null) return null;
+    if (rows.isEmpty || widget.picked != null) return null;
     if (widget.singing >= 0 && widget.singing < rows.length) {
-      return widget.singing;
+      final k = widget.singing;
+      final end = _cueEndOf(rows, k);
+      if (end == null) return null;
+      return (
+        prelude: false,
+        row: k,
+        start: rows[k].startMs.toDouble(),
+        end: end,
+      );
     }
     if (widget.singing < 0) {
+      // Before the first line: prelude dots. Only when no line has been
+      // reached yet and the first line starts in the future.
+      final a = widget.anchor;
+      if (a != null && a < 0 && rows.first.startMs > 0) {
+        return (
+          prelude: true,
+          row: _anchorFor(null, widget.anchor, widget.singing, rows.length),
+          start: 0,
+          end: rows.first.startMs.toDouble(),
+        );
+      }
       final anchor = _anchorFor(null, widget.anchor, -1, rows.length);
       final end = _cueEndOf(rows, anchor);
-      if (end != null) return anchor;
+      if (end != null) {
+        return (
+          prelude: false,
+          row: anchor,
+          start: rows[anchor].startMs.toDouble(),
+          end: end,
+        );
+      }
     }
     return null;
   }
 
-  double _progressForMs(double ms) {
-    final k = _karaokeRowIndex();
-    if (k == null) return 0;
-    final start = widget.rows[k].startMs.toDouble();
-    final end = _cueEndOf(widget.rows, k);
-    if (end == null || end <= start) return ms >= start ? 1 : 0;
-    if (ms <= start) return 0;
-    if (ms >= end) return 1;
-    return (ms - start) / (end - start);
+  double _progressFor(double ms) {
+    final t = _karaokeTarget();
+    if (t == null) return 0;
+    final span = t.end - t.start;
+    if (span <= 0) return ms >= t.end ? 1 : 0;
+    if (ms <= t.start) return 0;
+    if (ms >= t.end) return 1;
+    return (ms - t.start) / span;
   }
 
   /// Updates the fill for [ms]; returns true while the active cue still has
   /// fill left (the caller keeps ticking).
   bool _setKaraoke(double ms) {
-    final rows = widget.rows;
-    final k = _karaokeRowIndex();
-    if (k != null) {
-      _kProgress.value = _progressForMs(ms);
+    final t = _karaokeTarget();
+    final pre = t?.prelude ?? false;
+    if (pre != _prelude) {
+      // Show / hide the prelude row: rebuild the row stack (geometry). Not
+      // during build / layout (a parent rebuild that changed singing first
+      // calls this from didUpdateWidget): the geometry is recomputed on the
+      // next frame instead.
+      if (mounted && !_inBuildPhase()) {
+        setState(() => _prelude = pre);
+      } else {
+        _prelude = pre;
+        _geom = null;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) setState(() {});
+        });
+      }
     }
-    // The cue's end: the blank cue after the line (clearAt), else its endMs,
-    // else the next line's start; the last line has no end and fills fully
-    // once it starts.
-    final end = k == null ? null : _cueEndOf(rows, k);
-    final filling = k != null && _kProgress.value < 1 && end != null && ms < end;
+    if (t != null) {
+      _kProgress.value = _progressFor(ms);
+    }
+    final filling = t != null && _kProgress.value < 1 && ms < t.end;
     // Standalone only (no position source): the view runs its own timer
     // through each active cue in real time. With a position source the fill
     // follows the extruded clock (frames) or the samples.
     final standalone = !_live;
-    final kIdx = k;
-    // Keep the clock alive while the fill is unfinished OR (interlude) while
-    // the cue's end is still ahead — the fill must reach 100 % at clearAt.
-    final needsTimer = standalone && kIdx != null && end != null && ms < end;
+    // Keep the clock alive while the fill is unfinished OR (interlude /
+    // prelude) while the cue's end is still ahead — the fill must reach
+    // 100 % at the end.
+    final needsTimer = standalone && t != null && ms < t.end;
     if (needsTimer && _kTimer == null) {
       _kTimer = Timer.periodic(
         const Duration(milliseconds: 50),
@@ -1074,7 +1384,12 @@ class _NpLyricsViewState extends State<NpLyricsView>
       widget.singing,
       widget.rows.length,
     );
-    if (newAnchor != oldAnchor || old.picked != widget.picked) {
+    final oldPrelude = _geomPrelude;
+    final newPrelude = _prelude;
+    // FLIP only between geometries with the same row indexing (prelude
+    // rows shift every lyric row by one); otherwise snap.
+    if (oldPrelude == newPrelude &&
+        (newAnchor != oldAnchor || old.picked != widget.picked)) {
       final oldGeo = _geom;
       if (oldGeo == null ||
           oldGeo.anchor >= oldGeo.rows.length ||
@@ -1089,7 +1404,9 @@ class _NpLyricsViewState extends State<NpLyricsView>
         from[i] = _settledTop(
           oldGeo,
           i,
-          picked: old.picked,
+          picked: old.picked == null
+              ? null
+              : old.picked! + (oldGeo.prelude ? 1 : 0),
           topInset: old.topInset,
         );
       }
@@ -1105,18 +1422,24 @@ class _NpLyricsViewState extends State<NpLyricsView>
       } else {
         _startScroll(from, NpLyricsView.scrollMs.toDouble(), stagger: true);
       }
-    } else if (old.singing != widget.singing ||
+    } else if (oldPrelude != newPrelude ||
+        old.singing != widget.singing ||
         old.blurSigmaFactor != widget.blurSigmaFactor ||
         old.topInset != widget.topInset) {
-      // Roles/layout changed without moving the anchor: snap.
+      // Roles/layout changed without moving the anchor: snap. A prelude
+      // show/hide also restarts the emphasis on the new focal row.
       _snapScroll();
+      if (oldPrelude != newPrelude) _emphCtrl.forward(from: 0);
     }
   }
 
   /// Screen y of the anchor line's top for the given mode: at rest the
-  /// current line's block starts half a line-height below [topInset]
-  /// (topInset + activeMain * mainLineHeight * restDropFactor ≈ 148.9 px at
-  /// 720), or the picked row centred at 50 % of the view height in pick mode.
+  /// current line's block starts [NpLyricsView.restDropFactor] line-heights
+  /// below [topInset] (r11: 1.5 line-heights ≈ 93.7 px → top ≈ 211.4 at
+  /// 720, so with one-line rows the history above the current line leaves
+  /// half a line of the previous line cut by the top edge and the next
+  /// lines bleed past the bottom edge), or the picked row centred at 50 %
+  /// of the view height in pick mode.
   double _anchorLineTop(
     _Geom g, {
     required int? picked,
@@ -1154,6 +1477,7 @@ class _NpLyricsViewState extends State<NpLyricsView>
   }
 
   void _snapScroll() {
+    _geom = null;
     _scrollCtrl.stop();
     _scrollCtrl.value = 0;
     _fromScreenTop = null;
@@ -1167,6 +1491,20 @@ class _NpLyricsViewState extends State<NpLyricsView>
   }
 
   _Geom _geomFor(NpLyricsView w, Size size) {
+    // Prelude mode is a pure function of the widget state (no position source
+    // needed): before the first line, not picking, karaoke on.
+    final wantPrelude =
+        w.karaoke &&
+        w.picked == null &&
+        w.rows.isNotEmpty &&
+        w.singing < 0 &&
+        w.anchor != null &&
+        w.anchor! < 0 &&
+        w.rows.first.startMs > 0;
+    if (wantPrelude != _prelude) {
+      _prelude = wantPrelude;
+      _geom = null;
+    }
     final anchor = _anchorFor(w.picked, w.anchor, w.singing, w.rows.length);
     final c = _geom;
     if (c != null &&
@@ -1175,11 +1513,13 @@ class _NpLyricsViewState extends State<NpLyricsView>
         _geomSinging == w.singing &&
         _geomPicked == w.picked &&
         _geomFactor == w.blurSigmaFactor &&
+        _geomPrelude == _prelude &&
         _geomRows != null &&
         _rowsEqual(_geomRows!, w.rows)) {
       return c;
     }
     final g = _computeGeom(w, size, anchor);
+    _geomPrelude = _prelude;
     _geom = g;
     _geomSize = size;
     _geomAnchor = anchor;
@@ -1210,7 +1550,8 @@ class _NpLyricsViewState extends State<NpLyricsView>
   /// row's start.
   static double? _cueEndOf(List<NpLyricRow> rows, int k) {
     final start = rows[k].startMs;
-    final end = rows[k].clearAt ??
+    final end =
+        rows[k].clearAt ??
         rows[k].endMs ??
         (k + 1 < rows.length ? rows[k + 1].startMs : null);
     if (end == null || end <= start) return null;
@@ -1243,15 +1584,25 @@ class _NpLyricsViewState extends State<NpLyricsView>
           ? w.singing
           : (w.singing < 0 ? _lastRowAtOrBefore(w, rows, anchor) : null);
       if (w.singing < 0) {
-        // Only if the line has a real cue end (clearAt / endMs / next start),
-        // and not before the first line (anchor −1: nothing sung yet).
-        if (kRow == null ||
-            _cueEndOf(rows, kRow) == null ||
-            (w.anchor != null && w.anchor! < 0)) {
-          kRow = null;
-        }
+        // Only if the line has a real cue end (clearAt / endMs / next start).
+        if (kRow == null || _cueEndOf(rows, kRow) == null) kRow = null;
+        // Before the first line (anchor −1): nothing is sung yet — the
+        // prelude row takes over (or nothing karaokes if there is no prelude).
+        if (w.anchor != null && w.anchor! < 0) kRow = null;
       }
     }
+    // Prelude row: a "· · ·" row shown in place of the first line (which
+    // moves one slot below) while the playback is before the first line and
+    // the view is at rest (not picking). It is the anchor's row: focal, big,
+    // karaoke-filled by the prelude progress.
+    final showPrelude =
+        _prelude &&
+        w.karaoke &&
+        w.picked == null &&
+        rows.isNotEmpty &&
+        w.singing < 0 &&
+        w.anchor != null &&
+        w.anchor! < 0;
     for (var i = 0; i < rows.length; i++) {
       final row = rows[i];
       // While picking, only the picked line is the big, crisp anchor; the
@@ -1266,7 +1617,9 @@ class _NpLyricsViewState extends State<NpLyricsView>
       // still filling. Anchor is normally the same row except during an
       // interlude, when a blank cue already ended the line (singing = −1).
       final focal = karaokeRow || singingHere;
-      final anchorBig = i == anchor && kRow == null;
+      // In prelude mode the prelude row is the focal anchor; line 0 (the
+      // internal anchor slot) follows as a regular neighbour row.
+      final anchorBig = i == anchor && kRow == null && !showPrelude;
       final big = anchorBig || focal;
       final mainSize = big ? m.active : m.neighbour;
       final subSize = big ? m.activeSub : m.neighbourSub;
@@ -1328,6 +1681,65 @@ class _NpLyricsViewState extends State<NpLyricsView>
       );
       y += height + m.rowGap;
     }
+    if (showPrelude) {
+      final textW = size.width - _padL - _padR;
+      final mainStyle = _lyricStyle(
+        m.active,
+        w: w800,
+        c: white,
+        h: NpLyricsView.mainLineHeight,
+        ls: 0.25,
+      );
+      // The prelude row's paragraph is the three dots; measured here so the
+      // first lyric row sits exactly one gap below it.
+      final preH = _measureHeight(NpLyricsView.preludeText, mainStyle, textW);
+      final pre = _RowGeo(
+        top: 0,
+        height: preH,
+        big: true,
+        picked: false,
+        mainSize: m.active,
+        subSize: m.activeSub,
+        alpha: NpLyricsView.activeAlpha,
+        subAlpha: NpLyricsView.activeSubAlpha,
+        blurSigma: 0,
+        textW: textW,
+        karaoke: true,
+        karaokeStartMs: 0,
+        prelude: true,
+      );
+      final shifted = <_RowGeo>[pre];
+      var py = preH + m.rowGap;
+      for (final g in geos) {
+        shifted.add(
+          _RowGeo(
+            top: py,
+            height: g.height,
+            big: g.big,
+            picked: g.picked,
+            mainSize: g.mainSize,
+            subSize: g.subSize,
+            alpha: g.alpha,
+            subAlpha: g.subAlpha,
+            blurSigma: g.blurSigma,
+            textW: g.textW,
+            karaoke: g.karaoke,
+            karaokeStartMs: g.karaokeStartMs,
+            prelude: g.prelude,
+          ),
+        );
+        py += g.height + m.rowGap;
+      }
+      // The prelude row takes the anchor's slot: it is the anchor (row 0)
+      // and the first lyric line follows below it.
+      return _Geom(
+        rows: shifted,
+        metrics: m,
+        anchor: 0,
+        size: size,
+        prelude: true,
+      );
+    }
     return _Geom(rows: geos, metrics: m, anchor: anchor, size: size);
   }
 
@@ -1370,14 +1782,16 @@ class _NpLyricsViewState extends State<NpLyricsView>
   }
 
   Widget _buildStack(_Geom g) {
-    final rows = widget.rows;
     final size = g.size;
     final anchor = g.anchor;
     final anchorTop = g.rows[anchor].top;
     final picked = widget.picked;
     final anchorLineTop = _anchorLineTop(
       g,
-      picked: picked,
+      // In prelude mode the pick index (lyric row, 0-based) maps to the
+      // internal row index (shifted by one); prelude mode never picks
+      // anyway (picking hides it).
+      picked: picked == null ? null : picked + (g.prelude ? 1 : 0),
       topInset: widget.topInset,
     );
 
@@ -1399,13 +1813,17 @@ class _NpLyricsViewState extends State<NpLyricsView>
     }
 
     final children = <Widget>[];
-    if (picked != null && picked >= 0 && picked < g.rows.length) {
-      final pg = g.rows[picked];
+    final shift = g.prelude ? 1 : 0;
+    if (picked != null &&
+        picked + shift >= 0 &&
+        picked + shift < g.rows.length) {
+      final pi = picked + shift;
+      final pg = g.rows[pi];
       children.add(
         Positioned(
           key: const ValueKey('np-lyrics-picked'),
           left: 0,
-          top: screenTop(picked) + dyFor(picked) - _backdropV,
+          top: screenTop(pi) + dyFor(pi) - _backdropV,
           width: size.width,
           height: pg.height + _backdropV * 2,
           child: DecoratedBox(
@@ -1417,8 +1835,8 @@ class _NpLyricsViewState extends State<NpLyricsView>
         ),
       );
     }
-    for (var i = 0; i < rows.length; i++) {
-      if ((i - anchor).abs() > _kWindow) continue;
+    for (var i = 0; i < g.rows.length; i++) {
+      if (!g.rows[i].prelude && (i - anchor).abs() > _kWindow) continue;
       // Rows above the anchor are built at rest too: they sit above the
       // current line and fade out through the top edge (full-height lyric
       // column), and they are already mounted when the anchor advances so
@@ -1435,7 +1853,9 @@ class _NpLyricsViewState extends State<NpLyricsView>
 
   Widget _buildRow(int i, _Geom g, double top) {
     final geo = g.rows[i];
-    final row = widget.rows[i];
+    final row = geo.prelude
+        ? const NpLyricRow(main: NpLyricsView.preludeText, startMs: 0)
+        : widget.rows[i - (g.prelude ? 1 : 0)];
     final mainStyle = _lyricStyle(
       geo.mainSize,
       w: geo.big ? w800 : w700,
@@ -1450,8 +1870,7 @@ class _NpLyricsViewState extends State<NpLyricsView>
       h: NpLyricsView.subLineHeight,
       ls: 0.10,
     );
-    final scaler =
-        MediaQuery.maybeTextScalerOf(context) ?? TextScaler.noScaling;
+    final scaler = _kTextScalerOf(context, geo.textW);
     Widget main = CjkText(
       row.main,
       maxLines: 4,
@@ -1462,7 +1881,16 @@ class _NpLyricsViewState extends State<NpLyricsView>
     if (geo.karaoke) {
       // Karaoke fill: dim base + bright sweep. The schedule depends only on
       // position (never on the wall clock), so a paused line shows progress
-      // up to where it stopped and resumes from there.
+      // up to where it stopped and resumes from there. With per-word timing
+      // (and the original text shown as the main text) the fill follows the
+      // words; the prelude row is always a plain linear sweep.
+      final t = _karaokeTarget();
+      final cueStart = t?.start.toInt() ?? 0;
+      final cueEnd = t?.end.toInt() ?? 0;
+      final useWords =
+          !geo.prelude &&
+          row.words.isNotEmpty &&
+          (row.original == null || row.original == row.main);
       main = NpLyricsKaraokeText(
         key: const ValueKey('np-karaoke-active'),
         text: row.main,
@@ -1472,6 +1900,9 @@ class _NpLyricsViewState extends State<NpLyricsView>
         progress: _kProgress,
         textScaler: scaler,
         paragraphWidth: geo.textW,
+        words: useWords ? row.words : const [],
+        cueStartMs: cueStart,
+        cueEndMs: cueEnd,
       );
     }
     Widget col = Column(
@@ -1540,7 +1971,9 @@ class _NpLyricsViewState extends State<NpLyricsView>
       );
     }
     return Positioned(
-      key: ValueKey('np-lyric-$i'),
+      key: geo.prelude
+          ? const ValueKey('np-lyrics-prelude')
+          : ValueKey('np-lyric-${i - (g.prelude ? 1 : 0)}'),
       left: 0,
       top: top,
       width: g.size.width,

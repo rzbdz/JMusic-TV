@@ -1,8 +1,45 @@
 # 逐字歌词（Word-level / Karaoke Lyrics）调研与设计
 
-> 状态：调研文档，尚未实现。本轮只读 lib/，只新增本文件。
+> 状态：2026-01-02 的调研与设计（§1–§7 保留原样）；**r11 已实现的部分与后续扩展顺序见紧随其后的「r11 现状与路线图」一节**。
 > 仓库 yesmusic-tv，分支 applemusic-minic-pixellevel（d5adaf7 + 工作树 WIP；行号≈当前工作树，以函数名为准）。
 > 调研日期 2026-01-02。外部站点均从开发机（出口在新加坡附近）探测，**不是**电视所在网络。
+
+## r11 现状与路线图（2026-01-03）
+
+> 本节是 r11（`v1.0.0-rc.1`）之后对上面调研的刷新。§1–§7 是 2026-01-02 的调研与设计，保留原样；**实现现状与扩展顺序以本节为准**。
+
+### 已实现（r11）
+
+- **逐字数据贯通**：插件 NetEase YRC / enhanced LRC / 注入的 TTML 解析出的逐字时间（`LyricLine.words`，`NpLyricWord{text, startMs, endMs}`）现在保留到 TV UI；`AppState.hasWordSyncLyrics` 标出当前曲目有逐字时间（封面上的 TTML 标签据此显示）。
+- **TV 逐字扫描**（`lib/tv/np/np_lyrics.dart`）：活动行的卡拉 OK 填充按词推进——`_wordTargets` 把每个词的结束位置换算成段落累计墨宽上的 0..1 目标点，`_wordSweepFor` 在词区间内线性插值、词与词之间的空隙保持不动；词文本与段落文本对不上（例如正在显示译文，或措辞不同）时回退为整行线性扫描。
+
+### 当前逐字来源
+
+宿主**没有自己的联网逐字源**，只有两个：
+
+1. 内置 NetEase 插件返回的 YRC（同 id、零额外网络）；
+2. 已注入的 TTML（及 enhanced LRC `<mm:ss.xx>`）。
+
+没有 AMLL 拉取、没有词级缓存、没有负缓存、没有相关设置项。
+
+### 扩展顺序（推荐）
+
+| # | 来源 | 接入方式 | 要点 |
+| --- | --- | --- | --- |
+| 1 | 插件 YRC | 保持现路径，仅当插件行带 `words` | 零网络、与音轨天然对齐 |
+| 2 | AMLL TTML DB | 按 NetEase id 直取 `https://api.amll.dev/v1/lyrics/get?ncmMusicId={id}`，404 再按 title+artist 搜索 | CC0；注意 §2.2 / §0.5 的时长校验陷阱（`<body dur>` 不是音频时长） |
+| 3 | lrc.red | `GET https://lrc.red/api/v1?track=&artist=`（或 `q=` / `isrc=`）→ `results[]`，每条含 `timing_type`（`word`/`line`）、`duration`、`isrc`、`lyricsUrl`（TTML，如 `https://lrc.red/s/<id>.ttml`） | 只取 `timing_type == "word"` 且时长、标题、歌手匹配的条目；**界面/设置里展示 lrc.red 来源署名并链接到 https://lrc.red** |
+| 4 | lrcmux | `https://lrcmux.dev`（API `https://api.lrcmux.dev`，OpenAPI `/openapi.json`，`/get`、`/sources`；文档 https://lrcmux.dev/llms.txt） | 聚合 Deezer（逐词）、KuGou（逐词）、YouTube Music（行级）；无 key，但**要求带写明应用名的 User-Agent** |
+| 5 | Unison | 最后一档兜底 | 调研时尚未确认可用主机/接口，接入前先探测 |
+
+### 共同要求（所有联网源）
+
+- **词级 JSON 缓存**：`supportDir()/word-lyrics/`，每首存解析后的逐字 JSON + `meta.json`（provider、id、etag、checkedAt、attribution 等）；不进 `cacheRoot`，不被清缓存误删。
+- **负缓存**：404 / 无逐字结果记 `notFoundUntil`（如 24 h），避免每次打开都把每个源打一遍；网络错误只做主机冷却，不当作"没有"。
+- **User-Agent**：每个请求带 `JMusic/<version> (+repo URL)`；不带 cookie、token 或用户 id。
+- **署名**：lrc.red 结果展示来源和指向 https://lrc.red 的链接；AMLL 显示作者。
+- **回退**：始终先给缓存 → 插件 words → 行级线性；网络失败静默、不阻塞。
+- 匹配仍坚持「歌名 + 歌手 + 时长」三条件同时命中（§3.3）；详见 §2（数据源）、§3.4（Provider 链）、§3.5（缓存与更新）。
 
 ## 0. 结论先行
 

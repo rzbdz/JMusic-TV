@@ -35,10 +35,11 @@
 //
 // The remote MENU / INFO key on Now Playing is handled here instead (the
 // page's own key handler does not see it in every focus state): its key-down
-// and key-up are consumed and [onNpMenu] runs — the host hides the controls
-// (or drops a lyric pick) first, then closes Now Playing, exactly like Back
-// at rest. Everywhere else MENU / INFO passes through untouched (the debug
-// overlay toggles debug on INFO / double / long MENU).
+// and key-up are consumed and [onNpMenu] runs — the host toggles the
+// single-track detail panel floating over Now Playing (track info plus
+// trackMenu actions such as Go to Album / Go to Artist). Everywhere else
+// MENU / INFO passes through untouched (the debug overlay toggles debug on
+// INFO / double / long MENU).
 
 import 'dart:async';
 
@@ -85,8 +86,8 @@ class TvInput {
   final VoidCallback onTogglePlay;
 
   /// Remote MENU / INFO pressed while the TV Now Playing page is open (it
-  /// steps into the bypassed state): the host closes Now Playing like Back at
-  /// rest (hide the controls / lyric pick first, else close the page).
+  /// steps into the bypassed state): the host toggles the single-track detail
+  /// panel over Now Playing (opens it, or closes it when already open).
   final VoidCallback? onNpMenu;
 
   /// Whether the event is the remote MENU or INFO key.
@@ -141,13 +142,11 @@ class TvInput {
     }
     if (_isBypassed()) {
       if (_heldKind != null) _clear();
-      // TV Now Playing: MENU / INFO closes the page (like Back at rest).
+      // TV Now Playing: MENU / INFO toggles the track detail panel.
       // Consumed so it never reaches a focused Tap's context-menu action or
       // the debug overlay. Key-down fires once; repeats and the key-up are
       // swallowed without firing again.
-      if (isMenuKey(event.logicalKey) &&
-          onNpMenu != null &&
-          !_isTyping()) {
+      if (isMenuKey(event.logicalKey) && onNpMenu != null && !_isTyping()) {
         if (event is KeyDownEvent) onNpMenu!();
         return KeyEventResult.handled;
       }

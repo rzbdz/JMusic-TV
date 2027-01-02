@@ -4,6 +4,21 @@
 
 ## [Unreleased]
 
+## [v1.0.0-rc.1] - 2027-01-03
+
+TV r11（`v1.0.0-rc.1`，TV 分支第一个 rc 版本；版本号规则见 [docs/tv-release-versioning.md](docs/tv-release-versioning.md)）。
+
+- 正在播放 · 歌词：当前句下移到封面顶下方 1.5 倍行高（720p 下约 211 px，`NpLyricsView.restDropFactor`），上下都无边界裁切的水瀑布；渲染窗口上下扩到 400 px 预载。 / Now Playing lyrics: the current line sits 1.5 line-heights below the cover top (≈211 px at 720p, `NpLyricsView.restDropFactor`) in a borderless top/bottom waterfall; the build window keeps a 400 px overscan.
+- 正在播放 · 前奏行：第一句歌词之前新增一行 `· · ·` 卡拉 OK 行（`NpLyricsView.preludeText`，key `np-lyrics-prelude`），在 `[0, 第一句开始]` 内线性填满，作为焦点锚点，第一句降为邻句。 / Prelude row: a `· · ·` karaoke row (`NpLyricsView.preludeText`, key `np-lyrics-prelude`) before the first lyric line fills linearly over `[0, firstLine.start]` and is the focal anchor; line 0 becomes a neighbour.
+- 正在播放 · 逐字歌词：有逐字时间（插件 YRC、TTML、enhanced LRC）时按词扫描（`LyricLine.words` / `NpLyricWord`，`_wordTargets` / `_wordSweepFor`），词间空隙保持；词与显示文本对不上时回退为整行线性扫描。 / Word-level karaoke sweep using `LyricLine.words` (`NpLyricWord`), `_wordTargets` / `_wordSweepFor`, holding between words with a linear fallback on mismatch.
+- 正在播放 · TTML 标签：从红心下方移到封面右下角，边距 0.045 × 可见封面边长，高度 `(16 × 边长/267).clamp(13, 16)`，随封面 1.0 / 0.95 / 0.91 缩放。 / The TTML tag moved from under the heart to the cover's bottom-right corner, inset 0.045 × visible cover side, height `(16 × side/267).clamp(13, 16)`, tracking the cover scale 1.0 / 0.95 / 0.91.
+- 正在播放 · 歌词翻译默认值：只对日文、韩文歌词默认开启（假名 / 谚文），中文（含粤语）、英文及其它语言默认关闭；「译」按钮只对当前曲目生效，切歌重置。 / Translation default: ON only for Japanese / Korean lyrics (kana / Hangul); OFF for Chinese (incl. Cantonese), English and others; the toggle applies to the current track only and resets on track change.
+- 正在播放 · 底部进度条配色（`npProgressColors`）：播放部分静置冷灰 `#CCD6E6` α .34、轨道白 α .12；控件显示未聚焦 α .52 / .16、时间 α .70；聚焦 α .96 / .30、时间 1.0。 / Bottom progress line colours (`npProgressColors`): played cool grey `#CCD6E6` α .34, track white α .12 at rest; shown-unfocused α .52 / .16, labels α .70; focused α .96 / .30 / 1.0.
+- 正在播放 · 歌词晚到修复：页面构建时重新同步 `_singing` / `_anchor`，歌词到达而播放位置不变时前奏行也能立即出现。 / Lyric arrival fix: the Now Playing build resyncs `_singing` / `_anchor`, so the prelude appears when lyrics arrive without a position change.
+- 正在播放 · 信息键：遥控器 INFO / MENU 键改为打开单曲详情面板（`lib/tv/np/np_track_panel.dart`），不再关闭正在播放（详见 [docs/tv-now-playing-state-machine.md](docs/tv-now-playing-state-machine.md)）。 / INFO / MENU on Now Playing opens the single-track detail panel (`lib/tv/np/np_track_panel.dart`) instead of closing Now Playing.
+- 更新检查：版本比较支持 semver 预发布顺序——`1.0.0-rc.10` > `1.0.0-rc.9`，正式版 `1.0.0` > 任何 `1.0.0-rc.N`；旧的 `rN` 标签按 `0.N` 处理，所以 `1.0.0-rc.1` > `r10`。 / Updater: `compareVersionStrings` now follows semver pre-release ordering (`1.0.0-rc.10` > `1.0.0-rc.9`, final `1.0.0` > any `1.0.0-rc.N`); legacy `rN` tags sort as `0.N`, so `1.0.0-rc.1` > `r10`.
+- 发布流程：每个部署版本都是 `v1.0.0-rc.N`，同时发布到 GitHub Releases（资产名 `app-release.apk`，rc 作为普通 Release 发布，这样 `/releases/latest` 才能返回它）；详见 [docs/tv-release-versioning.md](docs/tv-release-versioning.md)。 / Release process: every deploy is `v1.0.0-rc.N`, published to GitHub Releases (asset `app-release.apk`; rc releases go out as normal releases so `/releases/latest` returns them); see [docs/tv-release-versioning.md](docs/tv-release-versioning.md).
+
 ## [3.1.2] - 2026-12-09
 
 - 手机播放页：封面和歌词左右滑动切换，封面页预览三行歌词，标题居中，控制栏上移并新增音量条。 / Phone player: swipe between cover and lyrics, a three-line lyric preview on the cover page, a centered header, and lifted controls with a volume bar.
@@ -87,3 +102,4 @@ YesPlayMusic 用 Flutter 重写的第一个版本。
 [3.1.1]: https://github.com/qier222/YesPlayMusic/compare/v3.1.0...v3.1.1
 [3.1.0]: https://github.com/qier222/YesPlayMusic/compare/v3.0.0...v3.1.0
 [3.0.0]: https://github.com/qier222/YesPlayMusic/releases/tag/v3.0.0
+[v1.0.0-rc.1]: https://github.com/rzbdz/JMusic-TV/releases/tag/v1.0.0-rc.1

@@ -31,7 +31,7 @@ hand, without looking at labels:
 | `LEFT` / `RIGHT` (long) | held `>= 550 ms` |
 | `UP` / `DOWN` | key down (repeats allowed for lyric walk) |
 | `BACK` | system back key |
-| `MENU` / info | the remote MENU (info) key; in Now Playing it returns to the page behind it (home when entered from home) — same as Back at rest |
+| `MENU` / info | the remote MENU (info) key; in Now Playing it toggles the single-track detail panel floating over the page (see "MENU / info key (Now Playing)" below) |
 | Pointer | tap/drag on the scrubber, tap on a button |
 
 Global condition: `playing` (`AppState.playing`).
@@ -99,7 +99,7 @@ small heart is hidden.
 | `DOWN` | `Hidden` | Move `sel` to `min(sel+1, last)`; same rules. Restarts the 3 s pick timeout. |
 | Pick timeout (3 s) | `Hidden` | A pick left without OK/UP/DOWN for `tvLyricPickTimeout` (3 s) clears itself: `sel = null`, lyrics return to following playback. |
 | `BACK` | `Hidden` | Leave the page (`handleBack`): if the exit-hint window is active → exit rule (see below, Android backgrounds the app); else `closeNowPlaying()`. |
-| `MENU` / info | — | Same as Back at rest: hide the controls overlay (or drop a lyric pick) first; otherwise `closeNowPlaying()` — back to the page behind Now Playing (the home page when entered from Home). Available in every state; handled by `TvInput.onNpMenu` while the page owns the D-pad. |
+| `MENU` / info | — | Toggle the single-track detail panel floating over Now Playing (`showTvTrackPanel` / `closeTvTrackPanel`, `lib/tv/np/np_track_panel.dart`). The page itself does not close and the controls state is unchanged; available in every state; handled by `TvInput.onNpMenu` while the page owns the D-pad. While the panel is open it owns the D-pad, OK and Back (the page's key handler does not see them). |
 | Track change (auto/other) | `Hidden` | Clear `sel` (the exit toast, if up, is cleared by the like gesture / a pick, not by a track change). |
 
 ### `HeartZone`
@@ -154,8 +154,13 @@ small heart is hidden.
 ## Translation toggle
 
 - Button `译` appears only when the current track has translated lyric lines.
-- Default: English lyrics → translation off; any other language → on. Explicit
-  user choice persists (`AppState.lyricTranslation`).
+- Default (r11): ON only for **Japanese / Korean** lyrics (kana or Hangul
+  present); OFF for everything else (Chinese including Cantonese, English,
+  other). The default is computed per track (`AppState.defaultLyricTranslationFor`)
+  and never saved across tracks.
+- The toggle applies to the **current track only**: `setLyricTranslation`
+  pins ON/OFF for the playing track and the choice resets on every track
+  change (`_resetLyricTranslationForTrack`).
 - Display: translation line under the original, smaller and dimmer.
 
 ## Exit hint (home Back, r8: toast)
@@ -182,13 +187,45 @@ itself no longer draws exit text.
 
 ## MENU / info key (Now Playing)
 
-- On the TV Now Playing page the remote **MENU / info** key behaves like Back
-  at rest: `hideTvControls()` consumes it first when the controls are shown or
-  a lyric is picked, otherwise Now Playing closes and the app returns to the
-  page behind it (the home page when Now Playing was entered from Home). It is
-  available in every state; `TvInput` (bypassed mode) consumes the key and
-  calls `onNpMenu`, and the debug-overlay INFO toggle is skipped while Now
-  Playing is open on TV.
+- On the TV Now Playing page the remote **MENU / info** key toggles a
+  single-track detail panel floating over the page
+  (`lib/tv/np/np_track_panel.dart`, `showTvTrackPanel` /
+  `closeTvTrackPanel`). Now Playing stays open underneath and its controls
+  auto-hide is unchanged by the key itself; the key is available in every
+  state. `TvInput` (bypassed mode) consumes the key and calls `onNpMenu`
+  (`main.dart`), which closes the panel if open and otherwise opens it for
+  `state.track`; the debug-overlay INFO toggle is skipped while Now Playing
+  is open on TV.
+- Panel contents come from `trackMenu(context, track)` (`lib/menus.dart`),
+  the same spec the phone / desktop track menu uses: a header with cover,
+  title, artist and album, then the flattened menu groups (Play, Play next,
+  Add to queue, Like / Unlike, Add to playlist, Go to Album, Go to Artist,
+  Play Similar, plugin items, Dislike, …) with group dividers, icons and
+  check marks; async `spec.more` groups are merged in later (hidden ids are
+  dropped) and errors are ignored.
+- Items with a sub menu (`sub`, `subGroups`, `subLoad`) open a second level
+  in the same panel: the list is replaced by the sub items with a first
+  「back」 row labelled with the parent item (`subSplit` splits the first item
+  off into its own group). This is how multiple artists and Add to playlist
+  are presented. Activating the back row, or pressing Back / Escape, pops the
+  sub level.
+- Keys while the panel is open: `UP` / `DOWN` move focus between rows (focus
+  starts on the first row and is restored to the parent row when a sub level
+  pops), `OK` activates the focused row, `BACK` / Escape closes the panel (or
+  pops a sub level), `MENU` / info closes the panel. Pointer tap activates a
+  row; tapping the scrim closes the panel. The panel is a `ModalFocusScope`
+  and holds an `AppModalLease`, so the page's own key handler and the
+  controls auto-hide timer do not receive D-pad / OK / Back while it is open;
+  focus returns to where it was when the panel closes.
+- A leaf item (Go to Album, Go to Artist, Play, Like, …) releases the panel
+  (lease, overlay entry, focus restore) **before** running its `onTap`, so
+  navigation through `app.open(albumRoute)` / `app.open(artistRoute)` closes
+  Now Playing and pushes the page as usual. `main.dart` checks
+  `closeTvTrackPanel()` in `handleBack()` ahead of `closeMenu()`, and the
+  `TvBackController` still reports `closeOverlays: false` because the panel
+  is handled there directly.
+- The panel keeps showing the track it was opened for if the playing track
+  changes while it is open (a track change does not close or re-target it).
 
 ## Visual states
 
@@ -290,13 +327,16 @@ ours.
   under `reduceMotion`); the glyph is 0.46 × size (0.54 × for
   play); no tray, no mask.
 - **Progress line** (`NpProgressLine`): one persistent edge-to-edge line at
-  the bottom (track white α .15, played white α .90). When the controls are
-  shown it gains elapsed / remaining (`−`, U+2212) labels 16 px from the
-  screen edges, 6 px above the line, and accepts tap/drag seeking (preview
-  while dragging, seek on release). Focused (scrubber): 150 ms tween to a
-  7 px capsule lifted 10 px off the bottom edge, a 14 px white thumb at the
-  playhead (≥ 4 px above the bottom edge) and brighter labels / track. No
-  second, overlay progress bar.
+  the bottom that blends into the backdrop at rest (r11 `npProgressColors`):
+  rest played cool grey `#CCD6E6` α 0.34, track white α 0.12; controls
+  shown- unfocused played α 0.52, track 0.16, labels white α 0.70; focused
+  (scrubber) played solid white α 0.96, track 0.30, labels 1.0, white thumb —
+  visible but never loud. When the controls are shown it gains elapsed /
+  remaining (`−`, U+2212) labels 16 px from the screen edges, 6 px above the
+  line, and accepts tap/drag seeking (preview while dragging, seek on
+  release). Focused (scrubber): 150 ms tween to a 7 px capsule lifted 10 px
+  off the bottom edge, a 14 px white thumb at the playhead (≥ 4 px above the
+  bottom edge) and brighter labels / track. No second, overlay progress bar.
 - **Lyrics** (`NpLyricsView`): a **borderless waterfall** — the viewport is
   the full height of the right half (hard clip to the screen); all rows are
   laid out in one contiguous column in pixel coordinates, so historical lines
@@ -304,10 +344,12 @@ ours.
   while upcoming lines continue past the bottom edge (no row ever pops in or
   out at the edge). The **anchor** (the sung line, or line 0 before the first
   timestamp; the picked line while a pick is active) sits at rest at
-  `cover top + 0.5 × active line height` (117.65 + 31.25 = 148.9 px at
-  720p); a pick centres the picked row at 50 % of the view height. Only rows
-  within ±8 of the anchor plus a 260 px overscan are built (enough for the
-  full 720 px height). Type: active main `(h × 0.070).clamp(38, 60)` (50.4 px
+  `cover top + 1.5 × active line height` (117.65 + 93.74 = 211.39 px at
+  720p; r11 moved it from 0.5 so a half line of history is cut by the top
+  edge and the next lines still reach the bottom edge — borderless on both
+  sides); a pick centres the picked row at 50 % of the view height. Only rows
+  within ±8 of the anchor plus a 400 px overscan are built (enough for the
+  full 720 px height at the lower rest position). Type: active main `(h × 0.070).clamp(38, 60)` (50.4 px
   at 720p, w800, line height 1.24, letter spacing 0.25, α 0.96); neighbours
   × **0.85** (42.8 px, w700, α 0.40 at distance 1 → 0.34 / 0.30 / 0.27 /
   0.25 / 0.24 further out); translation under the original: active × 0.70
@@ -332,6 +374,36 @@ ours.
   - **Pick**: the picked line is the anchor (crisp, bright) with a rounded
     backdrop (white α .17, radius 16, ±8 px vertical) and the 5 px accent
     marker at the left.
+  - **Karaoke fill (r11)**: the active row (the singing line, the anchor
+    line while its cue still fills through an interlude, or the prelude row)
+    is drawn as a dim base with a bright sweep:
+    - **Per-word timing** when the row carries word timings (`NpLyricWord`
+      from YRC / TTML / enhanced LRC — `LyricLine.words`) and the main text
+      is the original: `_wordTargets` maps each word to its cumulative
+      x-fraction of the paragraph (via `TextPainter` selection boxes) and
+      `_wordSweepFor` fills each word over its own `start..end` (holding
+      through gaps; before the first word 0, after the last word the last
+      target). If the word text does not concatenate to the displayed text
+      the fill falls back to a linear sweep over the cue.
+    - **Linear fallback** without word timing: `(position − cueStart) /
+      (cueEnd − cueStart)` clamped 0..1.
+    - The fill is driven by an extrapolated frame clock (`AppState.pos`
+      samples at ~10 Hz re-anchored each sample, advanced by vsync frame
+      timestamps through post-frame callbacks, no ticker at rest) and freezes
+      while paused.
+  - **Prelude (r11)**: before the first lyric line (`singing < 0`,
+    `anchor < 0`, first line `startMs > 0`, not picking, karaoke on) a
+    focal `· · ·` row (`NpLyricsView.preludeText`, key `np-lyrics-prelude`)
+    takes the anchor slot at the rest position and fills left → right
+    linearly over `[0, firstLine.startMs]`; the lyric rows shift one slot
+    down (line 0 becomes a regular neighbour row).
+  - **TTML tag (r11)**: when the track has word-synced lyrics
+    (`AppState.hasWordSyncLyrics`) a small glass pill `TTML`
+    (`NpTtmlTag`, key `tv-np-ttml`) floats on the artwork's **bottom-right
+    corner**: inset = visible cover side × 0.045, height
+    `(16 × visibleSide / 267).clamp(13, 16)`, positioned from the scaled
+    cover geometry (`sContent` 1.0 / 0.95 / 0.91) so it tracks the corner
+    while the cover scales. It is no longer under the heart.
 - `reduceMotion` (TV default): `NpCoverArt`'s 300 ms scale and 360 ms
   crossfade, `NpChromeFade`, `NpControlButton` focus/press and
   `NpProgressLine`'s 150 ms focus grow use `AnimationBehavior.preserve` and

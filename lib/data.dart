@@ -133,7 +133,13 @@ String fmtTime(double sec) {
 }
 
 class LyricLine {
-  const LyricLine(this.text, this.trans, [this.start = -1, this.clearAt]);
+  const LyricLine(
+    this.text,
+    this.trans, [
+    this.start = -1,
+    this.clearAt,
+    this.words = const [],
+  ]);
   final String text;
   final String trans;
 
@@ -142,6 +148,10 @@ class LyricLine {
 
   /// Timestamp of a blank cue that ends this line (milliseconds), if any.
   final int? clearAt;
+
+  /// Per-word timing (start/end ms + text), when the source provides it
+  /// (YRC / enhanced LRC / TTML). Empty = line-timed only.
+  final List<m.LyricWord> words;
 }
 
 // ───────────── Albums (record shelf) ─────────────

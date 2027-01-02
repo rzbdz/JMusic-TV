@@ -9,7 +9,7 @@
   <meta name="color-scheme" content="dark">
   <meta property="og:type" content="website">
   <meta property="og:title" content="JMusic TV — 面向 Android TV 的大屏音乐播放器">
-  <meta property="og:description" content="JMusic 的 TV 分支，为遥控器重新设计交互。不内置在线音乐服务，本地音乐开箱即用，在线能力来自 QuickJS 沙箱插件。">
+  <meta property="og:description" content="JMusic 的 TV 分支，为遥控器重新设计交互。TTML / YRC 逐词歌词按词扫色，不内置在线音乐服务，本地音乐开箱即用，在线能力来自 QuickJS 沙箱插件。">
   <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
   <link rel="stylesheet" href="assets/style.css">
   <script>document.documentElement.classList.add('js');</script>
@@ -31,10 +31,13 @@
         <span class="brand-name">JMusic<span class="brand-tv">TV</span></span>
       </a>
       <nav class="site-nav" aria-label="主导航">
+        <a href="#lyrics">逐词歌词</a>
+        <a href="#shots">截图</a>
         <a href="#features">特性</a>
         <a href="#install">安装</a>
         <a href="#faq">常见问题</a>
         <a href="#english">English</a>
+        <a href="#credits">致谢</a>
         <a class="nav-gh" href="https://github.com/rzbdz/JMusic-TV" rel="noopener">
           <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.5 7.5 0 0 1 2-.27c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
           GitHub
@@ -76,71 +79,11 @@
           </ul>
         </div>
 
-        <!-- Pure-CSS TV mockup, no screenshots -->
-        <div class="hero-art" aria-hidden="true">
-          <div class="tv">
-            <div class="tv-screen">
-              <div class="tv-rail">
-                <span class="rail-logo"></span>
-                <span class="rail-item is-active"></span>
-                <span class="rail-item"></span>
-                <span class="rail-item"></span>
-                <span class="rail-item"></span>
-                <span class="rail-spacer"></span>
-                <span class="rail-avatar"></span>
-              </div>
-              <div class="tv-content">
-                <div class="tv-head">
-                  <span class="tv-h"></span>
-                  <span class="tv-tab is-active"></span>
-                  <span class="tv-tab"></span>
-                  <span class="tv-tab"></span>
-                </div>
-                <div class="tv-cards">
-                  <span class="tv-card tv-card-hero"></span>
-                  <span class="tv-card"></span>
-                  <span class="tv-card"></span>
-                  <span class="tv-card"></span>
-                </div>
-                <ul class="tv-rows">
-                  <li class="is-focus"><span class="tv-thumb"></span><span class="tv-lines"><i></i><i></i></span><span class="tv-focus-ring"></span></li>
-                  <li><span class="tv-thumb"></span><span class="tv-lines"><i></i><i></i></span></li>
-                  <li><span class="tv-thumb"></span><span class="tv-lines"><i></i><i></i></span></li>
-                </ul>
-              </div>
-              <div class="np">
-                <div class="np-cover"></div>
-                <div class="np-lyrics">
-                  <span>You take me to the clouds above</span>
-                  <span class="is-current">夜色温柔，风也刚好</span>
-                  <span>像一首没写完的歌</span>
-                  <span>把音量调大一点，再大一点</span>
-                  <span>直到心脏跟着节拍一起跳</span>
-                  <span>Every little thing you do</span>
-                </div>
-                <div class="np-bottom">
-                  <span class="np-heart"></span>
-                  <span class="np-ctrl"></span><span class="np-ctrl np-ctrl-lg"></span><span class="np-ctrl"></span>
-                  <span class="np-ctrl"></span>
-                  <div class="np-progress"><i></i></div>
-                </div>
-              </div>
-            </div>
-            <div class="tv-stand"><span></span></div>
-          </div>
-          <div class="remote">
-            <span class="r-pill"></span>
-            <div class="r-dpad">
-              <span class="r-up"></span><span class="r-left"></span><span class="r-ok"></span><span class="r-right"></span><span class="r-down"></span>
-            </div>
-            <span class="r-key"></span>
-            <span class="r-key"></span>
-            <div class="r-soft">
-              <span class="is-focus">返回</span>
-              <span>菜单</span>
-            </div>
-          </div>
-        </div>
+        <!-- Real capture: word-by-word karaoke GIF -->
+        <figure class="hero-art hero-shot">
+          <img class="hero-gif" src="assets/shots/np-karaoke.gif" width="720" height="345" alt="JMusic TV 播放详情页实拍：逐词歌词（TTML / YRC karaoke）按词逐个扫色" decoding="async">
+          <figcaption>逐词歌词（TTML / YRC karaoke）：每个词按自己的时间点扫色点亮；封面右下角的 <code>TTML</code> 徽标表示当前曲目为逐词歌词，玻璃底色随封面亮度自适应。</figcaption>
+        </figure>
       </div>
     </section>
 
@@ -159,7 +102,7 @@
               <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg>
             </div>
             <h3>遥控器优先的 D-pad 导航</h3>
-            <p>方向键移动焦点、OK 确认、返回键逐层退出、Menu 键呼出上下文菜单。标签页、排序和筛选条采用「焦点即选中」——高亮进入即切换，无需再按 OK；卡片、歌曲行和按钮保留经典的焦点环加 OK 确认。左侧导航与内容区各自记住上次焦点，行首按左回到导航栏，边界明确。</p>
+            <p>方向键移动焦点、OK 确认、返回键逐层退出、Menu / INFO 键在播放详情页打开单曲详情面板。标签页、排序和筛选条采用「焦点即选中」——高亮进入即切换，无需再按 OK；卡片、歌曲行和按钮保留经典的焦点环加 OK 确认。左侧导航与内容区各自记住上次焦点，行首按左回到导航栏，边界明确。</p>
             <ul class="card-tags"><li>方向键</li><li>OK</li><li>返回</li><li>Menu</li><li>长按快进 / 切歌</li></ul>
           </article>
 
@@ -168,7 +111,7 @@
               <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="M10.2 9.2v5.6l4.8-2.8-4.8-2.8z" fill="currentColor" stroke="none"/></svg>
             </div>
             <h3>全屏播放详情页</h3>
-            <p>封面居中、背景取自封面的模糊采样。歌词在右侧铺满整屏，是一条无边界瀑布流：全部行首尾相接、按屏幕高度硬裁切，历史歌词连续滑出顶部，非当前句按距离逐级变模糊变暗。红心既可以在按钮行里用 OK 点亮，也可以长按 OK 呼出居中的圆形毛玻璃透镜与大红心，按住完成喜欢 / 取消喜欢。底部常驻进度条，聚焦后左右 ±5 秒快进快退。</p>
+            <p>封面居中、背景取自封面的模糊采样。歌词在右侧铺满整屏，是一条无边界瀑布流：全部行首尾相接、按屏幕高度硬裁切，历史歌词连续滑出顶部，非当前句按距离逐级变模糊变暗；逐词歌词按词逐个扫色（见<a href="#lyrics">逐词歌词</a>一节）。按 INFO 键打开浮层的单曲详情面板：播放、下一首播放、加入队列、喜欢、加入歌单、前往专辑/艺人、相似歌曲、歌曲信息。红心既可以在按钮行里用 OK 点亮，也可以长按 OK 呼出居中的圆形毛玻璃透镜与大红心，按住完成喜欢 / 取消喜欢。底部常驻进度条，聚焦后左右 ±5 秒快进快退。</p>
             <ul class="card-tags"><li>歌词瀑布流</li><li>红心长按手势</li><li>进度条 ±5 秒</li><li>左右切歌 / 上下选词</li></ul>
           </article>
 
@@ -212,6 +155,62 @@
             <p>默认关闭，可在「设置 → MCP」中开启：通过局域网提供 Streamable HTTP 接口，把播放、搜索、队列、导航、按键等能力开放给兼容 MCP 的客户端，可选 Bearer Token 鉴权。</p>
             <ul class="card-tags"><li>默认关闭</li><li>局域网</li><li>可选鉴权</li></ul>
           </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ TTML word-synced lyrics ============ -->
+    <section class="section section-alt" id="lyrics" aria-labelledby="lyrics-title">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow"><span class="dot" aria-hidden="true"></span>TTML 逐词歌词 · Word-synced lyrics</p>
+          <h2 id="lyrics-title">逐词歌词：每个词跟着自己的时间点亮起</h2>
+          <p class="section-lead">不是整句一起变色，而是按词逐个扫色（karaoke sweep）——唱到哪个词，哪个词就亮起来。</p>
+        </div>
+
+        <div class="lyrics-grid">
+          <figure class="shot shot-hero">
+            <img src="assets/shots/np-karaoke.gif" width="720" height="345" alt="逐词歌词演示：歌词按词逐个扫色（TTML / YRC karaoke）" loading="lazy" decoding="async">
+            <figcaption>逐词歌词（TTML / YRC karaoke）· 封面右下角 <code>TTML</code> 徽标随封面亮度自适应浅色 / 深色玻璃</figcaption>
+          </figure>
+          <div class="lyrics-copy">
+            <ul class="check-list">
+              <li><strong>逐词扫色</strong>：每个词按自己的起止时间推进，而不是整句一起变色。</li>
+              <li><strong>词级时间来源</strong>：插件提供的 YRC / TTML / 增强 LRC。</li>
+              <li><strong>歌词缺少词级时间时自动在线查找</strong>：按网易云歌曲 id 查 <a href="https://github.com/amll-dev/amll-ttml-db" rel="noopener">AMLL TTML DB</a> → <a href="https://lrc.red" rel="noopener">lrc.red</a> → <a href="https://api.lrcmux.dev" rel="noopener">lrcmux</a>，结果按曲目缓存。</li>
+              <li><strong><code>TTML</code> 徽标</strong>：显示在封面右下角，玻璃底色根据封面亮度自适应（浅色 / 深色玻璃）。</li>
+              <li><strong>前奏 <code>· · ·</code> 行</strong>：第一句歌词之前若还有前奏，先显示一行 <code>· · ·</code> 占位。</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ Screenshots ============ -->
+    <section class="section" id="shots" aria-labelledby="shots-title">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow"><span class="dot" aria-hidden="true"></span>界面预览 · Screenshots</p>
+          <h2 id="shots-title">TV 实拍截图</h2>
+          <p class="section-lead">全部为 Android TV 实机画面：逐词歌词与 TTML 徽标、前奏占位、INFO 单曲详情面板、首页。</p>
+        </div>
+        <div class="shot-grid">
+          <figure class="shot">
+            <img src="assets/shots/np-ttml.jpg" width="1280" height="720" alt="正在播放：逐词歌词，封面右下角 TTML 徽标" loading="lazy" decoding="async">
+            <figcaption>逐词歌词 · 封面右下角 <code>TTML</code> 徽标，玻璃底色随封面亮度自适应（浅色 / 深色）。</figcaption>
+          </figure>
+          <figure class="shot">
+            <img src="assets/shots/np-prelude.jpg" width="960" height="540" alt="前奏 · · · 行" loading="lazy" decoding="async">
+            <figcaption>前奏 <code>· · ·</code> 行：第一句歌词之前的占位。</figcaption>
+          </figure>
+          <figure class="shot">
+            <img src="assets/shots/np-track-panel.jpg" width="960" height="540" alt="INFO 键打开的单曲详情面板" loading="lazy" decoding="async">
+            <figcaption>INFO 键：单曲详情面板——播放、下一首播放、加入队列、喜欢、加入歌单、前往专辑/艺人、相似歌曲、歌曲信息。</figcaption>
+          </figure>
+          <figure class="shot">
+            <img src="assets/shots/home.jpg" width="960" height="540" alt="首页" loading="lazy" decoding="async">
+            <figcaption>首页：继续播放 + 心动模式（Heartbeat）。</figcaption>
+          </figure>
         </div>
       </div>
     </section>
@@ -336,11 +335,13 @@
             <p><strong>JMusic TV is the TV fork of JMusic</strong>: a big-screen music player for Android TV, with the YesPlayMusic-style desktop layout rebuilt for remote controls.</p>
             <p>It ships with <strong>no online music service built in</strong>. Local music plays out of the box; online catalogs, playlists, lyrics and comments come entirely from plugins. Plugins run in the app's built-in QuickJS sandbox, and their manifest declares which sites, local channels and external programs they may access.</p>
             <p>The interface follows the original YesPlayMusic layout on a 16:9 screen — left rail, wide content area, full-screen Now Playing page — and is driven by the D-pad, OK, Back and Menu keys. Lyrics flow in a borderless waterfall; holding OK on the Now Playing page starts the like gesture.</p>
+            <p><strong>TTML / word-synced lyrics</strong>: lyrics sweep word by word, each word on its own timing. Word timing comes from plugin YRC / TTML / enhanced LRC; when a track's lyrics have none, the app looks it up online — AMLL TTML DB by NetEase song id, then lrc.red, then lrcmux — and caches it per track. A <code>TTML</code> pill on the artwork's bottom-right corner adapts its light/dark glass to the cover's brightness, and a prelude <code>· · ·</code> row appears before the first line when there is an intro.</p>
           </div>
           <div class="en-side">
             <ul class="en-list">
               <li><span>Remote</span> D-pad, OK, Back, Menu; long-press skip / seek</li>
               <li><span>Local first</span> scan and play local music with no plugin installed</li>
+              <li><span>Lyrics</span> TTML / YRC word-by-word karaoke sweep, online lookup, per-track cache</li>
               <li><span>Plugins</span> QuickJS sandbox with manifest permissions</li>
               <li><span>Updates</span> in-app check against GitHub Releases</li>
               <li><span>Optional</span> MCP control server, off by default</li>
@@ -350,6 +351,31 @@
             <a class="btn btn-primary btn-block" href="https://github.com/rzbdz/JMusic-TV/releases/latest" rel="noopener">Download latest APK</a>
             <p class="muted small">The repository currently requires access; the release page returns 404 without it.</p>
           </div>
+        </div>
+      </div>
+    </section>
+    <!-- ============ Credits ============ -->
+    <section class="section" id="credits" aria-labelledby="credits-title">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow"><span class="dot" aria-hidden="true"></span>致谢 · Credits</p>
+          <h2 id="credits-title">致谢：TTML / 逐词歌词</h2>
+          <p class="section-lead">逐词歌词离不开这些开放项目与数据。Word-synced lyrics are built on open projects and data — thank you all.</p>
+        </div>
+        <ul class="credit-grid">
+          <li><a href="https://github.com/amll-dev/amll-ttml-db" rel="noopener"><strong>AMLL TTML DB</strong></a><span>amll-dev 维护的社区 TTML 逐词歌词库，在线查找时优先按网易云歌曲 id 匹配。</span></li>
+          <li><a href="https://lrc.red" rel="noopener"><strong>lrc.red</strong></a><span>词级 TTML 歌词来源之一；使用时歌词署名 “Lyrics from lrc.red”。</span></li>
+          <li><a href="https://api.lrcmux.dev" rel="noopener"><strong>lrcmux</strong></a><span>词级 JSON 歌词接口，在线查找的最后一路。</span></li>
+          <li><a href="https://github.com/mbs0ft/WordByWord" rel="noopener"><strong>WordByWord</strong></a><span>逐词歌词的研究先导（research lead）。</span></li>
+          <li><strong>Unison · Better Lyrics</strong><span>TTML 逐词歌词格式与渲染的先行探索。</span></li>
+          <li><a href="https://github.com/Sam20060720/am_atv" rel="noopener"><strong>AM for TV (am_atv)</strong></a><span>播放详情页部分动效、布局与背景处理方式的来源（MIT）。</span></li>
+          <li><a href="https://github.com/zhuzhengjundev/JMusic" rel="noopener"><strong>JMusic</strong></a><span>本分支所基于的 Android 应用框架：Flutter 应用壳、libmpv 播放、插件运行时、MCP 服务等。</span></li>
+          <li><a href="https://github.com/qier222/YesPlayMusic" rel="noopener"><strong>YesPlayMusic</strong></a><span>JMusic 与本分支界面所基于的原始桌面播放器。</span></li>
+        </ul>
+        <div class="credit-en" lang="en">
+          <h3>Credits &amp; thanks: TTML / word-synced lyrics</h3>
+          <p>Word-synced lyrics are built on the open <a href="https://github.com/amll-dev/amll-ttml-db" rel="noopener">AMLL TTML DB</a> (amll-dev), <a href="https://lrc.red" rel="noopener">lrc.red</a> (word-level TTML, credited “Lyrics from lrc.red”), <a href="https://api.lrcmux.dev" rel="noopener">lrcmux</a> (word-level JSON lyrics), <a href="https://github.com/mbs0ft/WordByWord" rel="noopener">WordByWord</a> (research lead) and the Unison / Better Lyrics TTML work. The app itself is built on <a href="https://github.com/Sam20060720/am_atv" rel="noopener">AM for TV (am_atv)</a>, <a href="https://github.com/zhuzhengjundev/JMusic" rel="noopener">JMusic</a> and <a href="https://github.com/qier222/YesPlayMusic" rel="noopener">YesPlayMusic</a>. Thank you all.</p>
+          <p><a href="https://github.com/rzbdz/JMusic-TV" rel="noopener">github.com/rzbdz/JMusic-TV</a> · <a href="https://rzbdz.github.io/JMusic-TV/" rel="noopener">rzbdz.github.io/JMusic-TV</a> · <a href="https://github.com/rzbdz/JMusic-TV/releases" rel="noopener">Releases</a></p>
         </div>
       </div>
     </section>
@@ -383,6 +409,7 @@
           <li>基于 <a href="https://github.com/zhuzhengjundev/JMusic" rel="noopener">zhuzhengjundev/JMusic</a> 的 Android 应用框架：Flutter 应用壳、libmpv 播放、插件运行时、MCP 服务等。</li>
           <li>界面源自 <a href="https://github.com/qier222/YesPlayMusic" rel="noopener">qier222/YesPlayMusic</a>（GPL-3.0）；交互层（方向键导航、播放详情页状态机、首页返回逻辑）是本分支特有的改动。</li>
           <li>播放详情页的部分动效、布局与背景处理方式改编自 <a href="https://github.com/Sam20060720/am_atv" rel="noopener">AM for TV</a>（MIT）。</li>
+          <li>逐词歌词数据与格式：<a href="https://github.com/amll-dev/amll-ttml-db" rel="noopener">AMLL TTML DB</a>、<a href="https://lrc.red" rel="noopener">lrc.red</a>、<a href="https://api.lrcmux.dev" rel="noopener">lrcmux</a>、<a href="https://github.com/mbs0ft/WordByWord" rel="noopener">WordByWord</a>、Unison / Better Lyrics，详见<a href="#credits">致谢</a>。</li>
         </ul>
       </div>
 
@@ -404,7 +431,7 @@
     </div>
     <div class="wrap footer-base">
       <p>JMusic TV · GPL-3.0 · 本页为静态页面，不加载任何外部资源</p>
-      <p>界面预览为纯 CSS 示意图，不使用截图</p>
+      <p>截图与 GIF 均为 Android TV 实拍 · 亦见 <a href="https://rzbdz.github.io/JMusic-TV/" rel="noopener">GitHub Pages</a></p>
     </div>
   </footer>
 
