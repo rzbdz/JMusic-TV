@@ -1,3 +1,5 @@
+import 'dart:async';
+
 // Apple TV Now Playing: artwork, title/artist and lyrics show at rest, the
 // controls stay hidden until OK, and the remote drives it directly. The
 // transition table in docs/tv-now-playing-state-machine.md is the source of
@@ -64,6 +66,8 @@ import 'package:yesplaymusic/tv/np/np_cover.dart';
 import 'package:yesplaymusic/tv/np/np_heart.dart';
 import 'package:yesplaymusic/tv/np/np_lyrics.dart';
 import 'package:yesplaymusic/tv/tv_now_playing.dart';
+import 'package:yesplaymusic/tv_back.dart';
+import 'package:yesplaymusic/ui/misc.dart' show toast;
 import 'package:yesplaymusic/tv_input.dart';
 import 'package:yesplaymusic/ui.dart' show Cover, Ico;
 import 'package:yesplaymusic/ui/modal_depth.dart' show appModalDepth;
@@ -216,6 +220,43 @@ const _tracks = [
 Finder _text(String s) =>
     find.byWidgetPredicate((w) => w is CjkText && w.data == s);
 
+// r8 karaoke: the active (singing) lyric line at rest is drawn by a
+// NpLyricsKaraokeText paint box instead of a CjkText; both carry the same
+// TextStyle, so style lookups check the karaoke box first.
+NpLyricsKaraokeText? _karaoke(String s) {
+  final f = find.byWidgetPredicate(
+    (w) => w is NpLyricsKaraokeText && w.text == s,
+  );
+  return f.evaluate().isEmpty ? null : f.evaluate().first.widget as NpLyricsKaraokeText;
+}
+
+// Finds a lyric row's main paragraph whether it is drawn as a plain CjkText
+// or as the active line's karaoke fill box. [sub] finds a translation line,
+// which is always a CjkText.
+Finder _lyricText(String s, {bool sub = false}) {
+  if (!sub) {
+    final k = _karaoke(s);
+    if (k != null) {
+      return find.byWidgetPredicate(
+        (w) => w is NpLyricsKaraokeText && w.text == s,
+      );
+    }
+    final active = find.byKey(const ValueKey('np-karaoke-active'));
+    if (active.evaluate().isNotEmpty) {
+      final kk = active.evaluate().first.widget as NpLyricsKaraokeText;
+      if (_karaokeMain(kk) == s) return active;
+    }
+  }
+  return _text(s);
+}
+
+String _karaokeMain(NpLyricsKaraokeText k) => k.text;
+
+TextStyle _lyricStyleOf(WidgetTester t, String s) {
+  final k = _karaoke(s);
+  return k?.style ?? t.widget<CjkText>(_text(s)).style!;
+}
+
 bool _focused(String debugLabel) =>
     FocusManager.instance.primaryFocus?.debugLabel == debugLabel;
 
@@ -228,10 +269,9 @@ void main() {
     AppState.engineFactory = _FakeEngine.new;
     app = AppState();
     app.clearQueue();
-    // The explicit translation pref lives in the per-process temp prefs file;
-    // start every test from the default.
+    // Translation is resolved per track (nothing persisted); start every test
+    // from the default.
     app.setLyricTranslation(null);
-    hideTvExitHint();
     appModalDepth.value = 0;
   });
 
@@ -447,21 +487,21 @@ void main() {
       const activeSize = 50.4; // h * 0.070 at 720
       final anchorTop =
           117.65 + (activeSize * NpLyricsView.mainLineHeight * 0.5);
-      expect(_text('Line two'), findsOneWidget);
-      expect(_text('Line three'), findsOneWidget);
-      expect(_text('Line four'), findsOneWidget);
-      expect(_text('Line one'), findsOneWidget);
+      expect(_lyricText('Line two'), findsOneWidget);
+      expect(_lyricText('Line three'), findsOneWidget);
+      expect(_lyricText('Line four'), findsOneWidget);
+      expect(_lyricText('Line one'), findsOneWidget);
       expect(
-        t.getRect(_text('Line two')).top,
+        t.getRect(_lyricText('Line two')).top,
         closeTo(anchorTop, 1.0),
       );
       expect(
-        t.getRect(_text('Line one')).top,
-        lessThan(t.getRect(_text('Line two')).top),
+        t.getRect(_lyricText('Line one')).top,
+        lessThan(t.getRect(_lyricText('Line two')).top),
       );
       expect(
-        t.getRect(_text('Line three')).top,
-        greaterThan(t.getRect(_text('Line two')).bottom),
+        t.getRect(_lyricText('Line three')).top,
+        greaterThan(t.getRect(_lyricText('Line two')).bottom),
       );
 
       // The controls row stays mounted (NpChromeFade keeps its child so the
@@ -528,17 +568,18 @@ void main() {
       expect(boxShadow.offset.dy, greaterThan(0));
 
       // Every text carries a subtle drop shadow (title, artist, lyrics).
-      for (final label in ['测试歌曲', '测试歌手', 'Line two', 'Line three']) {
+      for (final label in ['测试歌曲', '测试歌手']) {
         final st = t.widget<CjkText>(_text(label));
         expect(st.style?.shadows, isNotEmpty, reason: label);
         expect(st.style!.shadows!.first.blurRadius, greaterThan(0));
       }
+      for (final label in ['Line two', 'Line three']) {
+        final st = _lyricStyleOf(t, label);
+        expect(st.shadows, isNotEmpty, reason: label);
+        expect(st.shadows!.first.blurRadius, greaterThan(0));
+      }
       // The lyric shadow is lighter than before (softer, smaller offset).
-      final lyricShadow = t
-          .widget<CjkText>(_text('Line two'))
-          .style!
-          .shadows!
-          .first;
+      final lyricShadow = _lyricStyleOf(t, 'Line two').shadows!.first;
       expect(lyricShadow.blurRadius, lessThanOrEqualTo(4));
       expect(lyricShadow.offset.dy, lessThanOrEqualTo(1));
 
@@ -546,25 +587,32 @@ void main() {
       // its neighbours, with generous line height and letter spacing.
       final active = NpLyricsView.activeMainSizeFor(h); // 50.4
       final neighbour = active * NpLyricsView.neighbourScale; // 42.84 @ 0.85
-      final sung = t.widget<CjkText>(_text('Line two'));
+      final sung = _karaoke('Line two');
+      expect(sung, isNotNull); // karaoke fill box for the active line
       final nextLine = t.widget<CjkText>(_text('Line three'));
-      expect(sung.style!.fontSize, closeTo(active, 0.01));
+      expect(sung!.text, 'Line two');
+      expect(sung.fillColor.a, closeTo(NpLyricsView.activeAlpha, 0.01));
+      expect(
+        sung.baseColor.a,
+        closeTo(NpLyricsView.activeAlpha * NpLyricsView.kNpKaraokeBase, 0.01),
+      );
+      expect(sung.style.fontSize, closeTo(active, 0.01));
       expect(nextLine.style!.fontSize, closeTo(neighbour, 0.01));
       // The historical line above the anchor is built too (waterfall).
-      expect(_text('Line one'), findsOneWidget);
+      expect(_lyricText('Line one'), findsOneWidget);
       expect(
-        t.getRect(_text('Line one')).top,
-        lessThan(t.getRect(_text('Line two')).top),
+        t.getRect(_lyricText('Line one')).top,
+        lessThan(t.getRect(_lyricText('Line two')).top),
       );
-      expect(sung.style!.height, closeTo(NpLyricsView.mainLineHeight, 0.01));
+      expect(sung.style.height, closeTo(NpLyricsView.mainLineHeight, 0.01));
       expect(
         nextLine.style!.height,
         closeTo(NpLyricsView.mainLineHeight, 0.01),
       );
-      expect(sung.style!.letterSpacing, closeTo(0.25, 0.01));
+      expect(sung.style.letterSpacing, closeTo(0.25, 0.01));
       expect(nextLine.style!.letterSpacing, closeTo(0.20, 0.01));
-      expect(sung.style!.letterSpacing!, lessThan(sung.style!.height!));
-      expect(sung.style!.color!.a, closeTo(NpLyricsView.activeAlpha, 0.01));
+      expect(sung.style.letterSpacing, lessThan(sung.style.height!));
+      expect(sung.style.color!.a, closeTo(NpLyricsView.activeAlpha, 0.01));
       expect(nextLine.style!.color!.a, closeTo(npLyricRowAlpha(1), 0.01));
 
       // Title and artist sit under the cover, flush with the cover's left
@@ -606,17 +654,17 @@ void main() {
       // Rest: the sung line's block starts half a line height below the cover
       // top (cover top 117.65 + 50.4 × 1.24 × 0.5 ≈ 148.9); the historical
       // line stays above it in the waterfall; following lines below.
-      final sungRect = t.getRect(_text('Line two'));
+      final sungRect = t.getRect(_lyricText('Line two'));
       final restTop = 117.65 + active * NpLyricsView.mainLineHeight * 0.5;
       expect(sungRect.top, closeTo(restTop, 1.0)); // ≈ 148.9
       expect(sungRect.left, greaterThanOrEqualTo(lyrics.left));
-      expect(_text('Line one'), findsOneWidget);
+      expect(_lyricText('Line one'), findsOneWidget);
       expect(
-        t.getRect(_text('Line one')).top,
+        t.getRect(_lyricText('Line one')).top,
         lessThan(sungRect.top),
       );
-      final lineThree = t.getRect(_text('Line three'));
-      final lineFour = t.getRect(_text('Line four'));
+      final lineThree = t.getRect(_lyricText('Line three'));
+      final lineFour = t.getRect(_lyricText('Line four'));
       expect(lineThree.top, greaterThan(sungRect.bottom));
       expect(lineFour.top, greaterThan(lineThree.bottom));
       await t.pump(const Duration(seconds: 3));
@@ -638,7 +686,7 @@ void main() {
       final colW = restW * sShown; // 355.68
       const titleAtRest = restW * 0.074; // 27.7056
 
-      Rect lyricRect(String s) => t.getRect(_text(s));
+      Rect lyricRect(String s) => t.getRect(_lyricText(s));
 
       // (1) Rest, playing: full-size cover in its slot.
       final rest = t.getRect(find.byType(Cover));
@@ -1060,7 +1108,7 @@ void main() {
           expect(r.left, greaterThanOrEqualTo(row.left - 0.01), reason: id);
           expect(r.right, lessThanOrEqualTo(row.right + 0.01), reason: id);
         }
-        final sung = t.getRect(_text('Line two'));
+        final sung = t.getRect(_lyricText('Line two'));
         expect(sung.left, greaterThan(row.right)); // clear of the lyrics
         final lyricsRect = t.getRect(
           find.byKey(const ValueKey('tv-np-lyrics')),
@@ -1349,16 +1397,16 @@ void main() {
       // Rest: singing line 1 sits half a line height below the cover top;
       // the historical line above stays in the waterfall; the following
       // lines sit below.
-      final sungTop = t.getRect(_text('Line two')).top;
+      final sungTop = t.getRect(_lyricText('Line two')).top;
       final restTop = coverTop + 50.4 * NpLyricsView.mainLineHeight * 0.5;
       expect(sungTop, closeTo(restTop, 1.0));
-      expect(_text('Line one'), findsOneWidget);
-      expect(t.getRect(_text('Line one')).top, lessThan(sungTop));
-      expect(t.getRect(_text('Line three')).top, greaterThan(sungTop));
-      final active = t.widget<CjkText>(_text('Line two'));
+      expect(_lyricText('Line one'), findsOneWidget);
+      expect(t.getRect(_lyricText('Line one')).top, lessThan(sungTop));
+      expect(t.getRect(_lyricText('Line three')).top, greaterThan(sungTop));
+      final active = _karaoke('Line two')!;
       final next = t.widget<CjkText>(_text('Line three'));
       final activeSize = NpLyricsView.activeMainSizeFor(h);
-      expect(active.style!.fontSize, closeTo(activeSize, 0.01));
+      expect(active.style.fontSize, closeTo(activeSize, 0.01));
       expect(
         next.style!.fontSize,
         closeTo(activeSize * NpLyricsView.neighbourScale, 0.01),
@@ -1378,8 +1426,8 @@ void main() {
       final pickedRow = t.getRect(find.byKey(const ValueKey('np-lyric-2')));
       expect(pickedRow.center.dy, closeTo(view.top + h * 0.5, 2.0));
       // Context above the picked line is visible in pick mode.
-      expect(_text('Line one'), findsOneWidget);
-      expect(t.getRect(_text('Line one')).top, lessThan(pickedRow.top));
+      expect(_lyricText('Line one'), findsOneWidget);
+      expect(t.getRect(_lyricText('Line one')).top, lessThan(pickedRow.top));
       final backdrop = t.getRect(
         find.byKey(const ValueKey('np-lyrics-picked')),
       );
@@ -1395,11 +1443,11 @@ void main() {
       await t.pump(const Duration(milliseconds: 300));
       expect(find.byKey(const ValueKey('tv-np-lyric-sel')), findsNothing);
       expect(find.byKey(const ValueKey('np-lyrics-picked')), findsNothing);
-      expect(t.getRect(_text('Line two')).top, closeTo(sungTop, 0.01));
-      expect(_text('Line one'), findsOneWidget); // waterfall stays populated
+      expect(t.getRect(_lyricText('Line two')).top, closeTo(sungTop, 0.01));
+      expect(_lyricText('Line one'), findsOneWidget); // waterfall stays populated
       expect(
-        t.getRect(_text('Line one')).top,
-        lessThan(t.getRect(_text('Line two')).top),
+        t.getRect(_lyricText('Line one')).top,
+        lessThan(t.getRect(_lyricText('Line two')).top),
       );
       expect(app.playing, isTrue);
       await t.pump(const Duration(seconds: 3));
@@ -1441,19 +1489,19 @@ void main() {
       expect(app.lyricIndex, -1);
       // Line 0 is the anchor half a line height below the cover top,
       // rendered in the current (big) style; line 1 follows below.
-      final first = t.widget<CjkText>(_text('First later'));
+      final first = _lyricStyleOf(t, 'First later');
       expect(
-        first.style!.fontSize,
+        first.fontSize,
         closeTo(NpLyricsView.activeMainSizeFor(720), 0.01),
       );
       expect(
-        t.getRect(_text('First later')).top,
+        t.getRect(_lyricText('First later')).top,
         closeTo(117.65 + 50.4 * NpLyricsView.mainLineHeight * 0.5, 1.0),
       );
-      expect(_text('Second later'), findsOneWidget);
+      expect(_lyricText('Second later'), findsOneWidget);
       expect(
-        t.getRect(_text('Second later')).top,
-        greaterThan(t.getRect(_text('First later')).bottom),
+        t.getRect(_lyricText('Second later')).top,
+        greaterThan(t.getRect(_lyricText('First later')).bottom),
       );
       await t.pump(const Duration(seconds: 3));
     },
@@ -1919,11 +1967,18 @@ void main() {
       final big2 = overlayHeartPainter(t)!;
       expect(big2.clockwise, isFalse); // unliking → counter-clockwise
       expect(big2.liked, isTrue);
+      expect(big2.grey, isTrue); // r8: the cancel-like big heart is grey
       expect(big2.trace, closeTo(tvLikeProgress, 0.001));
       await pumpFor(t, 1400, step: 50); // 2.9 s → completed at 2.8 s
       expect(app.isLiked, isFalse);
       expect(tvLikeProgress, 0);
       expect(heartState(t), 'heart'); // back to the outline
+      // The completed cancel keeps the grey resting outline during the hold.
+      final bigDone = overlayHeartPainter(t)!;
+      expect(bigDone.grey, isTrue);
+      expect(bigDone.liked, isFalse);
+      expect(bigDone.trace, 0);
+      expect(bigDone.clockwise, isFalse);
       await t.pump(const Duration(milliseconds: 200));
       expect(heartBurst(t), isFalse);
       await t.sendKeyUpEvent(LogicalKeyboardKey.select);
@@ -1931,6 +1986,11 @@ void main() {
       await pumpFor(t, 700, step: 50);
       expect(find.byKey(const ValueKey('tv-np-like-overlay')), findsNothing);
       expect(smallHeartOpacity(t), 1.0);
+      // After the overlay has closed the small heart is red again
+      // (clockwise: true for the resting unliked heart).
+      final small = t.widget<NpHeart>(find.byKey(const ValueKey('tv-np-heart')));
+      expect(small.grey, isFalse);
+      expect(small.clockwise, isTrue);
       expect(tvControlsShown, isTrue);
       await t.pump(const Duration(seconds: 8));
     },
@@ -2325,9 +2385,9 @@ void main() {
     (t) async {
       // English lyrics with a Chinese translation, Chinese UI: off.
       await open(t, translation: _enTrans);
-      expect(_text('Line two'), findsOneWidget);
-      expect(_text('第二行译文'), findsNothing);
-      expect(_text('第一行译文'), findsNothing);
+      expect(_lyricText('Line two'), findsOneWidget);
+      expect(_lyricText('第二行译文'), findsNothing);
+      expect(_lyricText('第一行译文'), findsNothing);
       await t.pump(const Duration(seconds: 3));
     },
   );
@@ -2336,15 +2396,15 @@ void main() {
     t,
   ) async {
     await open(t, lrc: _zhLrc, translation: _zhTrans);
-    expect(_text('第二行歌词'), findsOneWidget);
-    expect(_text('Line two translated'), findsOneWidget);
-    expect(_text('Line three translated'), findsOneWidget);
+    expect(_lyricText('第二行歌词'), findsOneWidget);
+    expect(_lyricText('Line two translated'), findsOneWidget);
+    expect(_lyricText('Line three translated'), findsOneWidget);
     // Waterfall rest: row 1 is the anchor; rows 2/3 follow below and row 0
     // (with its translation) stays built above it.
-    expect(_text('Line one translated'), findsOneWidget);
+    expect(_lyricText('Line one translated'), findsOneWidget);
     expect(
-      t.getRect(_text('Line one translated')).top,
-      lessThan(t.getRect(_text('第二行歌词')).top),
+      t.getRect(_lyricText('Line one translated')).top,
+      lessThan(t.getRect(_lyricText('第二行歌词')).top),
     );
     await t.pump(const Duration(seconds: 3));
   });
@@ -2359,7 +2419,7 @@ void main() {
         translation: _zhTrans,
         locale: const Locale('en'),
       );
-      expect(_text('Line two translated'), findsNothing);
+      expect(_lyricText('Line two translated'), findsNothing);
       await t.pump(const Duration(seconds: 3));
     },
   );
@@ -2373,16 +2433,20 @@ void main() {
         translation: _zhTrans,
         locale: const Locale('ja'),
       );
-      expect(_text('Line two translated'), findsOneWidget);
+      expect(_lyricText('Line two translated'), findsOneWidget);
       await t.pump(const Duration(seconds: 3));
     },
   );
 
   testWidgets(
-    'translation: the Translate button is focused with LEFT/RIGHT, toggles and remembers the choice',
+    'translation: the Translate button is focused with LEFT/RIGHT and toggles the current track (explicit choice, not persisted)',
     (t) async {
       await open(t, translation: _enTrans);
-      expect(_text('第二行译文'), findsNothing);
+      // English lyrics: translation OFF by default.
+      expect(app.lyricTranslation, isNull);
+      expect(app.lyricTranslationForTrack, isNull);
+      expect(app.lyricTranslationOn('zh'), isFalse);
+      expect(_lyricText('第二行译文'), findsNothing);
       await showControls(t);
 
       // The Translate button is in the row when the song has translations:
@@ -2396,45 +2460,54 @@ void main() {
       // OK toggles translation on; the lines appear under the originals.
       await press(t, LogicalKeyboardKey.select);
       expect(app.lyricTranslation, isTrue);
-      expect(_text('第二行译文'), findsOneWidget);
-      expect(_text('第三行译文'), findsOneWidget); // following line below
-      expect(_text('Line two'), findsOneWidget); // original stays
+      expect(app.lyricTranslationForTrack, isTrue);
+      expect(_lyricText('第二行译文'), findsOneWidget);
+      expect(_lyricText('第三行译文'), findsOneWidget); // following line below
+      expect(_lyricText('Line two'), findsOneWidget); // original stays
       expect(tvTransFocused, isTrue);
       expect(tvControlsShown, isTrue);
 
       // OK again turns them off.
       await press(t, LogicalKeyboardKey.select);
       expect(app.lyricTranslation, isFalse);
-      expect(_text('第二行译文'), findsNothing);
+      expect(_lyricText('第二行译文'), findsNothing);
 
       // RIGHT at the last button stays on 译.
       await press(t, LogicalKeyboardKey.arrowRight);
       expect(tvTransFocused, isTrue);
 
-      // The explicit choice persists for this song and others.
-      app.setLyricTranslation(false);
+      // The explicit choice belongs to THIS track only; clearing it falls
+      // back to the per-language default (English → off).
+      app.setLyricTranslation(null);
       await t.pump();
-      expect(_text('第二行译文'), findsNothing);
+      expect(app.lyricTranslationForTrack, isNull);
+      expect(app.lyricTranslationOn('zh'), isFalse);
+      expect(_lyricText('第二行译文'), findsNothing);
       await t.pump(const Duration(seconds: 8));
     },
   );
 
   testWidgets(
-    'translation: explicit choice applies to a Chinese song too (on by default, can be turned off)',
+    'translation: explicit choice applies to the current Chinese song without persisting to the next one',
     (t) async {
       await open(t, lrc: _zhLrc, translation: _zhTrans);
-      expect(_text('Line two translated'), findsOneWidget);
+      expect(app.lyricTranslation, isNull);
+      expect(app.lyricTranslationForTrack, isNull);
+      // Chinese (non-English) lyrics: translation ON by default.
+      expect(app.lyricTranslationOn('zh'), isTrue);
+      expect(_lyricText('Line two translated'), findsOneWidget);
       await showControls(t);
-      // Pointer tap on the Translate button turns it off.
+      // Pointer tap on the Translate button turns it off — explicit choice.
       await t.tap(find.byKey(const ValueKey('tv-np-trans')));
       await t.pump();
       expect(app.lyricTranslation, isFalse);
-      expect(_text('Line two translated'), findsNothing);
-      expect(_text('第二行歌词'), findsOneWidget);
+      expect(app.lyricTranslationForTrack, isFalse);
+      expect(_lyricText('Line two translated'), findsNothing);
+      expect(_lyricText('第二行歌词'), findsOneWidget);
       await t.tap(find.byKey(const ValueKey('tv-np-trans')));
       await t.pump();
       expect(app.lyricTranslation, isTrue);
-      expect(_text('Line two translated'), findsOneWidget);
+      expect(_lyricText('Line two translated'), findsOneWidget);
       await t.pump(const Duration(seconds: 8));
     },
   );
@@ -2455,109 +2528,86 @@ void main() {
     await t.pump(const Duration(seconds: 8));
   });
 
+  // r8: the under-artist exit-hint line is replaced by the 「再按返回退出」
+  // toast (main.dart / TvBackController, 1 s window). The page itself draws no
+  // exit text any more.
   testWidgets(
-    'exit hint: shows under the artist, hides when controls open, a lyric is picked, the track changes or the page closes',
+    'exit hint (r8): the page draws no exit-hint line; the exit toast shows over Now Playing and clears after 1 s',
     (t) async {
       await open(t);
-      final hint = find.byKey(const ValueKey('tv-np-exit-hint'));
-      expect(hint, findsNothing);
-      expect(tvExitHintShown, isFalse);
+      expect(find.byKey(const ValueKey('tv-np-exit-hint')), findsNothing);
+      expect(_text('再按下返回退出'), findsNothing);
+      // No stale exit text in another language either.
+      expect(_text('Press back again to exit'), findsNothing);
 
-      showTvExitHint();
-      await t.pump();
-      expect(t.takeException(), isNull);
-      expect(tvExitHintShown, isTrue);
-      expect(hint, findsOneWidget);
-      expect(_text('再按下返回退出'), findsOneWidget); // zh UI
-      // Readable but secondary: ~16–17 px, w600, 60 % white (dimmer than the
-      // 72 % artist line above it).
-      final hintStyle = t.widget<CjkText>(_text('再按下返回退出')).style!;
-      expect(hintStyle.fontSize, greaterThanOrEqualTo(16));
-      expect(hintStyle.fontWeight, w600);
-      expect(hintStyle.color!.a, closeTo(0.60, 0.01));
-      // Under the artist line, aligned with the artist text, which now
-      // starts flush with the cover's left edge (the band indicator sits
-      // beside the artist instead of a leading badge).
-      final artist = t.getRect(_text('测试歌手'));
-      final hintRect = t.getRect(hint);
-      expect(hintRect.top, greaterThanOrEqualTo(artist.bottom));
-      expect(hintRect.left, closeTo(artist.left, 0.5));
-      expect(hintRect.left, closeTo(t.getRect(find.byType(Cover)).left, 0.5));
-
-      // Short OK raises the controls and drops the hint.
-      await t.sendKeyEvent(LogicalKeyboardKey.select);
-      await settle(t);
-      expect(tvControlsShown, isTrue);
-      expect(tvExitHintShown, isFalse);
-      expect(hint, findsNothing);
-
-      // Asking for the hint again dismisses the controls and brings it back.
-      showTvExitHint();
-      await t.pump();
-      expect(tvControlsShown, isFalse);
-      expect(tvExitHintShown, isTrue);
-      expect(hint, findsOneWidget);
-
-      // hideTvExitHint clears it without touching the page state.
-      hideTvExitHint();
-      await t.pump();
-      expect(tvExitHintShown, isFalse);
-      expect(hint, findsNothing);
-
-      // Picking a lyric drops the hint.
-      showTvExitHint();
-      await t.pump();
-      expect(hint, findsOneWidget);
-      await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-      await t.pump();
-      expect(tvLyricSelection, isNotNull);
-      expect(tvExitHintShown, isFalse);
-      expect(hint, findsNothing);
-      expect(hideTvControls(), isTrue); // drops the pick
-      await t.pump();
-
-      // Skipping to the next track drops the hint.
-      showTvExitHint();
-      await t.pump();
-      expect(hint, findsOneWidget);
-      await t.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-      await waitLyrics(t);
-      expect(app.index, 1);
-      expect(tvExitHintShown, isFalse);
-      expect(hint, findsNothing);
-
-      // Leaving the page drops the hint.
-      showTvExitHint();
-      await t.pump();
-      expect(hint, findsOneWidget);
+      // The exit toast is the app toast (ui/misc.dart `toast` notifier);
+      // Shell's ToastView renders it above the Now Playing page.
+      final clock = _ExitClock();
+      final c = TvBackController(
+        closeOverlays: () => false,
+        isNpOpen: () => app.npOpen,
+        openNowPlaying: app.openNowPlaying,
+        closeNowPlaying: app.closeNowPlaying,
+        hideNpControls: hideTvControls,
+        canBack: () => app.canBack,
+        back: app.back,
+        isTvHomeRoot: () => tvLayout && app.path == '/home' && app.hasQueue,
+        lang: () => 'zh',
+        timerFactory: clock.create,
+      );
+      app.queue = [
+        Track.of(
+          const m.Track(id: 'toast-1', name: 'One', source: 'demo', duration: 200000),
+        ),
+      ];
+      // Back at the home root: Now Playing was closed first (normal entry
+      // from the rail cover, then Back) and the home rule runs.
       app.closeNowPlaying();
+      app.replace('/home');
       await settle(t);
-      expect(tvExitHintShown, isFalse);
-      expect(hint, findsNothing);
+      expect(app.path, '/home');
+      expect(c.handle(), TvBackAction.exitArmed);
+      expect(app.npOpen, isTrue);
+      expect(toast.value, '再按返回退出');
+      expect(clock.active.single.duration, tvExitToastDuration);
+
+      // The 1 s window expires: the toast is gone, Now Playing stays normal.
+      clock.active.single.fire();
+      expect(toast.value, isNull);
+      expect(c.exitArmed, isFalse);
+      expect(app.npOpen, isTrue);
+      expect(find.byKey(const ValueKey('tv-np-exit-hint')), findsNothing);
+
+      // Short OK still opens the controls; the page works as usual.
+      // (Focus the page first: the back-controller test above did not mount
+      // the shell's focus scope, so re-focus the Now Playing node.)
+      Focus.of(t.element(find.byKey(const ValueKey('tv-np-heart')))).requestFocus();
+      await t.pump();
+      await press(t, LogicalKeyboardKey.select);
+      await settle(t);
+      expect(tvControlsShown, isTrue, reason: 'focused=$tvFocusedControl');
+      expect(c.handle(), TvBackAction.consumed); // first Back hides controls
+      expect(app.npOpen, isTrue);
+      expect(c.handle(), TvBackAction.closedNowPlaying);
+      expect(app.npOpen, isFalse);
       await t.pump(const Duration(seconds: 3));
     },
   );
 
-  testWidgets('exit hint text follows the UI language', (t) async {
-    await open(t, locale: const Locale('en'));
-    showTvExitHint();
-    await t.pump();
-    expect(_text('Press back again to exit'), findsOneWidget);
-    await t.pump(const Duration(seconds: 3));
-  });
-
   testWidgets(
-    'exit hint: Back hook clears the hint but is not counted as consumed',
+    'exit hint (r8): Back hook (hideTvControls) ignores the exit toast; controls or a pick are consumed first',
     (t) async {
       await open(t);
-      showTvExitHint();
+      expect(hideTvControls(), isFalse); // at rest, nothing to consume
+      // A lyric pick is consumed before the page could close.
+      await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await t.pump();
-      expect(tvExitHintShown, isTrue);
-      expect(hideTvControls(), isFalse); // nothing else to consume
+      expect(tvLyricSelection, isNotNull);
+      expect(hideTvControls(), isTrue);
       await t.pump();
-      expect(tvExitHintShown, isFalse);
-      expect(tvControlsShown, isFalse);
       expect(tvLyricSelection, isNull);
+      expect(tvControlsShown, isFalse);
+      expect(hideTvControls(), isFalse);
       await t.pump(const Duration(seconds: 3));
     },
   );
@@ -2684,7 +2734,7 @@ void main() {
       expect(npLyricBlurSigma(5, n, factor: tvLyricBlurFactor), 3.0);
       expect(npLyricBlurSigma(4, 40, factor: tvLyricBlurFactor), 3.0); // cap
       expect(npLyricBlurSigma(0, n, factor: tvLyricBlurFactor), 0);
-      expect(_text('Line two'), findsOneWidget);
+      expect(_lyricText('Line two'), findsOneWidget);
 
       // A picked line (DOWN → line 2) is the anchor: it stays crisp and gets
       // the marker + backdrop; the sung line (line 1) drops to a neighbour and
@@ -2699,8 +2749,8 @@ void main() {
       expect(find.byKey(const ValueKey('np-lyric-blur-3')), findsOneWidget);
       expect(find.byKey(const ValueKey('tv-np-lyric-sel')), findsOneWidget);
       expect(find.byKey(const ValueKey('np-lyrics-picked')), findsOneWidget);
-      expect(_text('Line three'), findsOneWidget);
-      expect(_text('Line one'), findsOneWidget);
+      expect(_lyricText('Line three'), findsOneWidget);
+      expect(_lyricText('Line one'), findsOneWidget);
       await t.pump(const Duration(seconds: 3));
     },
   );
@@ -2762,7 +2812,7 @@ void main() {
   );
 
   testWidgets(
-    'artist line: the now-playing band indicator (NpBandIndicator) sits beside the artist and is static under reduceMotion',
+    'artist line: the now-playing band indicator (NpBandIndicator) sits beside the artist and keeps cycling under reduceMotion',
     (t) async {
       await open(t);
       final band = find.byKey(const ValueKey('tv-np-band'));
@@ -2774,7 +2824,8 @@ void main() {
       expect(bandRect.center.dy, closeTo(artist.center.dy, 2.0));
       final w = t.widget<NpBandIndicator>(band);
       expect(w.playing, isTrue);
-      // reduceMotion (TV default): static pattern, no ticker.
+      // reduceMotion (TV default): no ticker, but the bars still move by
+      // stepping through the three arrangements on a timer.
       expect(reduceMotion, isTrue);
       NpBandPainter painter() => t
           .widgetList<CustomPaint>(
@@ -2783,7 +2834,15 @@ void main() {
           .map((c) => c.painter)
           .whereType<NpBandPainter>()
           .first;
-      expect(painter().levels, [0.55, 0.9, 0.4]);
+      expect(npBandArrangements.length, 3);
+      expect(painter().levels, npBandArrangements[0]);
+      final saw = <String>{painter().levels.join(',')};
+      for (var i = 0; i < 15; i++) {
+        await t.pump(const Duration(milliseconds: 100));
+        saw.add(painter().levels.join(','));
+      }
+      expect(saw.length, 3);
+      expect(t.binding.transientCallbackCount, 0);
       // Paused (external): the bars decay to the three rest dots.
       app.pause();
       await t.pump(const Duration(milliseconds: 300));
@@ -2791,49 +2850,33 @@ void main() {
       expect(t.widget<NpBandIndicator>(band).playing, isFalse);
       expect(painter().levels, npBandStaticLevels(playing: false));
       expect(painter().levels, [0.0, 0.0, 0.0]);
-      // Resume: the pattern is back.
+      // Resume: the cycle is back (starting from the first arrangement).
       app.play();
       await t.pump(const Duration(milliseconds: 300));
       expect(app.playing, isTrue);
-      expect(painter().levels, [0.55, 0.9, 0.4]);
+      expect(painter().levels, npBandArrangements[0]);
       await t.pump(const Duration(seconds: 3));
     },
   );
 
   testWidgets(
-    'exit hint: the like gesture at rest clears it; the page hides it as soon as tvExitHint is cleared',
+    'exit hint (r8): the like gesture at rest works as before and the page has no exit text to clear',
     (t) async {
       await open(t);
-      showTvExitHint();
-      await t.pump();
-      expect(tvExitHintShown, isTrue);
-      expect(find.byKey(const ValueKey('tv-np-exit-hint')), findsOneWidget);
+      expect(find.byKey(const ValueKey('tv-np-exit-hint')), findsNothing);
 
-      // 650 ms at rest does nothing (long OK no longer toggles play/pause):
-      // the hint stays.
+      // 650 ms at rest does nothing (long OK no longer toggles play/pause).
       await hold(t, LogicalKeyboardKey.select, ms: 650);
       expect(app.playing, isTrue);
-      expect(tvExitHintShown, isTrue);
       expect(tvControlsShown, isFalse);
 
-      // Holding past the 800 ms gate starts the like gesture: any other
-      // action dismisses the hint.
+      // Holding past the 800 ms gate starts the like gesture.
       await hold(t, LogicalKeyboardKey.select, ms: 900);
       expect(app.isLiked, isFalse);
       expect(app.playing, isTrue);
       expect(tvControlsShown, isFalse);
-      expect(tvExitHintShown, isFalse);
       expect(find.byKey(const ValueKey('tv-np-exit-hint')), findsNothing);
       await pumpFor(t, 400, step: 50); // like overlay fades out
-
-      // The page only renders tvExitHint: main clearing it (3 s window
-      // expired) removes the hint immediately.
-      showTvExitHint();
-      await t.pump();
-      expect(find.byKey(const ValueKey('tv-np-exit-hint')), findsOneWidget);
-      hideTvExitHint();
-      await t.pump();
-      expect(find.byKey(const ValueKey('tv-np-exit-hint')), findsNothing);
       await t.pump(const Duration(seconds: 3));
     },
   );
@@ -2869,3 +2912,36 @@ void main() {
 
 double mathMin(double a, double b) => a < b ? a : b;
 double mathMax(double a, double b) => a > b ? a : b;
+
+
+/// Manually fired timer for the 1 s exit-window test.
+class _ExitClock {
+  final timers = <_ExitTimer>[];
+  Timer create(Duration duration, void Function() callback) {
+    final t = _ExitTimer(duration, callback);
+    timers.add(t);
+    return t;
+  }
+
+  List<_ExitTimer> get active => timers.where((t) => t.isActive).toList();
+}
+
+class _ExitTimer implements Timer {
+  _ExitTimer(this.duration, this.callback);
+  final Duration duration;
+  final void Function() callback;
+  bool _active = true;
+
+  @override
+  void cancel() => _active = false;
+  @override
+  bool get isActive => _active;
+  @override
+  int get tick => 0;
+
+  void fire() {
+    if (!_active) return;
+    _active = false;
+    callback();
+  }
+}

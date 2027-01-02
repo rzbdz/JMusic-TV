@@ -40,14 +40,35 @@
 // disabled, which would otherwise shorten every run to ~5 %. Nothing ticks at
 // rest.
 
+import 'dart:async' show Timer;
 import 'dart:ui' as ui;
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
+import 'package:yesplaymusic/state.dart' show AppScope, AppState;
 import 'package:yesplaymusic/theme.dart';
+
+import 'np_karaoke_line.dart';
+
+// Style for one paint layer of the karaoke fill: the paint colors are
+// replaced so one layer is dim and the other bright; foreground/background
+// paints and the decoration color are dropped.
+TextStyle _kLayerStyle(TextStyle style, Color color) => style.copyWith(
+  color: color,
+  foreground: null,
+  backgroundColor: null,
+  background: null,
+  decorationColor: null,
+);
 
 /// One display row of lyrics (integrator precomputes main / translation text).
 class NpLyricRow {
-  const NpLyricRow({required this.main, this.sub, required this.startMs});
+  const NpLyricRow({
+    required this.main,
+    this.sub,
+    required this.startMs,
+    this.endMs,
+  });
 
   /// Original text (or translation when the mode says so).
   final String main;
@@ -57,6 +78,11 @@ class NpLyricRow {
 
   /// Start time of the line in milliseconds.
   final int startMs;
+
+  /// End time (exclusive, ms) of the sung cue when known (a following blank
+  /// cue or the track end); null = next line's [startMs]. Used only for the
+  /// active line's karaoke fill.
+  final int? endMs;
 }
 
 /// Row opacity for a non-active row at [distance] from the anchor (1 = nearest).
@@ -146,6 +172,8 @@ class NpLyricsView extends StatefulWidget {
     this.controlsShown = false,
     this.blurSigmaFactor = 0.03,
     this.topInset = 0,
+    this.positionSeconds,
+    this.karaoke = true,
   });
 
   /// Display rows (main + optional translation).
@@ -170,6 +198,14 @@ class NpLyricsView extends StatefulWidget {
   /// above it through the top edge.
   final double topInset;
 
+  /// Playback position (seconds) driving the active line's karaoke fill.
+  /// Null = follow the [AppState] in scope (when there is one) or let the
+  /// view run its own timer through each cue (standalone / tests).
+  final double? positionSeconds;
+
+  /// Karaoke fill on the active line: the sung part is bright, the rest dim.
+  final bool karaoke;
+
   // ---- layout numbers (at h = 720) ----
   /// Pick mode: the picked row's vertical centre sits at 50 % of the view
   /// height (its top at `h * 0.5 - rowHeight / 2`).
@@ -187,6 +223,10 @@ class NpLyricsView extends StatefulWidget {
   /// Bottom fade with the controls shown / hidden.
   static const double bottomFadeShown = 0.24;
   static const double bottomFadeHidden = 0.10;
+
+  /// Dim color of the karaoke line's unsung part: the active row's alpha at
+  /// the karaoke base level (activeAlpha × kNpKaraokeBase ≈ 0.52).
+  static const double kNpKaraokeBase = 0.42;
 
   /// Active main text size: `(h * 0.070).clamp(38, 60)` → 50.4 px at 720.
   static double activeMainSizeFor(double h) =>
@@ -285,12 +325,329 @@ bool _rowsEqual(List<NpLyricRow> a, List<NpLyricRow> b) {
   if (a.length != b.length) return false;
   for (var i = 0; i < a.length; i++) {
     if (a[i].startMs != b[i].startMs ||
+        a[i].endMs != b[i].endMs ||
         a[i].main != b[i].main ||
         a[i].sub != b[i].sub) {
       return false;
     }
   }
   return true;
+}
+
+/// The emphasis pulse on the active lyric row: applies the shared
+/// Transform from [_emphScale] and marks only this row's layer for repaint
+/// on each tick (no widget rebuilds anywhere).
+class _NpEmphasis extends SingleChildRenderObjectWidget {
+  const _NpEmphasis({required this.scale, super.child});
+
+  final ValueNotifier<Transform> scale;
+
+  @override
+  _RenderNpEmphasis createRenderObject(BuildContext context) =>
+      _RenderNpEmphasis(scale);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderNpEmphasis renderObject) {
+    renderObject.scale = scale;
+  }
+}
+
+class _RenderNpEmphasis extends RenderProxyBox {
+  _RenderNpEmphasis(this._scale) {
+    _scale.addListener(_onTick);
+  }
+
+  ValueNotifier<Transform> _scale;
+
+  set scale(ValueNotifier<Transform> v) {
+    if (identical(v, _scale)) return;
+    _scale.removeListener(_onTick);
+    _scale = v..addListener(_onTick);
+    markNeedsPaint();
+  }
+
+  @override
+  void dispose() {
+    _scale.removeListener(_onTick);
+    super.dispose();
+  }
+
+  void _onTick() => markNeedsPaint();
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    if (child == null) return;
+    context.pushTransform(
+      needsCompositing,
+      offset,
+      _scale.value.transform,
+      (context, offset) => context.paintChild(child!, offset),
+    );
+  }
+
+  @override
+  bool get isRepaintBoundary => false;
+
+  @override
+  bool hitTestSelf(Offset position) => false;
+}
+
+/// The active row's main paragraph painted as a karaoke fill: the paragraph
+/// is laid out at [paragraphWidth] (what NpLyricsView measured the row at)
+/// and the box is the paragraph's size + shadow slack on each side.
+/// Public so tests (and callers) can inspect the active row's karaoke paint:
+/// geometry style in [style], dim [baseColor], bright [fillColor].
+class NpLyricsKaraokeText extends LeafRenderObjectWidget {
+  const NpLyricsKaraokeText({
+    super.key,
+    required this.text,
+    required this.style,
+    required this.baseColor,
+    required this.fillColor,
+    required this.progress,
+    required this.textScaler,
+    required this.paragraphWidth,
+  });
+
+  final String text;
+  final TextStyle style;
+  final Color baseColor;
+  final Color fillColor;
+  final ValueNotifier<double> progress;
+  final TextScaler textScaler;
+  final double paragraphWidth;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderNpLyricsKaraokeText(
+        text: text,
+        style: style,
+        baseColor: baseColor,
+        fillColor: fillColor,
+        progress: progress,
+        textScaler: textScaler,
+        paragraphWidth: paragraphWidth,
+      );
+
+  @override
+  void updateRenderObject(BuildContext context, RenderObject renderObject) {
+    (renderObject as _RenderNpLyricsKaraokeText)
+      ..progress = progress
+      ..configure(
+        text: text,
+        style: style,
+        baseColor: baseColor,
+        fillColor: fillColor,
+        textScaler: textScaler,
+        paragraphWidth: paragraphWidth,
+      );
+  }
+}
+
+class _RenderNpLyricsKaraokeText extends RenderBox {
+  _RenderNpLyricsKaraokeText({
+    required String text,
+    required TextStyle style,
+    required Color baseColor,
+    required Color fillColor,
+    required ValueNotifier<double> progress,
+    required TextScaler textScaler,
+    required double paragraphWidth,
+  }) {
+    _progress = progress;
+    _configureCore(
+      text: text,
+      style: style,
+      baseColor: baseColor,
+      fillColor: fillColor,
+      textScaler: textScaler,
+      paragraphWidth: paragraphWidth,
+    );
+  }
+
+  // The box is exactly the paragraph size; the soft shadow is allowed to
+  // paint outside it (nothing clips the row).
+  static const double _slack = 0;
+
+  late ValueNotifier<double> _progress;
+  late String _text;
+  late TextStyle _style;
+  late Color _baseColor;
+  late Color _fillColor;
+  late TextScaler _textScaler;
+  late double _paragraphWidth;
+  TextPainter? _measure;
+  TextPainter? _fill;
+  NpKaraokeLayout? _kLayout;
+  Size _size = Size.zero;
+
+  set progress(ValueNotifier<double> v) {
+    if (identical(v, _progress)) return;
+    _progress.removeListener(_markNeedsPaint);
+    _progress = v..addListener(_markNeedsPaint);
+  }
+
+  void _markNeedsPaint() => markNeedsPaint();
+
+  void _configureCore({
+    required String text,
+    required TextStyle style,
+    required Color baseColor,
+    required Color fillColor,
+    required TextScaler textScaler,
+    required double paragraphWidth,
+  }) {
+    _text = text;
+    _style = style;
+    _baseColor = baseColor;
+    _fillColor = fillColor;
+    _textScaler = textScaler;
+    _paragraphWidth = paragraphWidth;
+    _measure?.dispose();
+    _fill?.dispose();
+    _fill = null;
+    _kLayout = null;
+    _measure = buildNpKaraokeTextPainter(
+      text: text,
+      style: _kLayerStyle(style, baseColor),
+      maxWidth: paragraphWidth,
+      textAlign: TextAlign.left,
+      maxLines: 4,
+      overflow: TextOverflow.ellipsis,
+      textScaler: textScaler,
+    );
+    _fill = buildNpKaraokeTextPainter(
+      text: text,
+      style: _kLayerStyle(style, fillColor),
+      maxWidth: paragraphWidth,
+      textAlign: TextAlign.left,
+      maxLines: 4,
+      overflow: TextOverflow.ellipsis,
+      textScaler: textScaler,
+    );
+    _size = Size(
+      _measure!.width + 2 * _slack,
+      _measure!.height + 2 * _slack,
+    );
+  }
+
+  void configure({
+    required String text,
+    required TextStyle style,
+    required Color baseColor,
+    required Color fillColor,
+    required TextScaler textScaler,
+    required double paragraphWidth,
+  }) {
+    if (text == _text &&
+        style == _style &&
+        baseColor == _baseColor &&
+        fillColor == _fillColor &&
+        textScaler == _textScaler &&
+        paragraphWidth == _paragraphWidth) {
+      return;
+    }
+    _configureCore(
+      text: text,
+      style: style,
+      baseColor: baseColor,
+      fillColor: fillColor,
+      textScaler: textScaler,
+      paragraphWidth: paragraphWidth,
+    );
+    markNeedsLayout();
+  }
+
+  @override
+  void dispose() {
+    _progress.removeListener(_markNeedsPaint);
+    _measure?.dispose();
+    _measure = null;
+    _fill?.dispose();
+    _fill = null;
+    super.dispose();
+  }
+
+  @override
+  void performLayout() {
+    size = constraints.constrain(_size);
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final m = _measure;
+    if (m == null) return;
+    // One layout of the paragraph; the paragraph sits at (_slack, _slack) in
+    // the box (or centred when the box is constrained smaller), leaving room
+    // for the soft text shadow.
+    final c = size;
+    final dx = (c.width - m.width) / 2;
+    final dy = (c.height - m.height) / 2;
+    final origin = offset + Offset(dx, dy);
+    final fill = _kLayerStyle(_style, _fillColor);
+    final k = _kLayout ??= npKaraokeLayoutOf(m);
+    m.paint(context.canvas, origin);
+    final raw = _progress.value;
+    final p = raw.isNaN ? 0.0 : raw.clamp(0.0, 1.0);
+    if (p <= 0 || k.totalWidth <= 0) return;
+    final canvas = context.canvas;
+    if (p >= 1) {
+      canvas.save();
+      canvas.clipRect(origin & m.size);
+      _paintFill(canvas, origin, m, fill, k, 1.0, full: true);
+      canvas.restore();
+      return;
+    }
+    // Sweep: one clip per lit visual line, from the line's left edge to its
+    // fill x. Fully lit lines get their whole width; the line holding the
+    // front gets a partial rect (a hard, anti-aliased edge splitting glyphs).
+    _paintFill(canvas, origin, m, fill, k, p);
+  }
+
+  // Paints the fill layer of the paragraph through the sweep clips.
+  void _paintFill(
+    Canvas canvas,
+    Offset origin,
+    TextPainter m,
+    TextStyle fill,
+    NpKaraokeLayout k,
+    double p, {
+    bool full = false,
+  }) {
+    final tp = _fill ??= buildNpKaraokeTextPainter(
+      text: _text,
+      style: fill,
+      maxWidth: _paragraphWidth,
+      textAlign: TextAlign.left,
+      maxLines: 4,
+      overflow: TextOverflow.ellipsis,
+      textScaler: _textScaler,
+    );
+    if (full) {
+      tp.paint(canvas, origin);
+      return;
+    }
+    for (var i = 0; i < k.lines.length; i++) {
+      final r = k.fillRange(i, p);
+      if (r == null) break;
+      final line = k.lines[i];
+      canvas.save();
+      canvas.clipRect(
+        Rect.fromLTRB(
+          origin.dx + r.from,
+          origin.dy + line.top,
+          origin.dx + r.to,
+          origin.dy + line.bottom,
+        ),
+      );
+      tp.paint(canvas, origin);
+      canvas.restore();
+      if (r.to < line.right) break;
+    }
+  }
+
+  @override
+  bool hitTestSelf(Offset position) => false;
 }
 
 class _RowGeo {
@@ -304,6 +661,8 @@ class _RowGeo {
     required this.alpha,
     required this.subAlpha,
     required this.blurSigma,
+    required this.textW,
+    required this.karaoke,
   });
 
   final double top;
@@ -315,6 +674,13 @@ class _RowGeo {
   final double alpha;
   final double subAlpha;
   final double blurSigma;
+
+  /// Text box width the row's main paragraph is laid out at.
+  final double textW;
+
+  /// True when the row's main paragraph is drawn as the karaoke fill (the
+  /// singing line at rest, not being picked, no blur).
+  final bool karaoke;
 }
 
 class _Geom {
@@ -337,6 +703,24 @@ class _NpLyricsViewState extends State<NpLyricsView>
   late final AnimationController _emphCtrl;
   late final AnimationController _fadeCtrl;
   late final ValueNotifier<double> _fade;
+
+  // Pre-built Transform for the current emphasis scale; only the active row
+  // listens to it (see _buildRow), so an emphasis tick touches one widget.
+  late final ValueNotifier<Transform> _emphScale = ValueNotifier<Transform>(
+    _emphTransformFor(1.0),
+  );
+
+  // Karaoke fill progress (0..1) of the active line, fed by [_position] or by
+  // [_kTick]. Only the active row's painter listens to it (see _buildRow), so
+  // a tick repaints one CustomPaint layer.
+  final ValueNotifier<double> _kProgress = ValueNotifier<double>(0);
+  AppState? _posApp;
+  Timer? _kTimer;
+
+  static Transform _emphTransformFor(double t) => Transform.scale(
+    scale: 0.98 + 0.02 * Curves.easeOutCubic.transform(t),
+    alignment: Alignment.topLeft,
+  );
 
   double _bottomFrom = NpLyricsView.bottomFadeHidden;
   double _bottomTo = NpLyricsView.bottomFadeHidden;
@@ -369,7 +753,7 @@ class _NpLyricsViewState extends State<NpLyricsView>
       value: 1.0,
       duration: NpLyricsView.emphasisDuration,
       animationBehavior: AnimationBehavior.preserve,
-    );
+    )..addListener(_onEmphTick);
     _fadeCtrl = AnimationController(
       vsync: this,
       duration: NpLyricsView.fadeDuration,
@@ -378,15 +762,126 @@ class _NpLyricsViewState extends State<NpLyricsView>
     _bottomFrom = _bottomFor(widget.controlsShown);
     _bottomTo = _bottomFrom;
     _fade = ValueNotifier<double>(_bottomFrom);
+    _attachPosition();
+  }
+
+  // The karaoke fill follows [AppState.pos] while a position source is
+  // attached (tv_now_playing) or [NpLyricsView.positionSeconds] is given; with
+  // neither (standalone / tests) it runs its own timer that advances through
+  // each active line's cue in real time. Nothing ticks once the last line is
+  // fully lit.
+  AppState? _inheritedApp;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    AppState? app;
+    try {
+      app = AppScope.of(context);
+    } catch (_) {
+      app = null;
+    }
+    if (!identical(app, _inheritedApp)) {
+      _inheritedApp = app;
+      _attachPosition();
+    }
+  }
+
+  void _attachPosition() {
+    final fromWidget = widget.positionSeconds;
+    if (fromWidget != null) {
+      _posApp?.pos.removeListener(_onKaraokePosition);
+      _posApp = null;
+      _onKaraokePosition();
+      return;
+    }
+    final app = _inheritedApp;
+    if (app != null) {
+      if (!identical(app, _posApp)) {
+        _posApp?.pos.removeListener(_onKaraokePosition);
+        _posApp = app;
+        app.pos.addListener(_onKaraokePosition);
+      }
+      _onKaraokePosition();
+    }
+  }
+
+  final Stopwatch _wall = Stopwatch()..start();
+
+  void _onKaraokePosition() {
+    final double ms;
+    if (widget.positionSeconds != null) {
+      ms = widget.positionSeconds! * 1000.0;
+    } else if (_posApp != null) {
+      ms = _posApp!.position * 1000.0;
+    } else {
+      ms = _wall.elapsedMilliseconds.toDouble();
+    }
+    _setKaraoke(ms);
+  }
+
+  double _progressForMs(double ms) {
+    final rows = widget.rows;
+    final i = widget.singing;
+    if (i < 0 || i >= rows.length) return 0;
+    final row = rows[i];
+    final start = row.startMs.toDouble();
+    final end = (row.endMs ?? (i + 1 < rows.length ? rows[i + 1].startMs : null))
+        ?.toDouble();
+    if (end == null || end <= start) return ms >= start ? 1 : 0;
+    if (ms <= start) return 0;
+    if (ms >= end) return 1;
+    return (ms - start) / (end - start);
+  }
+
+  void _setKaraoke(double ms) {
+    final rows = widget.rows;
+    final i = widget.singing;
+    final inCue = i >= 0 && i < rows.length;
+    if (inCue) {
+      _kProgress.value = _progressForMs(ms);
+    }
+    // Standalone only (no position source): the view runs its own timer
+    // through each active cue in real time. With a position source the fill
+    // simply follows it.
+    final standalone =
+        widget.positionSeconds == null && _inheritedApp == null;
+    final needsTimer = standalone && inCue &&
+        _kProgress.value < 1 &&
+        ((rows[i].endMs ?? (i + 1 < rows.length ? rows[i + 1].startMs : null))
+                ?.toDouble() ??
+            0) >
+            rows[i].startMs.toDouble();
+    if (needsTimer && _kTimer == null) {
+      _kTimer = Timer.periodic(
+        const Duration(milliseconds: 50),
+        (_) => _onKaraokePosition(),
+      );
+      // (positionSeconds is null here: the timer reads the wall clock.)
+    } else if (!needsTimer && _kTimer != null) {
+      _kTimer!.cancel();
+      _kTimer = null;
+    }
   }
 
   @override
   void dispose() {
+    _emphCtrl.removeListener(_onEmphTick);
+    _posApp?.pos.removeListener(_onKaraokePosition);
+    _posApp = null;
+    _kTimer?.cancel();
+    _kTimer = null;
     _scrollCtrl.dispose();
     _emphCtrl.dispose();
     _fadeCtrl.dispose();
     _fade.dispose();
+    _emphScale.dispose();
+    _kProgress.dispose();
     super.dispose();
+  }
+
+  void _onEmphTick() {
+    _emphScale.value = _emphTransformFor(_emphCtrl.value);
   }
 
   double _bottomFor(bool shown) =>
@@ -406,6 +901,12 @@ class _NpLyricsViewState extends State<NpLyricsView>
   @override
   void didUpdateWidget(covariant NpLyricsView old) {
     super.didUpdateWidget(old);
+    if (old.positionSeconds != widget.positionSeconds) {
+      _attachPosition();
+    } else if (old.singing != widget.singing ||
+        !_rowsEqual(old.rows, widget.rows)) {
+      _onKaraokePosition();
+    }
     if (old.controlsShown != widget.controlsShown) {
       _bottomFrom = _fade.value;
       _bottomTo = _bottomFor(widget.controlsShown);
@@ -612,6 +1113,14 @@ class _NpLyricsViewState extends State<NpLyricsView>
           alpha: alpha,
           subAlpha: subAlpha,
           blurSigma: sigma,
+          textW: textW,
+          // Karaoke only for the line being sung at rest (never while picking
+          // another line, never on a blurred row).
+          karaoke:
+              w.karaoke &&
+              w.picked == null &&
+              i == w.singing &&
+              sigma <= 0.01,
         ),
       );
       y += height + m.rowGap;
@@ -631,8 +1140,12 @@ class _NpLyricsViewState extends State<NpLyricsView>
         final size = Size(w, h);
         _lastSize = size;
         final g = _geomFor(widget, size);
+        // Only the scroll controller rebuilds the row stack. The emphasis
+        // pulse (a 2 % scale on the active row) does not rebuild anything:
+        // its Transform.scale listens to a value notifier driven by
+        // _emphCtrl, so a tick only re-applies one transform.
         final rowsStack = AnimatedBuilder(
-          animation: Listenable.merge([_scrollCtrl, _emphCtrl]),
+          animation: _scrollCtrl,
           builder: (context, _) => _buildStack(g),
         );
         return SizedBox(
@@ -659,8 +1172,6 @@ class _NpLyricsViewState extends State<NpLyricsView>
     final anchor = g.anchor;
     final anchorTop = g.rows[anchor].top;
     final picked = widget.picked;
-    final emphScale =
-        0.98 + 0.02 * Curves.easeOutCubic.transform(_emphCtrl.value);
     final anchorLineTop = _anchorLineTop(
       g,
       picked: picked,
@@ -714,12 +1225,12 @@ class _NpLyricsViewState extends State<NpLyricsView>
           top + g.rows[i].height < -_kOverscan) {
         continue;
       }
-      children.add(_buildRow(i, g, top + dyFor(i), emphScale));
+      children.add(_buildRow(i, g, top + dyFor(i)));
     }
     return Stack(clipBehavior: Clip.hardEdge, children: children);
   }
 
-  Widget _buildRow(int i, _Geom g, double top, double emphScale) {
+  Widget _buildRow(int i, _Geom g, double top) {
     final geo = g.rows[i];
     final row = widget.rows[i];
     final mainStyle = _lyricStyle(
@@ -736,18 +1247,36 @@ class _NpLyricsViewState extends State<NpLyricsView>
       h: NpLyricsView.subLineHeight,
       ls: 0.10,
     );
+    final scaler =
+        MediaQuery.maybeTextScalerOf(context) ?? TextScaler.noScaling;
+    Widget main = CjkText(
+      row.main,
+      maxLines: 4,
+      overflow: TextOverflow.ellipsis,
+      softWrap: true,
+      style: mainStyle,
+    );
+    if (geo.karaoke) {
+      // Karaoke fill: dim base + bright sweep. The schedule depends only on
+      // position (never on the wall clock), so a paused line shows progress
+      // up to where it stopped and resumes from there.
+      main = NpLyricsKaraokeText(
+        key: const ValueKey('np-karaoke-active'),
+        text: row.main,
+        style: mainStyle,
+        baseColor: wa(geo.alpha * NpLyricsView.kNpKaraokeBase),
+        fillColor: wa(geo.alpha),
+        progress: _kProgress,
+        textScaler: scaler,
+        paragraphWidth: geo.textW,
+      );
+    }
     Widget col = Column(
       key: i == g.anchor ? const ValueKey('np-lyrics-active') : null,
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        CjkText(
-          row.main,
-          maxLines: 4,
-          overflow: TextOverflow.ellipsis,
-          softWrap: true,
-          style: mainStyle,
-        ),
+        main,
         if (row.sub != null) ...[
           const SizedBox(height: NpLyricsView.mainSubGap),
           CjkText(
@@ -760,7 +1289,7 @@ class _NpLyricsViewState extends State<NpLyricsView>
         ],
       ],
     );
-    if (geo.blurSigma > 0.01) {
+    if (geo.blurSigma > 0.01 && !geo.karaoke) {
       col = ImageFiltered(
         key: ValueKey('np-lyric-blur-$i'),
         imageFilter: ui.ImageFilter.blur(
@@ -771,11 +1300,11 @@ class _NpLyricsViewState extends State<NpLyricsView>
       );
     }
     if (geo.big) {
-      col = Transform.scale(
-        scale: emphScale,
-        alignment: Alignment.topLeft,
-        child: col,
-      );
+      // Emphasis pulse: 0.98 → 1.0 over emphasisDuration on the active row
+      // only. A ValueListenableBuilder<Transform> rebuilds nothing but the
+      // single Transform widget (the child subtree is handed through), driven
+      // by [_emphScale] which follows _emphCtrl.
+      col = _NpEmphasis(scale: _emphScale, child: col);
     }
     final Widget body;
     if (geo.picked) {

@@ -25,6 +25,8 @@ import 'package:flutter/widgets.dart';
 
 import 'debug.dart';
 import 'state.dart';
+import 'tv.dart';
+import 'tv/tv_now_playing.dart' show tvNowPlayingActive;
 import 'version.dart';
 
 class _FrameSample {
@@ -156,6 +158,12 @@ class _DebugOverlayState extends State<DebugOverlay> {
   bool _onKey(KeyEvent e) {
     final key = e.logicalKey;
     if (key == LogicalKeyboardKey.f12 || key == LogicalKeyboardKey.info) {
+      // TV Now Playing: INFO is the remote's info/menu key and closes Now
+      // Playing (handled by TvInput) — it must not toggle debug mode there.
+      // F12 stays the debug toggle everywhere.
+      if (key == LogicalKeyboardKey.info && tvLayout && tvNowPlayingActive) {
+        return false;
+      }
       if (e is KeyDownEvent) {
         toggleDebug(supportDir: AppState.supportDir());
         return true;

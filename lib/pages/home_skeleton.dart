@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+import '../motion.dart';
 import '../theme.dart';
 
 /// Loading skeleton for the home page (final "插件源 · 首页加载中（骨架）" and "首页与发现 · 骨架组件"):
@@ -41,7 +42,15 @@ class _SkeletonSectionsState extends State<SkeletonSections>
   late final _c = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 1400),
-  )..repeat();
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    // The sweeping shine is a full-skeleton ShaderMask every frame — far too
+    // expensive on the TV (reduceMotion); there the skeleton stays static.
+    if (!reduceMotion) _c.repeat();
+  }
 
   @override
   void dispose() {
@@ -76,6 +85,7 @@ class Shine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (reduceMotion) return child;
     final shine = P.dark ? wa(0.035) : const Color(0x80FFFFFF);
     return AnimatedBuilder(
       animation: animation,

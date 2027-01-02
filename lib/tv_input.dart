@@ -26,12 +26,19 @@
 // focus is inside a text field, so typing and caret movement keep working.
 //
 // While the TV Now Playing page is open ([tvNowPlayingActive]) this handler
-// steps aside completely: that page decodes the remote itself (at rest OK is
-// play/pause + controls, LEFT/RIGHT skip tracks, UP/DOWN walk the lyrics;
+// steps aside for the D-pad: that page decodes the remote itself (at rest OK
+// is play/pause + controls, LEFT/RIGHT skip tracks, UP/DOWN walk the lyrics;
 // with the controls shown LEFT/RIGHT move between buttons — hold to skip —
 // and UP/DOWN switch between the button row and the progress line, hold OK
 // to like), so the global long-press state machine must not consume or
 // replay keys.
+//
+// The remote MENU / INFO key on Now Playing is handled here instead (the
+// page's own key handler does not see it in every focus state): its key-down
+// and key-up are consumed and [onNpMenu] runs — the host hides the controls
+// (or drops a lyric pick) first, then closes Now Playing, exactly like Back
+// at rest. Everywhere else MENU / INFO passes through untouched (the debug
+// overlay toggles debug on INFO / double / long MENU).
 
 import 'dart:async';
 
@@ -65,6 +72,7 @@ class TvInput {
     bool Function()? isActive,
     bool Function()? isTyping,
     bool Function()? isBypassed,
+    this.onNpMenu,
     this.longPress = tvLongPressDuration,
     TvTimerFactory? timerFactory,
   }) : _isActive = isActive ?? _defaultActive,
@@ -75,12 +83,22 @@ class TvInput {
   final VoidCallback onPrev;
   final VoidCallback onNext;
   final VoidCallback onTogglePlay;
+
+  /// Remote MENU / INFO pressed while the TV Now Playing page is open (it
+  /// steps into the bypassed state): the host closes Now Playing like Back at
+  /// rest (hide the controls / lyric pick first, else close the page).
+  final VoidCallback? onNpMenu;
+
+  /// Whether the event is the remote MENU or INFO key.
+  static bool isMenuKey(LogicalKeyboardKey key) =>
+      key == LogicalKeyboardKey.contextMenu || key == LogicalKeyboardKey.info;
   final Duration longPress;
   final bool Function() _isActive;
   final bool Function() _isTyping;
 
-  /// When true every key is passed through untouched and any pending press is
-  /// dropped: the TV Now Playing page handles the remote on its own.
+  /// When true every D-pad key is passed through untouched and any pending
+  /// press is dropped: the TV Now Playing page handles the remote on its own.
+  /// MENU / INFO is still consumed here and forwarded to [_onNpMenu].
   final bool Function() _isBypassed;
   final TvTimerFactory _timerFactory;
 
@@ -117,8 +135,22 @@ class TvInput {
 
   /// Handles one key event; returns whether it was consumed.
   KeyEventResult handleKeyEvent(KeyEvent event) {
-    if (!_isActive() || _isBypassed()) {
+    if (!_isActive()) {
       if (_heldKind != null) _clear();
+      return KeyEventResult.ignored;
+    }
+    if (_isBypassed()) {
+      if (_heldKind != null) _clear();
+      // TV Now Playing: MENU / INFO closes the page (like Back at rest).
+      // Consumed so it never reaches a focused Tap's context-menu action or
+      // the debug overlay. Key-down fires once; repeats and the key-up are
+      // swallowed without firing again.
+      if (isMenuKey(event.logicalKey) &&
+          onNpMenu != null &&
+          !_isTyping()) {
+        if (event is KeyDownEvent) onNpMenu!();
+        return KeyEventResult.handled;
+      }
       return KeyEventResult.ignored;
     }
     final key = event.logicalKey;
@@ -286,6 +318,7 @@ TvInput installTvInput({
   bool Function()? isActive,
   bool Function()? isTyping,
   bool Function()? isBypassed,
+  VoidCallback? onNpMenu,
   Duration longPress = tvLongPressDuration,
   TvTimerFactory? timerFactory,
 }) {
@@ -297,6 +330,7 @@ TvInput installTvInput({
     isActive: isActive,
     isTyping: isTyping,
     isBypassed: isBypassed,
+    onNpMenu: onNpMenu,
     longPress: longPress,
     timerFactory: timerFactory,
   );

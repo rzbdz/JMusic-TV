@@ -43,7 +43,10 @@ void main() {
     expect(t.takeException(), isNull);
     expect(find.byType(Rail), findsOneWidget);
 
-    // On the start page the library tab is active, every other tab inactive.
+    // On the start page the library tab is active (the default library tab
+    // is playlists; the rail's library entry is the lit one), every other
+    // tab inactive.
+    expect(app.path, '/library/playlists');
     final active = t.widget<Image>(navIco('library'));
     expect(active.color, const Color(0xF2FFFFFF));
     for (final name in ['search', 'gear']) {

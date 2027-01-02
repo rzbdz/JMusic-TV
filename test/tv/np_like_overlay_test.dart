@@ -42,6 +42,7 @@ Widget _host({
   required double progress,
   required bool liked,
   required double burst,
+  bool grey = false,
   VoidCallback? onBackgroundTap,
 }) {
   return Directionality(
@@ -61,6 +62,7 @@ Widget _host({
           progress: progress,
           liked: liked,
           burst: burst,
+          grey: grey,
         ),
       ],
     ),
@@ -248,6 +250,8 @@ void main() {
     expect(painter.liked, isFalse);
     expect(painter.trace, 0.42);
     expect(painter.burst, 0.25);
+    // Default (grey omitted) = the red liking look, flag false.
+    expect(painter.grey, isFalse);
     // Big heart ≈ 200 logical (min(432 * 0.46, 200) = 198.72 at 720).
     expect(painter.size, closeTo(npLikeBigHeartSize, 2.0));
     expect(painter.size, closeTo(mathMin(432 * 0.46, npLikeBigHeartSize), 1e-6));
@@ -271,6 +275,70 @@ void main() {
     expect(painter.liked, isTrue);
     expect(painter.trace, 0.63);
     expect(painter.burst, 0.0);
+    // Without the explicit `grey: true` flag the overlay keeps today's red look.
+    expect(painter.grey, isFalse);
+  });
+
+  testWidgets('unliking config (grey=true): grey big heart, counter-clockwise, '
+      'inputs forwarded', (tester) async {
+    await _setSurface(tester);
+    await tester.pumpWidget(
+      _host(appear: 1.0, progress: 0.63, liked: true, burst: 0.0, grey: true),
+    );
+    final painter = _heartPainter(tester);
+    expect(painter.grey, isTrue);
+    expect(painter.clockwise, isFalse);
+    expect(painter.liked, isTrue);
+    expect(painter.trace, 0.63);
+    expect(painter.burst, 0.0);
+  });
+
+  testWidgets('unlike-done hold (liked=false, progress=0, grey=true): resting '
+      'outline stays grey, still counter-clockwise', (tester) async {
+    await _setSurface(tester);
+    await tester.pumpWidget(
+      _host(appear: 1.0, progress: 0.0, liked: false, burst: 0.0, grey: true),
+    );
+    final painter = _heartPainter(tester);
+    expect(painter.grey, isTrue);
+    expect(painter.clockwise, isFalse);
+    expect(painter.liked, isFalse);
+    expect(painter.trace, 0.0);
+    expect(painter.burst, 0.0);
+
+    // Same new state WITHOUT grey (a like that just landed): red, clockwise.
+    await tester.pumpWidget(
+      _host(appear: 1.0, progress: 0.0, liked: false, burst: 0.0),
+    );
+    final red = _heartPainter(tester);
+    expect(red.grey, isFalse);
+    expect(red.clockwise, isTrue);
+  });
+
+  testWidgets('liking config (grey=false): clockwise + red, not grey',
+      (tester) async {
+    await _setSurface(tester);
+    await tester.pumpWidget(
+      _host(appear: 1.0, progress: 0.2, liked: false, burst: 0.0, grey: false),
+    );
+    final painter = _heartPainter(tester);
+    expect(painter.grey, isFalse);
+    expect(painter.clockwise, isTrue);
+    expect(painter.liked, isFalse);
+    expect(painter.trace, 0.2);
+  });
+
+  testWidgets('grey=true always traces counter-clockwise even with liked=false '
+      '(unlike done hold), burst stays forwarded', (tester) async {
+    await _setSurface(tester);
+    await tester.pumpWidget(
+      _host(appear: 1.0, progress: 0.8, liked: false, burst: 0.3, grey: true),
+    );
+    final painter = _heartPainter(tester);
+    expect(painter.clockwise, isFalse);
+    expect(painter.grey, isTrue);
+    expect(painter.trace, 0.8);
+    expect(painter.burst, 0.3);
   });
 
   testWidgets('completed like (liked=true, progress=0, burst>0): filled heart '

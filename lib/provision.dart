@@ -4,8 +4,8 @@
 // `<external files dir>/ypm-provision.json` on start-up:
 //
 //   {
-//     "plugin": "youradoptyd.netease",          // optional: plugin settings to write
-//     "settings": {"cookie": "MUSIC_U=..."},
+//     "plugin": "<plugin-id>",                  // optional: plugin settings to write
+//     "settings": {"cookie": "<value>"},
 //     "prefs": {"mcp": {"enabled": true, ...}}  // optional: pref keys merged into prefs.json
 //   }
 //

@@ -1577,11 +1577,11 @@ class _ClearCacheDialogBodyState extends State<_ClearCacheDialogBody> {
 // ───────────── Plugin settings page (Sketch final "v31 / 设置 · 插件（卡片）") ─────────────
 
 const _docsUrl =
-    'https://github.com/zhuzhengjundev/JMusic/blob/main/docs/plugins.zh-CN.md';
+    'https://github.com/rzbdz/JMusic-TV/blob/main/docs/plugins.zh-CN.md';
 const _findPluginsUrl =
     'https://github.com/search?q=topic%3Ayesplaymusic-plugin&type=repositories';
-const _websiteUrl = 'https://zhuzhengjundev.github.io/JMusic/zh/';
-const _githubUrl = 'https://github.com/zhuzhengjundev/JMusic';
+const _websiteUrl = 'https://rzbdz.github.io/JMusic-TV/';
+const _githubUrl = 'https://github.com/rzbdz/JMusic-TV';
 
 void _openPluginsDir() {
   final dir = AppState.pluginsDir();

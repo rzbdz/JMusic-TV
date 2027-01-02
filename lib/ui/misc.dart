@@ -103,13 +103,19 @@ class NoBars extends ScrollBehavior {
 /// A toast for placeholder actions like copying a link.
 final ValueNotifier<String?> toast = ValueNotifier(null);
 Timer? _toastTimer;
-void showToast(String s) {
+void showToast(String s, {Duration duration = const Duration(milliseconds: 1800)}) {
   toast.value = s;
   _toastTimer?.cancel();
-  _toastTimer = Timer(
-    const Duration(milliseconds: 1800),
-    () => toast.value = null,
-  );
+  _toastTimer = Timer(duration, () => toast.value = null);
+}
+
+/// Clears [toast] right away (unless it has already been replaced by another
+/// message) and cancels its auto-dismiss timer.
+void hideToast([String? only]) {
+  if (only != null && toast.value != only) return;
+  _toastTimer?.cancel();
+  _toastTimer = null;
+  toast.value = null;
 }
 
 // ───────────── Empty state (Sketch final · empty state v30) ─────────────

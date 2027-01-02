@@ -10,7 +10,7 @@ void main() {
   PrefetchTarget target(
     String key,
     Future<m.AudioStream> Function() resolve, {
-    String source = 'netease',
+    String source = 'plugin',
     int gen = 0,
   }) => PrefetchTarget(key: key, source: source, gen: gen, resolve: resolve);
 

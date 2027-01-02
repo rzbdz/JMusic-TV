@@ -309,7 +309,7 @@ These two read-only snapshot APIs are available since 3.1.0. They are for bridge
 ```js
 {
   track: {
-    source: "netease",
+    source: "example",
     id: "123",
     name: "Song",
     artists: [{ id: "a", name: "Artist" }],

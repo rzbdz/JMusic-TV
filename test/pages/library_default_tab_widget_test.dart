@@ -73,14 +73,18 @@ void main() {
     await _pumpFrames(t);
 
     expect(find.text('音乐库默认页面'), findsOneWidget);
-    expect(find.text('专辑'), findsOneWidget);
+    // Default library page is now 歌单 (playlists).
+    expect(find.text('歌单'), findsOneWidget);
+    expect(app.libraryDefaultTab, LibraryDefaultTab.playlists);
 
-    // Open dropdown and select "歌曲".
-    await t.tap(find.text('专辑'));
+    // Open dropdown and select "歌曲"; all four tabs are offered.
+    await t.tap(find.text('歌单'));
     await _pumpFrames(t);
 
     expect(find.text('歌曲'), findsOneWidget);
-    expect(find.text('歌单'), findsOneWidget);
+    expect(find.text('专辑'), findsOneWidget);
+    expect(find.text('艺人'), findsOneWidget);
+    expect(find.text('歌单'), findsNWidgets(2)); // label + option
 
     await t.tap(find.text('歌曲'));
     await _pumpFrames(t);
@@ -105,12 +109,18 @@ void main() {
     await _pumpFrames(t);
 
     expect(find.text('Default Library Page'), findsOneWidget);
-    expect(find.text('Albums'), findsOneWidget);
+    expect(find.text('Playlists'), findsOneWidget);
+
+    await t.tap(find.text('Playlists'));
+    await _pumpFrames(t);
 
     await t.tap(find.text('Albums'));
     await _pumpFrames(t);
+    expect(app.libraryDefaultTab, LibraryDefaultTab.albums);
 
-    await t.tap(find.text('Playlists'));
+    await t.tap(find.text('Albums'));
+    await _pumpFrames(t);
+    await t.tap(find.text('Playlists').last);
     await _pumpFrames(t);
 
     expect(app.libraryDefaultTab, LibraryDefaultTab.playlists);
@@ -151,9 +161,15 @@ void main() {
       await _pumpFrames(t);
     }
 
+    // Default label is Playlists; open it and pick Albums.
+    await click('Playlists');
+    expect(find.text('Albums'), findsOneWidget);
+
+    await click('Albums');
+    expect(app.libraryDefaultTab, LibraryDefaultTab.albums);
+
     await click('Albums');
     expect(find.text('Playlists'), findsOneWidget);
-
     await click('Playlists');
     expect(app.libraryDefaultTab, LibraryDefaultTab.playlists);
   });
@@ -192,6 +208,33 @@ void main() {
       await _pumpFrames(t);
       final bareLibrary = t.widget<LibraryPage>(find.byType(LibraryPage));
       expect(bareLibrary.tab, 'songs');
+    },
+  );
+
+  testWidgets(
+    'Library header tab order is 歌单 · 专辑 · 艺人 · 歌曲 and unconfigured default lands on 歌单',
+    (t) async {
+      t.view.physicalSize = const Size(1440, 900);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+
+      final app = _PopulatedLibraryApp();
+      addTearDown(app.dispose);
+      app.goTab(2);
+      expect(app.libraryDefaultTab, LibraryDefaultTab.playlists);
+      expect(app.path, '/library/playlists');
+
+      await t.pumpWidget(
+        appFor(app, child: const Shell(), locale: const Locale('zh')),
+      );
+      await _pumpFrames(t);
+      expect(t.widget<LibraryPage>(find.byType(LibraryPage)).tab, 'playlists');
+
+      final order = ['歌单', '专辑', '艺人', '歌曲'];
+      final xs = [for (final label in order) t.getTopLeft(find.text(label).first).dx];
+      for (var i = 1; i < xs.length; i++) {
+        expect(xs[i], greaterThan(xs[i - 1]), reason: '\${order[i]} after \${order[i - 1]}');
+      }
     },
   );
 }

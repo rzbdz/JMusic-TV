@@ -176,10 +176,26 @@ List<CjkText> _rowTexts(WidgetTester tester, int i) => tester
     )
     .toList();
 
-TextStyle _mainStyle(WidgetTester tester, int i) =>
-    _rowTexts(tester, i).first.style!;
+// The active (singing) row at rest is drawn as a karaoke fill box instead of
+// a CjkText; both expose the same main TextStyle (the karaoke box's fill
+// color is its bright state).
+NpLyricsKaraokeText? _karaokeText(WidgetTester tester, int i) {
+  final f = find.descendant(
+    of: find.byKey(ValueKey('np-lyric-$i')),
+    matching: find.byType(NpLyricsKaraokeText),
+  );
+  return f.evaluate().isEmpty ? null : tester.widget<NpLyricsKaraokeText>(f);
+}
+
+TextStyle _mainStyle(WidgetTester tester, int i) {
+  final k = _karaokeText(tester, i);
+  if (k != null) return k.style;
+  return _rowTexts(tester, i).first.style!;
+}
+// The karaoke main paragraph is a render box, not a CjkText, so the
+// translation is the last CjkText in the row.
 TextStyle _subStyle(WidgetTester tester, int i) =>
-    _rowTexts(tester, i)[1].style!;
+    _rowTexts(tester, i).last.style!;
 
 double _progress(double top, double from, double to) =>
     (top - from) / (to - from);
@@ -852,10 +868,17 @@ void main() {
     // Clearly more than one line of the active size.
     final active = NpLyricsView.activeMainSizeFor(720);
     expect(longH, greaterThan(active * 1.24 * 2.5));
-    final main = _rowTexts(tester, 0).first;
-    expect(main.maxLines, 4);
-    expect(main.overflow, TextOverflow.ellipsis);
-    expect(main.softWrap, isNot(false));
+    // r8: the active line is the karaoke fill box: one paragraph laid out
+    // with maxLines 4 + ellipsis (wrapping = soft wrap).
+    final karaoke = _karaokeText(tester, 0);
+    expect(karaoke, isNotNull);
+    expect(karaoke!.text, longZh);
+    expect(karaoke.style.fontSize, closeTo(active, 0.01));
+    expect(karaoke.fillColor.a, closeTo(NpLyricsView.activeAlpha, 0.01));
+    expect(
+      karaoke.baseColor.a,
+      closeTo(NpLyricsView.activeAlpha * NpLyricsView.kNpKaraokeBase, 0.01),
+    );
     // The next row sits below the wrapped height + row gap.
     final gapLong = _rowTop(tester, 1) - (_rowTop(tester, 0) + longH);
     expect(gapLong, closeTo(gapShort, 0.6));

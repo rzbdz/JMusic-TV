@@ -35,8 +35,8 @@ import 'state.dart';
 import 'storage_permission.dart';
 import 'track_notification.dart';
 import 'tv.dart';
-import 'tv/tv_now_playing.dart'
-    show hideTvControls, hideTvExitHint, showTvExitHint, tvExitHintShown;
+import 'tv/tv_now_playing.dart' show hideTvControls;
+import 'tv_back.dart';
 import 'tv_input.dart';
 import 'updater.dart';
 import 'version.dart';
@@ -78,30 +78,33 @@ Future<void> main() async {
         .where((a) => a.startsWith('assets/covers/') && a.endsWith('.jpg'))
         .map((a) => a.substring('assets/covers/'.length, a.length - 4)),
   );
-  // Install the plugins bundled in the APK (NetEase source + no-login fallback) before
-  // the app state reads prefs.json, so a fresh TV install starts on the NetEase source
-  // without needing GitHub access.
   // Resolve the TV layout early and seed TV-only plugin defaults (lossless audio).
   try {
     await seedTvPluginDefaults(supportDir: AppState.supportDir());
   } catch (e) {
     AppLog.write('E', 'tv plugin defaults: $e');
   }
-  try {
-    final bundled = await installBundledPlugins(
-      supportDir: AppState.supportDir(),
-    );
-    if (bundled.installed.isNotEmpty || bundled.failed.isNotEmpty) {
-      AppLog.write(
-        bundled.failed.isEmpty ? 'I' : 'W',
-        'bundled plugins: installed=${bundled.installed} kept=${bundled.kept} '
-        'failed=${bundled.failed} default=${bundled.defaultSource}',
+  // Install the plugins bundled in the APK (online music source + no-login fallback)
+  // before the app state reads prefs.json, so a fresh TV install starts on the first
+  // bundled source without needing GitHub access. Skipped when built with
+  // --dart-define=YPM_BUNDLE_PLUGINS=false; plugins already in app data are kept.
+  if (kBundlePlugins) {
+    try {
+      final bundled = await installBundledPlugins(
+        supportDir: AppState.supportDir(),
       );
+      if (bundled.installed.isNotEmpty || bundled.failed.isNotEmpty) {
+        AppLog.write(
+          bundled.failed.isEmpty ? 'I' : 'W',
+          'bundled plugins: installed=${bundled.installed} kept=${bundled.kept} '
+          'failed=${bundled.failed} default=${bundled.defaultSource}',
+        );
+      }
+    } catch (e) {
+      AppLog.write('E', 'bundled plugins: $e');
     }
-  } catch (e) {
-    AppLog.write('E', 'bundled plugins: $e');
   }
-  // Settings pushed over adb (e.g. the NetEase cookie) are applied before the plugins load.
+  // Settings pushed over adb (e.g. login credentials) are applied before the plugins load.
   await applyProvisioning(supportDir: AppState.supportDir());
   // Provisioning may have forced the TV layout on a box that doesn't report
   // itself as a television; apply the TV defaults to it as well.
@@ -153,13 +156,21 @@ class _YesPlayMusicState extends State<YesPlayMusic>
   late final TvInput _tvInput;
   late final AppLifecycleListener _lifecycle;
 
-  /// Deadline of the TV "press Back again to exit" window set when Back
-  /// from the home page opens Now Playing (see [handleBack]).
-  DateTime? _tvExitDeadline;
-
-  /// Hides the exit hint when its 3 s window ends, so the text never promises
-  /// an exit that Back no longer performs.
-  Timer? _tvExitTimer;
+  /// The TV Back state machine (home-root rule: Now Playing + 1 s
+  /// 「再按返回退出」 toast window, then overlays, Now Playing, page stack).
+  late final TvBackController _backController = TvBackController(
+    // Overlays are checked in handleBack() before the controller.
+    closeOverlays: () => false,
+    isNpOpen: () => state.npOpen,
+    openNowPlaying: state.openNowPlaying,
+    closeNowPlaying: state.closeNowPlaying,
+    hideNpControls: hideTvControls,
+    canBack: () => state.canBack,
+    back: state.back,
+    isTvHomeRoot: () =>
+        tvLayout && state.path == '/home' && state.hasQueue,
+    lang: _toastLang,
+  );
 
   @override
   void initState() {
@@ -175,6 +186,13 @@ class _YesPlayMusicState extends State<YesPlayMusic>
       onPrev: () => state.prev(restart: false),
       onNext: () => state.next(),
       onTogglePlay: state.togglePlay,
+      // Remote MENU / INFO on TV Now Playing: same as Back at rest — hide the
+      // controls (or drop a lyric pick) first, else close Now Playing.
+      onNpMenu: () {
+        if (!state.npOpen) return;
+        _backController.cancelExitWindow();
+        if (!hideTvControls()) state.closeNowPlaying();
+      },
     );
     // The back gesture arrives from MainActivity and is answered by handleBack()
     _back.setMethodCallHandler((call) async {
@@ -235,68 +253,40 @@ class _YesPlayMusicState extends State<YesPlayMusic>
     _media.detach();
     _notifications.detach();
     _tvInput.dispose();
-    _tvExitTimer?.cancel();
+    _backController.cancelExitWindow();
     if (mcpBackHandler == handleBack) mcpBackHandler = null;
     _lifecycle.dispose();
     state.dispose();
     super.dispose();
   }
 
-  /// The app keeps its own page stack instead of Navigator routes: close Now
-  /// Playing, then walk the stack. Returns false when already at the root, which
-  /// lets Android send the task to the background instead of finishing it.
+  /// UI language code for the exit toast: the app language when set, else
+  /// the current Localizations locale (system language).
+  String _toastLang() {
+    final code = AppLanguage.byCode(state.lang).code;
+    if (code != 'system') return code;
+    final loc = currentLocale;
+    if (loc.languageCode == 'zh') return 'zh';
+    return loc.languageCode;
+  }
+
+  /// The app keeps its own page stack instead of Navigator routes: close
+  /// overlays, then Now Playing / the page stack / the TV home rule. Returns
+  /// false when the app should leave: Android sends the task to the
+  /// background instead of finishing it.
+  ///
+  /// TV home root (no history left): Back opens Now Playing at once and shows
+  /// the 「再按返回退出」 toast for 1 s. A second Back inside that second exits
+  /// (returns false); after it the toast is gone and Now Playing is normal, so
+  /// the next Back closes it back to Home.
   Future<bool> handleBack() async {
     if (closePluginDialog()) return true;
     if (closeSourceSwitcher()) return true;
     if (closeMenu()) return true;
     if (closeDialogCard()) return true;
     if (closeQueueSheet()) return true;
-    // TV exit hint: it is only raised when Back from the home page opened Now
-    // Playing, and the page drops it as soon as the user does anything else.
-    // A second Back inside the window leaves the app (return false → task to
-    // background); after the window it just closes Now Playing.
-    if (tvExitHintShown) {
-      final deadline = _tvExitDeadline;
-      _tvExitDeadline = null;
-      _tvExitTimer?.cancel();
-      _tvExitTimer = null;
-      hideTvExitHint();
-      if (deadline != null && DateTime.now().isBefore(deadline)) {
-        hideTvControls();
-        return false;
-      }
-      if (state.npOpen) {
-        state.closeNowPlaying();
-        return true;
-      }
-    }
-    // TV Now Playing: Back hides the controls overlay (or drops a lyric pick) before closing the page.
-    if (hideTvControls()) return true;
-    if (state.npOpen) {
-      state.closeNowPlaying();
-      return true;
-    }
-    if (state.canBack) {
-      state.back();
-      return true;
-    }
-    // TV home root: Back does not leave the app right away. It opens Now
-    // Playing with a gray "press Back again to exit" hint (3 s window).
-    if (tvLayout && state.path == '/home' && state.hasQueue) {
-      _tvExitDeadline = DateTime.now().add(const Duration(seconds: 3));
-      _tvExitTimer?.cancel();
-      _tvExitTimer = Timer(const Duration(seconds: 3), () {
-        _tvExitTimer = null;
-        _tvExitDeadline = null;
-        hideTvExitHint();
-      });
-      showTvExitHint();
-      state.openNowPlaying();
-      return true;
-    }
-    _tvExitDeadline = null;
-    hideTvExitHint();
-    return false;
+    final action = _backController.handle();
+    return action != TvBackAction.exitApp && action != TvBackAction.background;
   }
 
   @override

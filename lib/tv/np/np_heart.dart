@@ -17,7 +17,12 @@
 //              · unliking (liked=true) : v rises 0 → 1. The solid fill fades
 //                to α(1 − v) while the same bright trace sweeps around; by
 //                v = 1 the heart is back to the plain resting outline, so the
-//                final `liked → false, trace → 0` is seamless.
+//                final `liked → false, trace → 0` is seamless. With the
+//                overlay's `grey: true` the cancel is symmetric to the like:
+//                the red fill drains while a bright RED stroke (full at the
+//                start) disappears counter-clockwise from the bottom tip and
+//                the neutral grey outline rises underneath; t = 1 leaves the
+//                resting grey outline held after the cancel lands.
 //            After the toggle lands pass trace back to 0.
 //   burst  : 0..1 burst clock, 0 when idle. Play 0 → 1 once when a like lands
 //            (particles + ring expanding from the centre to ~1.6× the heart
@@ -26,14 +31,21 @@
 //            right side → top → left side (visually counter-clockwise, the
 //            original look). true = bottom tip → left side → top → right side
 //            (visually clockwise). Silhouette/fill/outline/burst unchanged.
+//   grey   : false (default) = the red heart above. true = the neutral grey
+//            "cancel like" look: resting/dim outline `#9A9AA2`, trace stroke
+//            `#D0D0D6`, solid fill `#8E8E96`. On unliking the red fill drains
+//            under a bright red stroke that is erased counter-clockwise while
+//            the grey outline rises, ending on the resting grey outline; the
+//            like burst is suppressed. Used by NpLikeOverlay for the whole
+//            unliking gesture, including the grey resting outline held after
+//            the cancel lands.
 //   onTap  : short OK / pointer tap → toggle the like immediately.
 //
-// Resting look: thin outline in `#F42850` (α0.90), stroke
-// `max(1.3, size * 0.050)` (1.6 px at size 32 — lighter than the old 2.2–2.6 k
-// stroke). Liked: flat solid fill in `#F42850`. The painter draws outside its
-// box for the burst, so NpHeart must not be clipped (no ClipRect here, and the
-// caller's slot should use `Clip.none` if it is a Stack; CustomPaint itself
-// never clips).
+// Resting look: thin outline in `#F42850`, stroke
+// `max(1.6, size * 0.062)`. Liked: flat solid fill in `#F42850`. The painter
+// draws outside its box for the burst, so NpHeart must not be clipped (no
+// ClipRect here, and the caller's slot should use `Clip.none` if it is a
+// Stack; CustomPaint itself never clips).
 
 import 'dart:math' as math;
 
@@ -44,6 +56,15 @@ const Color npHeartRed = Color(0xFFF42850);
 
 /// Bright trace red: the lit part of the outline while OK is held.
 const Color npHeartFillRed = Color(0xFFFF2442);
+
+/// Neutral grey resting outline / dim outline of the `grey: true` palette.
+const Color npHeartGrey = Color(0xFF9A9AA2);
+
+/// Light grey trace stroke of the `grey: true` palette (reads on the lens).
+const Color npHeartFillGrey = Color(0xFFD0D0D6);
+
+/// Solid fill grey of the `grey: true` palette (unliking start / drain).
+const Color npHeartSolidGrey = Color(0xFF8E8E96);
 
 /// The heart silhouette fitted inside [rect]: 92% of its width, 86% of its
 /// height, centred.
@@ -106,6 +127,7 @@ class NpHeartPainter extends CustomPainter {
     this.trace = 0.0,
     this.burst = 0.0,
     this.clockwise = false,
+    this.grey = false,
   });
 
   /// Outer box edge in logical pixels (the heart itself is smaller, see
@@ -127,6 +149,12 @@ class NpHeartPainter extends CustomPainter {
   /// (visually counter-clockwise); true = bottom tip → left → top → right
   /// (visually clockwise). Fill, resting outline and burst are unaffected.
   final bool clockwise;
+
+  /// True → paint the neutral grey "cancel like" palette ([npHeartGrey]
+  /// outline, [npHeartFillGrey] trace stroke, [npHeartSolidGrey] solid fill)
+  /// instead of red. Default false keeps the red heart unchanged. When grey,
+  /// the like burst is not painted (burst petals are for likes only).
+  final bool grey;
 
   /// Heart width as a fraction of [size].
   static const double widthFactor = 0.92;
@@ -160,15 +188,25 @@ class NpHeartPainter extends CustomPainter {
       clockwise: clockwise,
     );
     final sw = strokeWidthFor(box);
+    // Palette: red by default, neutral grey for the "cancel like" gesture.
+    final outlineColor = grey ? npHeartGrey : npHeartRed;
+    final traceColor = grey ? npHeartFillGrey : npHeartFillRed;
+    // A liked heart is always solid red at t = 0: the cancel-like gesture
+    // starts from the red heart it is undoing and drains it to grey.
+    final solidColor = npHeartRed;
 
     if (liked) {
       if (t <= 0) {
-        // Liked at rest: flat solid fill in the reference red.
-        canvas.drawPath(path, Paint()..color = npHeartRed);
-      } else {
-        // Unliking drain: solid fades out while the bright trace sweeps the
-        // edge; the dim outline rises to the resting opacity so that t = 1
-        // looks exactly like the plain resting outline.
+        // Liked at rest: flat solid fill (red, or the neutral grey solid while
+        // the overlay holds after an unliking gesture).
+        canvas.drawPath(path, Paint()..color = solidColor);
+      } else if (grey) {
+        // Cancel-like gesture, symmetric to the like trace: the red solid
+        // fill drains away while a bright RED stroke — full at the start —
+        // disappears COUNTER-CLOCKWISE from the bottom tip (the remaining arc
+        // is drawn along the counter-clockwise path), and the neutral grey
+        // outline rises underneath so the heart turns grey. At t = 1 only the
+        // resting grey outline is left, matching the held post-cancel state.
         canvas.drawPath(
           path,
           Paint()..color = npHeartRed.withValues(alpha: 1.0 - t),
@@ -176,7 +214,30 @@ class NpHeartPainter extends CustomPainter {
         _outline(
           canvas,
           path,
-          npHeartRed.withValues(
+          npHeartGrey.withValues(
+            alpha: dimOpacity + (restingOpacity - dimOpacity) * t,
+          ),
+          sw,
+        );
+        _traceTail(
+          canvas,
+          path,
+          t,
+          npHeartFillRed,
+          sw * traceThickness,
+        );
+      } else {
+        // Unliking drain (red palette): solid fades out while the bright trace
+        // sweeps the edge; the dim outline rises to the resting opacity so
+        // that t = 1 looks exactly like the plain resting outline.
+        canvas.drawPath(
+          path,
+          Paint()..color = solidColor.withValues(alpha: 1.0 - t),
+        );
+        _outline(
+          canvas,
+          path,
+          outlineColor.withValues(
             alpha: dimOpacity + (restingOpacity - dimOpacity) * t,
           ),
           sw,
@@ -185,26 +246,62 @@ class NpHeartPainter extends CustomPainter {
           canvas,
           path,
           t,
-          npHeartFillRed.withValues(alpha: 1.0 - t),
+          traceColor.withValues(alpha: 1.0 - t),
           sw * traceThickness,
         );
       }
     } else if (t <= 0) {
       // Resting: a single thin, slightly soft outline.
-      _outline(canvas, path, npHeartRed.withValues(alpha: restingOpacity), sw);
+      _outline(
+        canvas,
+        path,
+        outlineColor.withValues(alpha: restingOpacity),
+        sw,
+      );
     } else {
       // Liking trace: dim full outline + bright lit segment from the tip,
       // travelling in the path's direction (clockwise when `clockwise`).
-      _outline(canvas, path, npHeartRed.withValues(alpha: dimOpacity), sw);
-      _traceStroke(canvas, path, t, npHeartFillRed, sw * traceThickness);
+      _outline(canvas, path, outlineColor.withValues(alpha: dimOpacity), sw);
+      _traceStroke(canvas, path, t, traceColor, sw * traceThickness);
     }
 
-    if (b > 0 && b < 1) _paintBurst(canvas, box, b);
+    // Burst petals are for likes only: never painted in the grey palette.
+    if (!grey && b > 0 && b < 1) _paintBurst(canvas, box, b);
   }
 
   void _outline(Canvas canvas, Path path, Color color, double width) {
     canvas.drawPath(
       path,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = width
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..color = color,
+    );
+  }
+
+  /// Counter-clockwise disappearing stroke: the remaining lit arc is
+  /// `[len * t, len]` along the path, so the stroke retreats (is erased) from
+  /// the path's start — the bottom tip — towards its end. Used by the
+  /// cancel-like gesture (bright red stroke vanishing counter-clockwise).
+  void _traceTail(
+    Canvas canvas,
+    Path path,
+    double t,
+    Color color,
+    double width,
+  ) {
+    final k = t.clamp(0.0, 1.0).toDouble();
+    if (k >= 1) return;
+    final it = path.computeMetrics().iterator;
+    if (!it.moveNext()) return;
+    final metric = it.current;
+    final len = metric.length;
+    if (len <= 0) return;
+    final seg = metric.extractPath(len * k, len);
+    canvas.drawPath(
+      seg,
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = width
@@ -283,7 +380,8 @@ class NpHeartPainter extends CustomPainter {
       oldDelegate.liked != liked ||
       oldDelegate.trace != trace ||
       oldDelegate.burst != burst ||
-      oldDelegate.clockwise != clockwise;
+      oldDelegate.clockwise != clockwise ||
+      oldDelegate.grey != grey;
 }
 
 /// The Now Playing like heart. [size] is the outer square box; the heart
@@ -298,6 +396,7 @@ class NpHeart extends StatelessWidget {
     this.trace = 0.0,
     this.burst = 0.0,
     this.clockwise = false,
+    this.grey = false,
     this.onTap,
   });
 
@@ -317,6 +416,10 @@ class NpHeart extends StatelessWidget {
   /// Trace stroke direction; see [NpHeartPainter.clockwise]. Default false
   /// (counter-clockwise, right side first) keeps existing callers unchanged.
   final bool clockwise;
+
+  /// True → neutral grey "cancel like" palette instead of red; see
+  /// [NpHeartPainter.grey]. Default false keeps the red heart.
+  final bool grey;
 
   final VoidCallback? onTap;
 
@@ -339,6 +442,7 @@ class NpHeart extends StatelessWidget {
             trace: trace,
             burst: burst,
             clockwise: clockwise,
+            grey: grey,
           ),
         ),
       ),

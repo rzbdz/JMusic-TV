@@ -31,11 +31,13 @@ hand, without looking at labels:
 | `LEFT` / `RIGHT` (long) | held `>= 550 ms` |
 | `UP` / `DOWN` | key down (repeats allowed for lyric walk) |
 | `BACK` | system back key |
+| `MENU` / info | the remote MENU (info) key; in Now Playing it returns to the page behind it (home when entered from home) — same as Back at rest |
 | Pointer | tap/drag on the scrubber, tap on a button |
 
 Global condition: `playing` (`AppState.playing`).
-`exitHint`: boolean set by `main.dart` when Back from the home root opened the
-page ("press back again to exit").
+`exitHint`: r8 replaces the old on-page exit-hint line with a 1 s toast
+driven by `TvBackController` in `main.dart` (`lib/tv_back.dart`); the page
+itself keeps no exit-hint state any more (see "Exit hint" below).
 
 ## States
 
@@ -89,15 +91,16 @@ small heart is hidden.
 | :--- | :--- | :--- |
 | `OK` short, `sel == null` | `ControlsRow(play)` | `togglePlay()` then show controls. If the result is paused, controls stay; if playing, controls auto-hide after 5 s. User's "stop and operate" gesture. |
 | `OK` short, `sel == k` | `Hidden` | `seek(lines[k].start)`, clear `sel`. OK confirms the chosen lyric line. |
-| `OK` held `>= 800 ms` (gate) | `Hidden` (overlay on) | **Like gesture** anywhere: the like overlay fades in (dim scrim + circular frosted lens + big floating heart; the small heart hides), any lyric pick drops and the exit hint clears; the big heart's trace runs `0 → 1` over the next 2 s — liking traces CLOCKWISE, unliking COUNTER-CLOCKWISE. Playback is untouched. Release / arrow key / skip / track change / Back cancels (overlay fades out, no action). Completing while held → `toggleLike()` (solid heart + burst on like; outline on unlike), overlay holds the result 350 ms then fades. |
+| `OK` held `>= 800 ms` (gate) | `Hidden` (overlay on) | **Like gesture** anywhere: the like overlay fades in (dim scrim + circular frosted lens + big floating heart; the small heart hides), any lyric pick drops and the exit toast clears; the big heart's trace runs `0 → 1` over the next 2 s — liking traces CLOCKWISE in red, unliking traces COUNTER-CLOCKWISE while the red fill drains and a bright RED stroke is erased counter-clockwise and the heart turns GREY (symmetric to liking). Playback is untouched. Release / arrow key / skip / track change / Back cancels (overlay fades out, no action). Completing while held → `toggleLike()` (red solid heart + burst on like; grey outline on unlike, no burst), overlay holds the result 350 ms then fades. |
 | `OK` held `550 ms – 800 ms`, released | `Hidden` | Nothing (no play/pause toggle any more, pick untouched). |
 | `LEFT` short/long | `Hidden` | `prev(restart: false)` once per press (repeats swallowed). |
 | `RIGHT` short/long | `Hidden` | `next()` once per press. |
 | `UP` | `Hidden` | Move `sel` to `max(sel-1, 0)` starting from `lyricAnchorIndex` when `sel == null`; no playback change. If no lyrics: ignored (swallowed). Restarts the 3 s pick timeout. While picked, the picked line becomes the viewport anchor (rounded pick backdrop + accent marker on it). |
 | `DOWN` | `Hidden` | Move `sel` to `min(sel+1, last)`; same rules. Restarts the 3 s pick timeout. |
 | Pick timeout (3 s) | `Hidden` | A pick left without OK/UP/DOWN for `tvLyricPickTimeout` (3 s) clears itself: `sel = null`, lyrics return to following playback. |
-| `BACK` | `Hidden` | Leave the page (`handleBack`): if `exitHint` → 3 s exit rule (see below); else `closeNowPlaying()`. |
-| Track change (auto/other) | `Hidden` | Clear `sel`, clear `exitHint`. |
+| `BACK` | `Hidden` | Leave the page (`handleBack`): if the exit-hint window is active → exit rule (see below, Android backgrounds the app); else `closeNowPlaying()`. |
+| `MENU` / info | — | Same as Back at rest: hide the controls overlay (or drop a lyric pick) first; otherwise `closeNowPlaying()` — back to the page behind Now Playing (the home page when entered from Home). Available in every state; handled by `TvInput.onNpMenu` while the page owns the D-pad. |
+| Track change (auto/other) | `Hidden` | Clear `sel` (the exit toast, if up, is cleared by the like gesture / a pick, not by a track change). |
 
 ### `HeartZone`
 
@@ -107,7 +110,7 @@ small heart is hidden.
 | `DOWN` | `ControlsRow(i)` | Back to the button row (remembers the last focused button). |
 | `LEFT` / `RIGHT` | `HeartZone` | No-op (no focus move, no seek, no skip). |
 | `OK` short | `HeartZone` | `toggleLike()` with the burst on like. |
-| `OK` held `>= 800 ms` (gate) | `HeartZone` (overlay on) | Same like gesture as anywhere (0.8 s gate → 2 s trace → toggle, 2.8 s total): liking clockwise, unliking counter-clockwise. |
+| `OK` held `>= 800 ms` (gate) | `HeartZone` (overlay on) | Same like gesture as anywhere (0.8 s gate → 2 s trace → toggle, 2.8 s total): liking red and clockwise, unliking grey and counter-clockwise. |
 | `BACK` | `Hidden` | Hide controls. |
 
 ### `ControlsRow(i)`
@@ -120,7 +123,7 @@ small heart is hidden.
 | `DOWN` | `ControlsScrubber` | Focus the progress line (seek ±5 s with LEFT/RIGHT, hold = skip). |
 | `OK` short | same state | Activate focused button: `play/pause` → `togglePlay()` (5 s auto-hide if now playing); `trans` → toggle translation; `mode` → cycle the play mode (repeat off → all → one → shuffle); `prev`/`next` skip; `queue` → open the queue sheet. |
 | `OK` held `>= 550 ms`, released before 800 ms | same state | Nothing (no button activation, no like). |
-| `OK` held `>= 800 ms` (gate) | same state (overlay on) | **Like gesture** starts: `likeHold` runs `0 → 1` over 2 s more in the overlay (dim scrim + circular frosted lens + big floating heart; the small heart hides). Liking traces CLOCKWISE and fills the red heart in; unliking traces COUNTER-CLOCKWISE while the solid drains. Release during the trace → cancel (overlay fades out, trace resets, no action). Completing 1.0 while still held → `toggleLike()` (solid heart + burst on like; outline on unlike), overlay holds 350 ms then fades; the following key-up activates nothing. |
+| `OK` held `>= 800 ms` (gate) | same state (overlay on) | **Like gesture** starts: `likeHold` runs `0 → 1` over 2 s more in the overlay (dim scrim + circular frosted lens + big floating heart; the small heart hides). Liking traces CLOCKWISE in red and fills the red heart in; unliking traces COUNTER-CLOCKWISE in the neutral GREY palette while the grey solid drains. Release during the trace → cancel (overlay fades out, trace resets, no action). Completing 1.0 while still held → `toggleLike()` (red solid heart + burst on like; grey outline on unlike, no burst), overlay holds 350 ms then fades; the following key-up activates nothing. |
 | Track change / focus change / zone change / skip / arrow key / Back mid-hold | — | Cancel the gesture (no like, no activation; the arrow press itself still does its normal job). |
 | `BACK` | `Hidden` | Hide controls only; stay on the page. |
 | Auto-hide | `Hidden` | 5 s with no input **while `playing`**; paused never auto-hides. Every key/tap restarts the timer. |
@@ -155,20 +158,37 @@ small heart is hidden.
   user choice persists (`AppState.lyricTranslation`).
 - Display: translation line under the original, smaller and dimmer.
 
-## Exit hint (home Back)
+## Exit hint (home Back, r8: toast)
 
-- `showTvExitHint()` sets `exitHint = true` and hides controls / clears `sel`.
-- `main.dart handleBack()`: at the home root, Back calls `state.openNowPlaying()`
-  + `showTvExitHint()` and remembers the deadline (`now + 3 s`). The next Back:
-  - within 3 s → `hideTvExitHint()`, return `false` (Android backgrounds the app);
-  - after 3 s → just close Now Playing.
-- Hint text under the artist: zh 「再按下返回退出」, ja 「もう一度戻るで終了」,
-  otherwise `Press back again to exit`.
-- Cleared by: showing or hiding the controls, picking/seeking a lyric,
-  the like gesture at rest (gate passed), LEFT/RIGHT skipping a track, track
-  change (auto or other), leaving the page — and by the app when the 3 s
-  window expires (the page just renders `tvExitHint`, so it disappears with
-  the notifier).
+The under-artist exit-hint line is replaced (r8) by a **toast**; the page
+itself no longer draws exit text.
+
+- **First Back at the home root** (`tvLayout`, path `/home`, a queue exists):
+  `main.dart handleBack()` opens Now Playing and shows the toast
+  「再按返回退出」 (other languages: ja 「もう一度戻るで終了」, else
+  `Press back again to exit`). The toast lasts **1 s**.
+- **Second Back within 1 s** → the app exits (handler returns `false`; Android
+  backgrounds the app) and the toast is dismissed.
+- If **1 s passes** without another Back the toast disappears on its own and
+  the app simply stays in Now Playing, in normal playback (no exit window
+  remains). The next Back then returns to the home page as usual
+  (`closeNowPlaying()`).
+- **Normal entry** into Now Playing (rail cover, OK on a row, MCP, etc.) shows
+  no toast and has no exit window: Back just closes Now Playing.
+- The toast is shown only from the home-root Back path; any other input in Now
+  Playing does not extend it. r8 removed the old `exitHint` / `tvExitHint`
+  symbols: the toast is a plain app toast (`showToast(..., duration: 1 s)`)
+  owned by `TvBackController` and rendered by the shell above Now Playing.
+
+## MENU / info key (Now Playing)
+
+- On the TV Now Playing page the remote **MENU / info** key behaves like Back
+  at rest: `hideTvControls()` consumes it first when the controls are shown or
+  a lyric is picked, otherwise Now Playing closes and the app returns to the
+  page behind it (the home page when Now Playing was entered from Home). It is
+  available in every state; `TvInput` (bypassed mode) consumes the key and
+  calls `onNpMenu`, and the debug-overlay INFO toggle is skipped while Now
+  Playing is open on TV.
 
 ## Visual states
 
@@ -220,9 +240,9 @@ ours.
   indicator** (`NpBandIndicator`, 0.8 × artist size, ≈ 7 px right of the
   artist; a 3-bar synthetic rhythm while playing, decaying to rest height on
   pause — three round dots; static under `reduceMotion`, no ticker there),
-  and the exit hint. Title, artist and hint start **flush with the cover's
-  left edge**; the whole row starts at the scaled column's left edge and
-  shifts with the cover.
+  Title and artist start **flush with the cover's left edge**; the whole row
+  starts at the scaled column's left edge and shifts with the cover. (No exit
+  hint line under the artist: r8 shows a toast instead, see above.)
 - **Heart** (`NpHeart`): right end of the title row, right edge flush with
   the (scaled) column's right edge, centred on the title line, side = title
   size × 1.15 (vector heart ≈ 0.92 × 0.86 of its box), no disc, ring or
@@ -233,6 +253,8 @@ ours.
   140 ms fade, preserve) — the same language as the rail / tab highlight. A
   like landing plays a 520 ms burst (ring + eight petals to ≈ 1.6 × the heart
   box, painted outside the box, never clipped). Tap toggles like immediately.
+  The small heart under the title stays the red palette (`#F42850`); the grey
+  palette below is only used by the big heart of the unlike overlay gesture.
 - **Like overlay** (`NpLikeOverlay`, `lib/tv/np/np_like_overlay.dart`): shown
   only during / just after the long-OK like gesture, above everything.
   Full-screen mild dim scrim (`#000000` α 0x59 / 0.35 × appear), a centred
@@ -240,14 +262,17 @@ ours.
   720p — `ClipOval` + real-time `BackdropFilter` Gaussian σ 28 over the page,
   white tint α 0.06, 1.5 px white ring α 0.12) and a centred big floating
   heart (≈ 200 px, `NpHeartPainter` with `trace` = raw gesture progress,
-  `clockwise: !liked`). The whole overlay fades / scales in 0.86 → 1.0
+  `clockwise: !liked`, `grey: true` for the whole unliking gesture). The whole overlay fades / scales in 0.86 → 1.0
   easeOutCubic over 180 ms (`AnimationBehavior.preserve`; it deliberately
   ignores `reduceMotion` — it is a user-initiated gesture). Liking (current
-  state unliked) traces CLOCKWISE and fills the heart in; unliking (current
-  state liked) traces COUNTER-CLOCKWISE while the solid drains. On
-  completion the heart shows the new state (solid + burst when liking) for
-  350 ms, then the overlay fades out 220 ms; the small heart underneath is
-  hidden (`Opacity` 1 − appear) the whole time it is visible. Mounted only
+  state unliked) traces CLOCKWISE in RED (`#FF2442` trace / `#F42850` fill)
+  and fills the heart in; unliking (current state liked) traces
+  COUNTER-CLOCKWISE in the neutral GREY palette — outline `#9A9AA2`, trace
+  `#D0D0D6`, solid fill `#8E8E96`, no red, no burst — while the grey solid
+  drains into the grey resting outline. On completion the heart shows the new
+  state (red solid + burst when liking; grey outline when unliking) for 350 ms,
+  then the overlay fades out 220 ms; the small heart underneath is hidden
+  (`Opacity` 1 − appear) the whole time it is visible. Mounted only
   while visible, so it never ticks at rest.
 - **Buttons** (`NpControlButton` inside `NpChromeFade`): the row stays
   mounted in a permanent slot under the title/artist at the controls-shown
@@ -333,7 +358,8 @@ ours.
    800 ms (nothing visible during the gate) → the like overlay fades in: dim
    scrim, circular frosted lens over the page, big heart floating in the
    centre, small heart hidden → over 2 s the big heart's edge traces from dim
-   red to bright red CLOCKWISE for liking (COUNTER-CLOCKWISE for unliking),
+   red to bright red CLOCKWISE for liking (COUNTER-CLOCKWISE in grey for
+   unliking),
    then the heart turns solid with a burst: like toggled. The overlay holds
    350 ms and fades. A short press still just activates the focused control
    (heart: toggle like immediately); releasing between 0.55 s and 0.8 s does
@@ -342,5 +368,7 @@ ours.
    without waiting for the long press.
 4. **Jump to a lyric**: Hidden → UP/DOWN to select a line (cursor) → OK seeks.
    LEFT/RIGHT instead cancels selection and skips.
-5. **Exit from home**: home → BACK → Now Playing opens with gray hint under the
-   cover → BACK within 3 s exits; later it just closes Now Playing.
+5. **Exit from home**: home → BACK → Now Playing opens and a toast
+   「再按返回退出」 appears for 1 s → BACK within that 1 s exits the app; if
+   the toast has already gone the app stays in normal playback and the next
+   BACK returns to the home page. Entering Now Playing normally shows no toast.

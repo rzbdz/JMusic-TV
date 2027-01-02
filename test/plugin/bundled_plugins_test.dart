@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:yesplaymusic/bundled_plugins.dart';
 
-const _netease = 'youradoptyd.netease';
+const _primary = 'youradoptyd.netease';
 const _fallback = 'zhuzhengjun.jm-plugin-all-music';
 
 Map<String, Object?> _prefs(Directory root) =>
@@ -46,21 +46,24 @@ void main() {
   });
 
   test(
-    'fresh install installs both plugins and seeds the NetEase source',
+    'fresh install installs both plugins and seeds the primary source',
     () async {
-      final result = await installBundledPlugins(supportDir: root.path);
+      final result = await installBundledPlugins(
+        supportDir: root.path,
+        enabled: true,
+      );
       expect(result.failed, isEmpty);
-      expect(result.installed, [_netease, _fallback]);
-      expect(result.defaultSource, _netease);
-      expect(_prefs(root)['source'], _netease);
-      expect((_prefs(root)[bundledPluginsPref] as Map)[_netease], '1.5.0');
+      expect(result.installed, [_primary, _fallback]);
+      expect(result.defaultSource, _primary);
+      expect(_prefs(root)['source'], _primary);
+      expect((_prefs(root)[bundledPluginsPref] as Map)[_primary], '1.5.0');
 
       // Every asset of the bundled plugins landed on disk.
       for (final rel in [
-        p.join(_netease, 'plugin.json'),
-        p.join(_netease, 'index.js'),
-        p.join(_netease, 'client.js'),
-        p.join(_netease, 'locales', 'en.json'),
+        p.join(_primary, 'plugin.json'),
+        p.join(_primary, 'index.js'),
+        p.join(_primary, 'client.js'),
+        p.join(_primary, 'locales', 'en.json'),
         p.join(_fallback, 'lib', 'netease.js'),
       ]) {
         expect(
@@ -70,10 +73,10 @@ void main() {
         );
       }
       final manifest = jsonDecode(
-        File(p.join(root.path, 'plugins', _netease, 'plugin.json'))
+        File(p.join(root.path, 'plugins', _primary, 'plugin.json'))
             .readAsStringSync(),
       ) as Map<String, Object?>;
-      expect(manifest['id'], _netease);
+      expect(manifest['id'], _primary);
 
       // No staging or temp directories are left behind.
       final leftovers = Directory(p.join(root.path, 'plugins'))
@@ -86,37 +89,46 @@ void main() {
   );
 
   test('second launch changes nothing', () async {
-    await installBundledPlugins(supportDir: root.path);
+    await installBundledPlugins(supportDir: root.path, enabled: true);
     final before = _prefs(root);
-    final result = await installBundledPlugins(supportDir: root.path);
+    final result = await installBundledPlugins(
+      supportDir: root.path,
+      enabled: true,
+    );
     expect(result.installed, isEmpty);
-    expect(result.kept, [_netease, _fallback]);
+    expect(result.kept, [_primary, _fallback]);
     expect(result.defaultSource, isNull);
     expect(_prefs(root), before);
   });
 
   test('a plugin the user uninstalled is not put back', () async {
-    await installBundledPlugins(supportDir: root.path);
-    Directory(p.join(root.path, 'plugins', _netease))
+    await installBundledPlugins(supportDir: root.path, enabled: true);
+    Directory(p.join(root.path, 'plugins', _primary))
         .deleteSync(recursive: true);
 
-    final result = await installBundledPlugins(supportDir: root.path);
+    final result = await installBundledPlugins(
+      supportDir: root.path,
+      enabled: true,
+    );
     expect(result.installed, isEmpty);
     expect(result.kept, [_fallback]);
     expect(result.defaultSource, isNull);
     expect(
-      Directory(p.join(root.path, 'plugins', _netease)).existsSync(),
+      Directory(p.join(root.path, 'plugins', _primary)).existsSync(),
       isFalse,
     );
   });
 
   test('a newer version already on disk is left alone', () async {
-    _fakeInstalled(root, _netease, version: '9.9.9');
-    final result = await installBundledPlugins(supportDir: root.path);
+    _fakeInstalled(root, _primary, version: '9.9.9');
+    final result = await installBundledPlugins(
+      supportDir: root.path,
+      enabled: true,
+    );
     expect(result.installed, [_fallback]);
-    expect(result.kept, [_netease]);
+    expect(result.kept, [_primary]);
     final manifest = jsonDecode(
-      File(p.join(root.path, 'plugins', _netease, 'plugin.json'))
+      File(p.join(root.path, 'plugins', _primary, 'plugin.json'))
           .readAsStringSync(),
     ) as Map<String, Object?>;
     expect(manifest['version'], '9.9.9');
@@ -125,26 +137,29 @@ void main() {
   test(
     'an older copy is upgraded only when it asks for no new permissions',
     () async {
-      // The bundled NetEase plugin's exact host list.
-      const neteaseHosts = [
+      // The bundled primary plugin's exact host list.
+      const pluginHosts = [
         'interface.music.163.com',
         'music.163.com',
         'clientlog.music.163.com',
       ];
 
       // Same permissions: upgraded.
-      _fakeInstalled(root, _netease, version: '0.1.0', network: neteaseHosts);
+      _fakeInstalled(root, _primary, version: '0.1.0', network: pluginHosts);
       File(p.join(root.path, 'prefs.json')).writeAsStringSync(
         jsonEncode({
           'source': 'local',
-          bundledPluginsPref: {_netease: '0.1.0'},
+          bundledPluginsPref: {_primary: '0.1.0'},
         }),
       );
-      var result = await installBundledPlugins(supportDir: root.path);
-      expect(result.installed, [_netease, _fallback]);
+      var result = await installBundledPlugins(
+        supportDir: root.path,
+        enabled: true,
+      );
+      expect(result.installed, [_primary, _fallback]);
       expect(result.kept, isEmpty);
       var manifest = jsonDecode(
-        File(p.join(root.path, 'plugins', _netease, 'plugin.json'))
+        File(p.join(root.path, 'plugins', _primary, 'plugin.json'))
             .readAsStringSync(),
       ) as Map<String, Object?>;
       expect(manifest['version'], '1.5.0');
@@ -159,15 +174,18 @@ void main() {
     () async {
       _fakeInstalled(
         root,
-        _netease,
+        _primary,
         version: '0.1.0',
         network: ['music.163.com'],
       );
-      final result = await installBundledPlugins(supportDir: root.path);
+      final result = await installBundledPlugins(
+        supportDir: root.path,
+        enabled: true,
+      );
       expect(result.installed, [_fallback]);
-      expect(result.kept, [_netease]);
+      expect(result.kept, [_primary]);
       final manifest = jsonDecode(
-        File(p.join(root.path, 'plugins', _netease, 'plugin.json'))
+        File(p.join(root.path, 'plugins', _primary, 'plugin.json'))
             .readAsStringSync(),
       ) as Map<String, Object?>;
       expect(manifest['version'], '0.1.0');
@@ -176,11 +194,10 @@ void main() {
 
   group('seedTvPluginDefaults', () {
     test('TV without a quality setting gets lossless', () async {
-      File(p.join(root.path, 'prefs.json')).writeAsStringSync(
-        jsonEncode({'tv_mode': 'on'}),
-      );
+      File(p.join(root.path, 'prefs.json'))
+          .writeAsStringSync(jsonEncode({'tv_mode': 'on'}));
       final settingsFile = File(
-        p.join(root.path, 'plugin-data', _netease, 'settings.json'),
+        p.join(root.path, 'plugin-data', _primary, 'settings.json'),
       )..createSync(recursive: true);
       settingsFile.writeAsStringSync(jsonEncode({'cookie': 'keep'}));
       await seedTvPluginDefaults(supportDir: root.path);
@@ -191,11 +208,10 @@ void main() {
     });
 
     test('an explicit choice is kept', () async {
-      File(p.join(root.path, 'prefs.json')).writeAsStringSync(
-        jsonEncode({'tv_mode': 'on'}),
-      );
+      File(p.join(root.path, 'prefs.json'))
+          .writeAsStringSync(jsonEncode({'tv_mode': 'on'}));
       final settingsFile = File(
-        p.join(root.path, 'plugin-data', _netease, 'settings.json'),
+        p.join(root.path, 'plugin-data', _primary, 'settings.json'),
       )..createSync(recursive: true);
       settingsFile.writeAsStringSync(jsonEncode({'quality': ''}));
       await seedTvPluginDefaults(supportDir: root.path);
@@ -205,14 +221,90 @@ void main() {
     });
 
     test('phones are untouched', () async {
-      File(p.join(root.path, 'prefs.json')).writeAsStringSync(
-        jsonEncode({'tv_mode': 'off'}),
-      );
+      File(p.join(root.path, 'prefs.json'))
+          .writeAsStringSync(jsonEncode({'tv_mode': 'off'}));
       await seedTvPluginDefaults(supportDir: root.path);
       expect(
-        File(p.join(root.path, 'plugin-data', _netease, 'settings.json'))
+        File(p.join(root.path, 'plugin-data', _primary, 'settings.json'))
             .existsSync(),
         isFalse,
+      );
+    });
+  });
+
+  group('YPM_BUNDLE_PLUGINS=false', () {
+    test('does not install bundled plugins', () async {
+      final result = await installBundledPlugins(
+        supportDir: root.path,
+        enabled: false,
+      );
+      expect(result.installed, isEmpty);
+      expect(result.kept, isEmpty);
+      expect(result.failed, isEmpty);
+      expect(result.defaultSource, isNull);
+      expect(
+        Directory(p.join(root.path, 'plugins', _primary)).existsSync(),
+        isFalse,
+      );
+      expect(
+        Directory(p.join(root.path, 'plugins', _fallback)).existsSync(),
+        isFalse,
+      );
+      // No prefs file is created or rewritten.
+      expect(File(p.join(root.path, 'prefs.json')).existsSync(), isFalse);
+    });
+
+    test('an existing provisioned plugin dir survives untouched', () async {
+      _fakeInstalled(
+        root,
+        _primary,
+        version: '0.1.0',
+        network: ['music.163.com'],
+      );
+      final manifestFile = File(
+        p.join(root.path, 'plugins', _primary, 'plugin.json'),
+      );
+      final indexFile = File(
+        p.join(root.path, 'plugins', _primary, 'index.js'),
+      );
+      final manifestBefore = manifestFile.readAsStringSync();
+      final indexBefore = indexFile.readAsStringSync();
+      File(p.join(root.path, 'prefs.json'))
+          .writeAsStringSync(jsonEncode({'source': _primary}));
+
+      final result = await installBundledPlugins(
+        supportDir: root.path,
+        enabled: false,
+      );
+      expect(result.installed, isEmpty);
+      expect(result.kept, isEmpty);
+      expect(result.failed, isEmpty);
+      expect(result.defaultSource, isNull);
+      // Not wiped, not re-extracted, not upgraded.
+      expect(manifestFile.readAsStringSync(), manifestBefore);
+      expect(indexFile.readAsStringSync(), indexBefore);
+      expect(_prefs(root)['source'], _primary);
+    });
+
+    test('a dir installed by an earlier bundled build keeps working', () async {
+      await installBundledPlugins(supportDir: root.path, enabled: true);
+      final prefsBefore = _prefs(root);
+      final manifestFile = File(
+        p.join(root.path, 'plugins', _primary, 'plugin.json'),
+      );
+      final manifestBefore = manifestFile.readAsStringSync();
+
+      final result = await installBundledPlugins(
+        supportDir: root.path,
+        enabled: false,
+      );
+      expect(result.installed, isEmpty);
+      expect(result.kept, isEmpty);
+      expect(_prefs(root), prefsBefore);
+      expect(manifestFile.readAsStringSync(), manifestBefore);
+      expect(
+        File(p.join(root.path, 'plugins', _primary, 'client.js')).existsSync(),
+        isTrue,
       );
     });
   });

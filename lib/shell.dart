@@ -1255,8 +1255,15 @@ class Rail extends StatelessWidget {
       final tabs = <_RailTab>[
         // Hidden when the current source provides no home or Discover (local
         // mode has neither).
+        // Order: Home · Library · Discover · Search · Settings.
         if (app.hasHome)
           _RailTab('home', l.navHome, on('/home'), () => app.goTab(0)),
+        _RailTab(
+          'library',
+          l.navLibrary,
+          on('/library') || on('/album') || on('/playlist') || on('/coverflow'),
+          () => app.goTab(2),
+        ),
         if (app.hasDiscover)
           _RailTab(
             'compass',
@@ -1264,12 +1271,6 @@ class Rail extends StatelessWidget {
             on('/discover'),
             () => app.goTab(1),
           ),
-        _RailTab(
-          'library',
-          l.navLibrary,
-          on('/library') || on('/album') || on('/playlist') || on('/coverflow'),
-          () => app.goTab(2),
-        ),
         _RailTab('search', l.navSearch, on('/search'), () => app.goTab(3)),
         _RailTab(
           'gear',

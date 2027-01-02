@@ -20,9 +20,10 @@ import 'l10n/l10n.dart';
 import 'net/proxy.dart';
 import 'state.dart';
 import 'system.dart';
+import 'update/update_check.dart' show compareVersionStrings, installedVersion;
 import 'version.dart';
 
-const _repo = 'zhuzhengjundev/JMusic';
+const _repo = 'rzbdz/JMusic-TV';
 const _sparkle = bool.fromEnvironment('YPM_SPARKLE');
 
 /// Android opens the downloaded package through this channel; see installApk in MainActivity.
@@ -157,7 +158,8 @@ class Updater extends ChangeNotifier {
     notifyListeners();
     try {
       final r = await _latestRelease();
-      if (r != null && compareVersions(r.$1, appVersion) > 0) {
+      if (r != null &&
+          compareVersionStrings(r.$1, installedVersion()) > 0) {
         latest = r.$1;
         latestPage = r.$2;
         latestApk = r.$3;
@@ -261,13 +263,23 @@ class Updater extends ChangeNotifier {
       ) as Map;
       final tag = '${j['tag_name'] ?? ''}';
       if (tag.isEmpty) return null;
+      // The release APK the TV build uploads is app-release.apk; prefer it,
+      // otherwise the first .apk asset, otherwise no direct APK (page only).
       String? apk;
-      for (final a in (j['assets'] as List?) ?? const []) {
-        if (a is Map && '${a['name'] ?? ''}'.endsWith('.apk')) {
-          apk = '${a['browser_download_url'] ?? ''}';
-          if (apk.isNotEmpty) break;
-          apk = null;
+      final assets = (j['assets'] as List?) ?? const [];
+      for (final pass in [true, false]) {
+        for (final a in assets) {
+          if (a is! Map) continue;
+          final name = '${a['name'] ?? ''}'.toLowerCase();
+          final hit = pass ? name == 'app-release.apk' : name.endsWith('.apk');
+          if (!hit) continue;
+          final u = '${a['browser_download_url'] ?? ''}';
+          if (u.isNotEmpty) {
+            apk = u;
+            break;
+          }
         }
+        if (apk != null) break;
       }
       return (
         tag.replaceFirst(RegExp(r'^v'), ''),

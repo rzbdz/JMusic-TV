@@ -440,10 +440,12 @@ class TvCardScale extends StatelessWidget {
     }
     return TvTween(
       value: focused ? 1 : 0,
+      // Repaint boundary inside the scale: the focused-card grow only
+      // recomposites the transform; the card's cover raster is not repainted.
       builder: (context, t) => Transform.scale(
         scale: idle + (active - idle) * t,
         alignment: alignment,
-        child: child,
+        child: RepaintBoundary(child: child),
       ),
     );
   }

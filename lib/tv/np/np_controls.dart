@@ -31,10 +31,12 @@
 //
 //   NpBandIndicator  3-bar "now playing" indicator beside the artist. Runs a
 //                    synthetic smooth rhythm on a Ticker while playing. Pause
-//                    decays to the 15 % rest dashes in <= 180 ms and stops the
-//                    ticker. Under `reduceMotion` it is static and no ticker
-//                    runs. No microphone / spectrum permission is used.
+//                    decays to the rest dots in <= 180 ms and stops the
+//                    ticker. Under `reduceMotion` (TV) it still moves: a
+//                    periodic timer steps through three bar arrangements (no
+//                    ticker). No microphone / spectrum permission is used.
 
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/scheduler.dart' show Ticker;
@@ -653,13 +655,32 @@ class _NpControlButtonBodyState extends State<_NpControlButtonBody>
 
 // ───────────── NpBandIndicator ─────────────
 
+/// The three bar-level arrangements (0..1 above the rest dot height) that
+/// [NpBandIndicator] cycles through while playing under [reduceMotion] (the
+/// TV default): a low-frame-cost "equaliser" that steps between three
+/// distinct shapes on a timer (no ticker, no per-frame repaint). Paused shows
+/// three equal dots instead (the bars shrink to the rest height, like am_atv's
+/// indicator decaying on pause).
+@visibleForTesting
+const List<List<double>> npBandArrangements = [
+  [0.55, 0.90, 0.40],
+  [0.90, 0.35, 0.75],
+  [0.30, 0.70, 1.00],
+];
+
+/// Step interval between [npBandArrangements] while playing under
+/// [reduceMotion].
+@visibleForTesting
+const Duration npBandCyclePeriod = Duration(milliseconds: 420);
+
 /// Static bar levels (0..1 above the rest dot height) used by
-/// [NpBandIndicator] when no ticker runs: a fixed pleasing pattern while
-/// playing under [reduceMotion], and three equal dots when paused (the bars
-/// shrink to the rest height, like am_atv's indicator decaying on pause).
+/// [NpBandIndicator] when no ticker runs: the first arrangement while
+/// playing under [reduceMotion] (the page then steps through
+/// [npBandArrangements] every [npBandCyclePeriod]), and three equal dots
+/// when paused.
 @visibleForTesting
 List<double> npBandStaticLevels({required bool playing}) =>
-    playing ? const [0.55, 0.9, 0.4] : const [0.0, 0.0, 0.0];
+    playing ? npBandArrangements[0] : const [0.0, 0.0, 0.0];
 
 /// Synthetic "now playing" bar levels for [NpBandIndicator] (0..1 above the
 /// rest height). Three unrelated sine mixes so the bars never move in
@@ -686,8 +707,11 @@ double npBandSyntheticLevel(int band, double clockMs) {
 /// [Ticker]: slow periods 1400/1050/1200 ms, fast 560/420/360 ms, phases
 /// 0/2.1/4.2, level `0.46 + 0.26·slow + 0.18·fast`. Bar height runs from 15 %
 /// (rest dashes) to 100 %. On pause the bars decay to the rest dashes within
-/// 180 ms and the ticker stops. Under [reduceMotion] the ticker never runs
-/// and the bars stay static ([npBandStaticLevels]).
+/// 180 ms and the ticker stops. Under [reduceMotion] (TV default) the bars
+/// still move while playing: no ticker, instead a periodic timer steps
+/// through the three [npBandArrangements] every [npBandCyclePeriod] so the
+/// indicator visibly "dances" at a tiny repaint cost; paused shows three
+/// rest dots and the timer stops.
 class NpBandIndicator extends StatefulWidget {
   const NpBandIndicator({
     super.key,
@@ -722,6 +746,11 @@ class _NpBandIndicatorState extends State<NpBandIndicator>
   Duration? _last;
   double _clockMs = 0;
 
+  // reduceMotion path: steps through [npBandArrangements] on a timer.
+  Timer? _cycleTimer;
+  int _cycleIndex = 0;
+  bool _wasPlaying = false;
+
   bool get _animated => widget.playing && !reduceMotion;
 
   @override
@@ -738,15 +767,25 @@ class _NpBandIndicatorState extends State<NpBandIndicator>
 
   @override
   void dispose() {
+    _stopCycle();
     _ticker.dispose();
     _repaint.dispose();
     super.dispose();
   }
 
+  void _stopCycle() {
+    _cycleTimer?.cancel();
+    _cycleTimer = null;
+  }
+
   void _sync() {
+    final started = widget.playing && !_wasPlaying;
+    _wasPlaying = widget.playing;
+    if (started) _cycleIndex = 0;
     if (_animated) {
       // Ticker runs while playing with motion enabled, starting from whatever
       // the bars currently show.
+      _stopCycle();
       if (!_ticker.isActive) {
         _last = null;
         _ticker.start();
@@ -754,11 +793,21 @@ class _NpBandIndicatorState extends State<NpBandIndicator>
       return;
     }
     if (widget.playing) {
-      // Playing under reduceMotion: fixed pattern, no ticker.
+      // Playing under reduceMotion: no ticker; step through the three
+      // arrangements on a timer so the bars still visibly move.
       _stopTicker();
-      _setLevels(npBandStaticLevels(playing: true));
+      if (_cycleTimer == null) {
+        _setLevels(npBandArrangements[_cycleIndex]);
+        _cycleTimer = Timer.periodic(npBandCyclePeriod, (_) {
+          _cycleIndex = (_cycleIndex + 1) % npBandArrangements.length;
+          _setLevels(npBandArrangements[_cycleIndex]);
+        });
+      } else if (started) {
+        _setLevels(npBandArrangements[_cycleIndex]);
+      }
       return;
     }
+    _stopCycle();
     if (reduceMotion) {
       _stopTicker();
       _setLevels(npBandStaticLevels(playing: false));

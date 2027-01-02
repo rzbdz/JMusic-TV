@@ -75,11 +75,9 @@
 // is above the page — the timer restarts when the modal closes. Paused never
 // auto-hides.
 //
-// Exit hint: the app can raise a small gray "press back again to exit" line
-// under the artist via [showTvExitHint] (used when Back from the home page
-// opens Now Playing). It is cleared as soon as the user does anything else:
-// showing the controls, picking a lyric, skipping, changing track, hiding the
-// controls or leaving the page.
+// Exit hint (r8): the page draws no exit text any more. Back from the home
+// root opens Now Playing with the "再按返回退出" toast for 1 s (main.dart /
+// TvBackController, shown by the shell's ToastView over this page).
 //
 // Visuals: the background is the cover sampled at 96 px, box-blurred and
 // tone-mapped (NpBackdrop) with a subtle bottom vignette. The artwork
@@ -89,8 +87,8 @@
 // tracks and scales from the centre between 1.0 (rest), 0.95 (controls shown
 // + playing) and 0.91 (paused) over 300 ms decelerate
 // (1 − (1 − t)^2.4, am_atv); the title row scales and shifts with it (boxes
-// calibrated on 0.95). The title, artist and exit hint start flush with the
-// cover's left edge; the now-playing mark beside the artist is the animated
+// calibrated on 0.95). The title and artist start flush with the cover's
+// left edge; the now-playing mark beside the artist is the animated
 // NpBandIndicator (static under reduceMotion). The like heart (NpHeart: thin
 // #F42850 outline, solid when liked, #FF2442 trace sweeping the edge while
 // the long-OK gesture fills) is flush with the column's right edge, centred
@@ -245,11 +243,7 @@ bool showTvControls() {
 /// Returns true when it consumed something (so Back can stop before the page
 /// closes), false otherwise.
 ///
-/// A visible [tvExitHint] is cleared as a side effect but does not count as
-/// consumed: the 3-second second-Back-to-exit rule should check
-/// [tvExitHintShown] before calling this.
 bool hideTvControls() {
-  hideTvExitHint();
   final s = _active;
   if (s == null) return false;
   if (s._shown) {
@@ -269,34 +263,6 @@ bool toggleTvControls() {
   if (s == null) return false;
   s._setShown(!s._shown);
   return true;
-}
-
-/// Whether the global "press back again to exit" hint under the cover is on.
-///
-/// The app raises it with [showTvExitHint] when Back from the home page opens
-/// Now Playing, and uses [tvExitHintShown] for its 3-second second-Back exit
-/// rule. The page drops the hint by itself as soon as the user does anything
-/// else (controls shown, lyric pick, skip, track change, leaving).
-final ValueNotifier<bool> tvExitHint = ValueNotifier<bool>(false);
-
-/// Whether the exit hint is currently requested.
-bool get tvExitHintShown => tvExitHint.value;
-
-/// Shows the exit hint under the artist line. Works whether or not the page
-/// is mounted yet (call it around opening Now Playing); visible controls or
-/// a lyric pick are dismissed so the page is at rest.
-void showTvExitHint() {
-  final s = _active;
-  if (s != null) {
-    if (s._shown) s._setShown(false);
-    if (s._sel != null) s._setSel(null);
-  }
-  tvExitHint.value = true;
-}
-
-/// Clears the exit hint. Works even when the page is not mounted.
-void hideTvExitHint() {
-  if (tvExitHint.value) tvExitHint.value = false;
 }
 
 // ───────────── Page ─────────────
@@ -362,6 +328,10 @@ class _TvNowPlayingState extends State<TvNowPlaying>
 
   String? _trackKey;
 
+  // True when the next-two cover prefetch was scheduled for the current
+  // open session (reset when Now Playing closes).
+  bool _coversWarmed = false;
+
   // OK press. A release before [tvLongOk] is a short press (hidden: toggle
   // play/pause + controls, or seek to a lyric pick; shown: activate the
   // focused control). Holding for the full [tvLikeGate] (800 ms) starts the
@@ -377,6 +347,17 @@ class _TvNowPlayingState extends State<TvNowPlaying>
   bool _likeGatePassed = false;
   bool _likeDone = false;
   String? _okTrackKey;
+
+  // True for the whole UNLIKING gesture until the overlay has fully faded
+  // out. Set when the gate passes on a liked track (grey drain + trace), kept
+  // while the cancel request is in flight (even though app.isLiked may
+  // already report false optimistically) and cleared when the overlay closes.
+  // The big heart then paints in the neutral grey palette so a cancel-like
+  // reads as "removing" rather than another red heart. Liking stays red.
+  // [_unlikeClear] holds the clear until the fade-out timer has finished.
+  bool _unlikeGesture = false;
+  bool _unlikeClear = false;
+  Timer? _unlikeClearTimer;
 
   Timer? _hideTimer;
 
@@ -484,6 +465,8 @@ class _TvNowPlayingState extends State<TvNowPlaying>
     _arrowTimer?.cancel();
     _pickTimer?.cancel();
     _likeFill.dispose();
+    _unlikeClearTimer?.cancel();
+    _unlikeClearTimer = null;
     _burst.dispose();
     _overlayCtrl.dispose();
     _heartFocus.dispose();
@@ -491,7 +474,6 @@ class _TvNowPlayingState extends State<TvNowPlaying>
     if (identical(_active, this)) {
       _active = null;
       tvControlsVisible.value = false;
-      hideTvExitHint();
     }
     super.dispose();
   }
@@ -562,7 +544,6 @@ class _TvNowPlayingState extends State<TvNowPlaying>
     });
     tvControlsVisible.value = v;
     _syncHeartFocus();
-    if (v) hideTvExitHint();
     _wasPlaying = _posApp?.playing ?? false;
     if (v) {
       _pokeIdle();
@@ -614,6 +595,8 @@ class _TvNowPlayingState extends State<TvNowPlaying>
     _likeDone = false;
     _okTrackKey = null;
     _cancelLikeFill();
+    _unlikeClear = false;
+    _unlikeGesture = false;
     _dismissOverlay();
   }
 
@@ -623,12 +606,27 @@ class _TvNowPlayingState extends State<TvNowPlaying>
   }
 
   /// Fades the like overlay out now (cancelled, or after the completed state
-  /// was held for [tvLikeOverlayHold]).
+  /// was held for [tvLikeOverlayHold]). The grey unliking flag is held until
+  /// the fade has finished so the resting grey outline does not flash red.
   void _dismissOverlay() {
     _overlayTimer?.cancel();
     _overlayTimer = null;
-    if (_overlayCtrl.value > 0 || _overlayCtrl.isAnimating) {
-      _overlayCtrl.reverse();
+    final ctrl = _overlayCtrl;
+    if (ctrl.value > 0 || ctrl.isAnimating) {
+      _unlikeClearTimer?.cancel();
+      _unlikeClear = true;
+      _unlikeClearTimer = Timer(tvLikeOverlayOut, () {
+        _unlikeClearTimer = null;
+        if (!_unlikeClear) return; // a new gesture took over
+        _unlikeClear = false;
+        if (!ctrl.isAnimating && ctrl.value <= 0) _unlikeGesture = false;
+      });
+      ctrl.reverse();
+    } else {
+      _unlikeClearTimer?.cancel();
+      _unlikeClearTimer = null;
+      _unlikeClear = false;
+      _unlikeGesture = false;
     }
   }
 
@@ -650,7 +648,6 @@ class _TvNowPlayingState extends State<TvNowPlaying>
 
   void _setSel(int? i) {
     if (_sel == i || !mounted) return;
-    if (i != null) hideTvExitHint();
     _cancelPickTimer();
     if (i != null) {
       // Auto-cancel: an unpressed pick returns the lyrics to following
@@ -810,7 +807,6 @@ class _TvNowPlayingState extends State<TvNowPlaying>
   }
 
   void _skip(AppState app, bool left) {
-    hideTvExitHint();
     if (_sel != null) _setSel(null);
     _cancelOkHold();
     _clearArrow();
@@ -899,7 +895,12 @@ class _TvNowPlayingState extends State<TvNowPlaying>
             return;
           }
           _likeGatePassed = true;
-          hideTvExitHint();
+          // Starting from a liked track = the unlike gesture: grey big heart.
+          // A fresh gesture cancels any pending clear from a previous overlay.
+          _unlikeClearTimer?.cancel();
+          _unlikeClearTimer = null;
+          _unlikeClear = false;
+          _unlikeGesture = app.isLiked;
           if (_sel != null) _setSel(null);
           _overlayCtrl.forward(from: 0);
           _likeFill.forward(from: 0);
@@ -1034,9 +1035,15 @@ class _TvNowPlayingState extends State<TvNowPlaying>
       _focusId = 'tv-np-play';
       _focusFallback = _playButtonIndex;
     }
-    if (!_open) _sel = null;
+    if (!_open) {
+      _sel = null;
+      _coversWarmed = false;
+    }
+    if (_open) _warmUpcomingCovers(context, app);
     if (_trackKey != t.key) {
       _trackKey = t.key;
+      _coversWarmed = false;
+      _warmUpcomingCovers(context, app);
       _sel = null;
       _cancelPickTimer();
       _singing = app.lyricIndex;
@@ -1046,14 +1053,6 @@ class _TvNowPlayingState extends State<TvNowPlaying>
       if (_okHeld && _okTrackKey != null && _okTrackKey != t.key) {
         _cancelOkHold();
       }
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) hideTvExitHint();
-      });
-    }
-    if (!_open && tvExitHint.value) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && !_open) hideTvExitHint();
-      });
     }
     final lines = app.lyricLines;
     if (!identical(lines, _lines)) {
@@ -1138,6 +1137,9 @@ class _TvNowPlayingState extends State<TvNowPlaying>
                     // (clockwise trace), true = unliking (counter-clockwise).
                     liked: app.isLiked,
                     burst: _burst.value >= 1.0 ? 0.0 : _burst.value,
+                    // Unlike gesture: neutral grey heart + grey resting
+                    // outline held after the cancel lands.
+                    grey: _unlikeGesture,
                   );
                 },
               ),
@@ -1187,6 +1189,43 @@ class _TvNowPlayingState extends State<TvNowPlaying>
       lines = n;
     }
     return lines;
+  }
+
+  /// Cover double-buffer warm-up: decodes the next two queue covers into the
+  /// image cache at exactly the size Now Playing draws them, using the same
+  /// provider key as `Cover` (ResizeImage of the variant-picked
+  /// coverImage(id, px) at logical side × dpr, where the side is the slot for
+  /// THAT track's own title line count — a long title shrinks the slot).
+  /// Runs once per open and once after each track change, so a prefetched
+  /// cover is already in the cache (decoded, synchronously available) when
+  /// the user skips to it; NpCoverArt's outgoing-under / incoming-fade
+  /// double buffer then shows it on the first frame and fades only the
+  /// previous artwork out. Nothing is pinned: the ImageCache LRU keeps the
+  /// most recent images and only two are warmed.
+  void _warmUpcomingCovers(BuildContext context, AppState app) {
+    if (_coversWarmed) return;
+    final sz = MediaQuery.maybeSizeOf(context);
+    if (sz == null) return;
+    final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 2.0;
+    final up = app.upNext;
+    if (up.isEmpty) return;
+    _coversWarmed = true;
+    final seen = <String>{app.track.cover};
+    var n = 0;
+    for (final t in up) {
+      if (n >= 2) break;
+      if (t.cover.isEmpty || !seen.add(t.cover)) continue;
+      n++;
+      final lines = _titleLines(context, t.title, sz.width, sz.height);
+      final side = _layoutFor(sz.width, sz.height, titleLines: lines).slotSize;
+      final px = (side * dpr).ceil();
+      final provider = ResizeImage.resizeIfNeeded(
+        px,
+        null,
+        coverImage(t.cover, px: px),
+      );
+      precacheImage(provider, context).catchError((_) {});
+    }
   }
 
   Widget _body(
@@ -1333,35 +1372,10 @@ class _TvNowPlayingState extends State<TvNowPlaying>
     );
   }
 
-  /// Small gray line under the artist asking for a second Back to exit.
-  /// Only laid out while [tvExitHint] is on (see [showTvExitHint]).
-  Widget _exitHint(double artistSize) {
-    return ValueListenableBuilder<bool>(
-      valueListenable: tvExitHint,
-      builder: (context, show, _) {
-        if (!show) return const SizedBox.shrink();
-        final lang = Localizations.maybeLocaleOf(context)?.languageCode ?? 'en';
-        return Padding(
-          padding: const EdgeInsets.only(top: 8),
-          child: _tx(
-            _exitHintText(lang),
-            (artistSize * 0.9).clamp(16.0, 17.0).toDouble(),
-            w: w600,
-            c: wa(0.60),
-            lines: 1,
-            h: 1.3,
-            key: const ValueKey('tv-np-exit-hint'),
-          ),
-        );
-      },
-    );
-  }
-
   /// Title row: the title, the artist with the now-playing band indicator
-  /// beside it, the exit hint, and the like heart flush with the column's
-  /// right edge and centred on the title line. Title, artist and hint start
-  /// flush with the cover's left edge, and the whole row scales with the
-  /// cover.
+  /// beside it, and the like heart flush with the column's right edge and
+  /// centred on the title line. Title and artist start flush with the cover's
+  /// left edge, and the whole row scales with the cover.
   Widget _titleRow(BuildContext context, AppState app, Track t, _NpLayout l) {
     final titleSize = l.titleSize;
     final artistSize = l.artistSize;
@@ -1403,7 +1417,6 @@ class _TvNowPlayingState extends State<TvNowPlaying>
                   ],
                 ),
               ],
-              _exitHint(artistSize),
             ],
           ),
         ),
@@ -1506,14 +1519,24 @@ class _TvNowPlayingState extends State<TvNowPlaying>
       final mode = _translationOn(app, lines, uiLang)
           ? LyricMode.both
           : LyricMode.original;
+      final totalMs = (app.playbackDuration * 1000).round();
       return NpLyricsView(
         key: const ValueKey('tv-np-lyrics'),
         rows: [
-          for (final line in lines)
+          for (var i = 0; i < lines.length; i++)
             NpLyricRow(
-              main: _mainText(line, mode),
-              sub: _subText(line, mode),
-              startMs: line.start,
+              main: _mainText(lines[i], mode),
+              sub: _subText(lines[i], mode),
+              startMs: lines[i].start,
+              // The sung cue ends at the next line's start or at its blank
+              // cue; the last line ends at the track end (when known).
+              endMs:
+                  lines[i].clearAt ??
+                  (i + 1 < lines.length && lines[i + 1].start > lines[i].start
+                      ? lines[i + 1].start
+                      : (i == lines.length - 1 && totalMs > lines[i].start
+                            ? totalMs
+                            : null)),
             ),
         ],
         singing: app.lyricIndex,
@@ -1521,6 +1544,7 @@ class _TvNowPlayingState extends State<TvNowPlaying>
         controlsShown: controlsShown,
         blurSigmaFactor: tvLyricBlurFactor,
         topInset: topInset,
+        // Karaoke fill follows playback position (AppState.pos).
       );
     }
     if (app.lyricsLoading) return const Center(child: Spinner(size: 32));
@@ -1905,14 +1929,6 @@ _NpLayout _layoutFor(
   final small = big / 1.5;
   return (big: big, small: small, sub: small / 1.5, slot: big * 1.87);
 }
-
-/// The exit hint text in the UI language (inline so the l10n tables stay
-/// untouched; Chinese, Japanese, English).
-String _exitHintText(String lang) => switch (lang) {
-  'zh' => '再按下返回退出',
-  'ja' => 'もう一度戻るで終了',
-  _ => 'Press back again to exit',
-};
 
 /// Subtle shadow under every piece of text on the page, so the lyrics and
 /// labels stay crisp over the coloured ambient gradient.

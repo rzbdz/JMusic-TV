@@ -640,20 +640,49 @@ void main() {
       await t.pumpAndSettle();
     });
 
-    testWidgets('reduceMotion: static pattern while playing, three dots when '
-        'paused, no ticker', (t) async {
+    testWidgets('reduceMotion: still moves while playing by cycling three '
+        'arrangements (no ticker), three dots when paused', (t) async {
       debugSetReduceMotionPref(kReduceMotionOn);
+      expect(npBandArrangements.length, 3);
+      // The three arrangements are distinct shapes.
+      expect(npBandArrangements.toSet().length, 3);
+      for (final a in npBandArrangements) {
+        expect(a.length, 3);
+        expect(a.every((v) => v >= 0 && v <= 1), isTrue);
+      }
       await t.pumpWidget(_centered(const NpBandIndicator(playing: true)));
-      await t.pump(const Duration(milliseconds: 300));
+      await t.pump(const Duration(milliseconds: 10));
+      final seen = <String>[];
+      void record() {
+        final k = painterOf(t).levels.join(',');
+        if (seen.isEmpty || seen.last != k) seen.add(k);
+      }
+
+      record();
+      expect(painterOf(t).levels, npBandArrangements[0]);
+      expect(npBandStaticLevels(playing: true), npBandArrangements[0]);
+      // No ticker runs under reduceMotion...
       expect(t.binding.transientCallbackCount, 0);
-      expect(painterOf(t).levels, [0.55, 0.9, 0.4]);
-      expect(npBandStaticLevels(playing: true), [0.55, 0.9, 0.4]);
+      // ...but over a few periods the timer steps through all three shapes.
+      for (var i = 0; i < 12; i++) {
+        await t.pump(const Duration(milliseconds: 100));
+        record();
+        expect(t.binding.transientCallbackCount, 0);
+      }
+      expect(seen.length, greaterThanOrEqualTo(3));
+      expect(seen.toSet(), {
+        for (final a in npBandArrangements) a.join(','),
+      });
 
       await t.pumpWidget(_centered(const NpBandIndicator(playing: false)));
       await t.pump();
       expect(t.binding.transientCallbackCount, 0);
       expect(painterOf(t).levels, npBandStaticLevels(playing: false));
       expect(npBandStaticLevels(playing: false), [0.0, 0.0, 0.0]);
+      // Paused: the cycle timer stops; the bars stay on the three dots.
+      await t.pump(const Duration(seconds: 2));
+      expect(painterOf(t).levels, [0.0, 0.0, 0.0]);
+      expect(t.binding.transientCallbackCount, 0);
       await t.pumpAndSettle();
     });
 

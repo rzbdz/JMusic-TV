@@ -1,0 +1,413 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>JMusic TV — 面向 Android TV 的大屏音乐播放器</title>
+  <meta name="description" content="JMusic TV 是 JMusic 的 TV 分支：面向 Android TV 的大屏音乐播放器，为遥控器重新设计交互。不内置任何在线音乐服务，开箱即可播放本地音乐；在线曲库、歌单、歌词、评论等能力全部来自运行在 QuickJS 沙箱里的插件。">
+  <meta name="theme-color" content="#0b0b0d">
+  <meta name="color-scheme" content="dark">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="JMusic TV — 面向 Android TV 的大屏音乐播放器">
+  <meta property="og:description" content="JMusic 的 TV 分支，为遥控器重新设计交互。不内置在线音乐服务，本地音乐开箱即用，在线能力来自 QuickJS 沙箱插件。">
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+  <link rel="stylesheet" href="assets/style.css">
+  <script>document.documentElement.classList.add('js');</script>
+</head>
+<body>
+  <a class="skip" href="#main">跳到正文</a>
+
+  <header class="site-header" id="top">
+    <div class="wrap header-inner">
+      <a class="brand" href="#top" aria-label="JMusic TV 首页">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="28" height="28" fill="none">
+            <rect x="3" y="6" width="26" height="18" rx="3.5" stroke="currentColor" stroke-width="2"/>
+            <path d="M11 24.5h10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+            <path d="M13.4 11.4v7.2l6.2-3.6-6.2-3.6z" fill="currentColor"/>
+            <circle cx="24.5" cy="27" r="1.6" fill="currentColor"/>
+          </svg>
+        </span>
+        <span class="brand-name">JMusic<span class="brand-tv">TV</span></span>
+      </a>
+      <nav class="site-nav" aria-label="主导航">
+        <a href="#features">特性</a>
+        <a href="#install">安装</a>
+        <a href="#faq">常见问题</a>
+        <a href="#english">English</a>
+        <a class="nav-gh" href="https://github.com/rzbdz/JMusic-TV" rel="noopener">
+          <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.5 7.5 0 0 1 2-.27c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+          GitHub
+        </a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+
+    <!-- ============ Hero ============ -->
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="hero-glow" aria-hidden="true"></div>
+      <div class="wrap hero-grid">
+        <div class="hero-copy">
+          <p class="eyebrow"><span class="dot" aria-hidden="true"></span>Android TV 大屏音乐播放器</p>
+          <h1 id="hero-title">JMusic<span class="h1-tv">TV</span></h1>
+          <p class="tagline">你的音乐，搬上大屏。</p>
+          <p class="lead">
+            JMusic TV 是 JMusic 的 TV 分支：面向 Android TV 的大屏音乐播放器。它不内置任何在线音乐服务：开箱就能播放本地音乐；在线曲库、歌单、歌词、评论等能力全部来自插件。插件运行在 App 内置的 QuickJS 沙箱里，manifest 声明它可以访问哪些网站、本地通道和外部程序。
+          </p>
+          <div class="cta-row">
+            <a class="btn btn-primary" href="https://github.com/rzbdz/JMusic-TV/releases/latest" rel="noopener">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="M7 11l5 5 5-5"/><path d="M4 20h16"/></svg>
+              下载最新版 APK
+            </a>
+            <a class="btn btn-ghost" href="https://github.com/rzbdz/JMusic-TV" rel="noopener">
+              <svg viewBox="0 0 16 16" width="18" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.5 7.5 0 0 1 2-.27c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+              查看仓库
+            </a>
+          </div>
+          <p class="cta-note">Android 9+（API 28）· armeabi-v7a · GitHub Releases 发布 · 需有仓库访问权限才能下载</p>
+          <ul class="chip-row" aria-label="特性速览">
+            <li>遥控器操作</li>
+            <li>本地音乐开箱即用</li>
+            <li>QuickJS 插件沙箱</li>
+            <li>全屏播放详情页</li>
+            <li>应用内更新</li>
+          </ul>
+        </div>
+
+        <!-- Pure-CSS TV mockup, no screenshots -->
+        <div class="hero-art" aria-hidden="true">
+          <div class="tv">
+            <div class="tv-screen">
+              <div class="tv-rail">
+                <span class="rail-logo"></span>
+                <span class="rail-item is-active"></span>
+                <span class="rail-item"></span>
+                <span class="rail-item"></span>
+                <span class="rail-item"></span>
+                <span class="rail-spacer"></span>
+                <span class="rail-avatar"></span>
+              </div>
+              <div class="tv-content">
+                <div class="tv-head">
+                  <span class="tv-h"></span>
+                  <span class="tv-tab is-active"></span>
+                  <span class="tv-tab"></span>
+                  <span class="tv-tab"></span>
+                </div>
+                <div class="tv-cards">
+                  <span class="tv-card tv-card-hero"></span>
+                  <span class="tv-card"></span>
+                  <span class="tv-card"></span>
+                  <span class="tv-card"></span>
+                </div>
+                <ul class="tv-rows">
+                  <li class="is-focus"><span class="tv-thumb"></span><span class="tv-lines"><i></i><i></i></span><span class="tv-focus-ring"></span></li>
+                  <li><span class="tv-thumb"></span><span class="tv-lines"><i></i><i></i></span></li>
+                  <li><span class="tv-thumb"></span><span class="tv-lines"><i></i><i></i></span></li>
+                </ul>
+              </div>
+              <div class="np">
+                <div class="np-cover"></div>
+                <div class="np-lyrics">
+                  <span>You take me to the clouds above</span>
+                  <span class="is-current">夜色温柔，风也刚好</span>
+                  <span>像一首没写完的歌</span>
+                  <span>把音量调大一点，再大一点</span>
+                  <span>直到心脏跟着节拍一起跳</span>
+                  <span>Every little thing you do</span>
+                </div>
+                <div class="np-bottom">
+                  <span class="np-heart"></span>
+                  <span class="np-ctrl"></span><span class="np-ctrl np-ctrl-lg"></span><span class="np-ctrl"></span>
+                  <span class="np-ctrl"></span>
+                  <div class="np-progress"><i></i></div>
+                </div>
+              </div>
+            </div>
+            <div class="tv-stand"><span></span></div>
+          </div>
+          <div class="remote">
+            <span class="r-pill"></span>
+            <div class="r-dpad">
+              <span class="r-up"></span><span class="r-left"></span><span class="r-ok"></span><span class="r-right"></span><span class="r-down"></span>
+            </div>
+            <span class="r-key"></span>
+            <span class="r-key"></span>
+            <div class="r-soft">
+              <span class="is-focus">返回</span>
+              <span>菜单</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ Features ============ -->
+    <section class="section" id="features" aria-labelledby="features-title">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow"><span class="dot" aria-hidden="true"></span>特性</p>
+          <h2 id="features-title">为客厅和遥控器重做的桌面级布局</h2>
+          <p class="section-lead">界面延续 PC 版 YesPlayMusic 的布局并针对 16:9 大屏调整：左侧导航栏、宽幅内容区、全屏播放详情页。交互层为遥控器重新设计。</p>
+        </div>
+
+        <div class="feature-grid">
+          <article class="card card-wide">
+            <div class="card-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg>
+            </div>
+            <h3>遥控器优先的 D-pad 导航</h3>
+            <p>方向键移动焦点、OK 确认、返回键逐层退出、Menu 键呼出上下文菜单。标签页、排序和筛选条采用「焦点即选中」——高亮进入即切换，无需再按 OK；卡片、歌曲行和按钮保留经典的焦点环加 OK 确认。左侧导航与内容区各自记住上次焦点，行首按左回到导航栏，边界明确。</p>
+            <ul class="card-tags"><li>方向键</li><li>OK</li><li>返回</li><li>Menu</li><li>长按快进 / 切歌</li></ul>
+          </article>
+
+          <article class="card card-wide">
+            <div class="card-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="M10.2 9.2v5.6l4.8-2.8-4.8-2.8z" fill="currentColor" stroke="none"/></svg>
+            </div>
+            <h3>全屏播放详情页</h3>
+            <p>封面居中、背景取自封面的模糊采样。歌词在右侧铺满整屏，是一条无边界瀑布流：全部行首尾相接、按屏幕高度硬裁切，历史歌词连续滑出顶部，非当前句按距离逐级变模糊变暗。红心既可以在按钮行里用 OK 点亮，也可以长按 OK 呼出居中的圆形毛玻璃透镜与大红心，按住完成喜欢 / 取消喜欢。底部常驻进度条，聚焦后左右 ±5 秒快进快退。</p>
+            <ul class="card-tags"><li>歌词瀑布流</li><li>红心长按手势</li><li>进度条 ±5 秒</li><li>左右切歌 / 上下选词</li></ul>
+          </article>
+
+          <article class="card">
+            <div class="card-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10v4H4zM4 14h16v4H4z"/><circle cx="18" cy="8" r="2.5"/><path d="M7.5 8h.01M7.5 16h.01"/></svg>
+            </div>
+            <h3>本地音乐开箱即用</h3>
+            <p>不装任何插件也能直接用：扫描设备上的本地音乐，按歌曲、专辑、歌单、艺人浏览，用遥控器选一首就能放。播放内核沿用 JMusic 的 libmpv。</p>
+          </article>
+
+          <article class="card">
+            <div class="card-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5l8 3v6c0 4.6-3.2 8.4-8 10-4.8-1.6-8-5.4-8-10v-6l8-3z"/><path d="M9 12l2.2 2.2L15.2 10"/></svg>
+            </div>
+            <h3>插件来自 QuickJS 沙箱</h3>
+            <p>在线曲库、歌单、歌词、评论等能力全部来自插件。插件运行在 App 内置的 QuickJS 引擎里，安装前会列出它声明的权限：可以访问哪些网站、哪些本地通道、可以启动哪些外部程序。只安装你信任的插件。</p>
+          </article>
+
+          <article class="card">
+            <div class="card-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7.5" height="7.5" rx="1.8"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.8"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.8"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.8"/></svg>
+            </div>
+            <h3>首页 · 音乐库 · 发现 · 搜索</h3>
+            <p>左侧导航栏在首页、音乐库、发现和搜索之间切换，设置与插件管理也在同一栏里。音乐库的标签行用左右键直接切换，搜索页用于在已安装的音源里找歌。</p>
+          </article>
+
+          <article class="card">
+            <div class="card-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 3.5v4.2h-4.2"/></svg>
+            </div>
+            <h3>应用内检查更新</h3>
+            <p>在「设置」里检查更新：应用读取 GitHub Releases 上的最新版本，有新版本时下载 APK 并交给系统安装器。启动时也会自动检查，可以跳过某个版本。</p>
+          </article>
+
+          <article class="card">
+            <div class="card-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="19" height="7" rx="2"/><rect x="2.5" y="13" width="19" height="7" rx="2"/><path d="M6.5 7.5h.01M6.5 16.5h.01M17.5 7.5h.01M17.5 16.5h.01"/></svg>
+            </div>
+            <h3>可选 MCP 控制接口</h3>
+            <p>默认关闭，可在「设置 → MCP」中开启：通过局域网提供 Streamable HTTP 接口，把播放、搜索、队列、导航、按键等能力开放给兼容 MCP 的客户端，可选 Bearer Token 鉴权。</p>
+            <ul class="card-tags"><li>默认关闭</li><li>局域网</li><li>可选鉴权</li></ul>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ Install ============ -->
+    <section class="section section-alt" id="install" aria-labelledby="install-title">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow"><span class="dot" aria-hidden="true"></span>安装</p>
+          <h2 id="install-title">装到 Android TV 上</h2>
+          <p class="section-lead">从 GitHub Releases 下载最新 APK，或打开「下载最新版 APK」按钮。仓库目前需要访问权限，未登录或没有权限时看不到 Release 页面。</p>
+        </div>
+
+        <div class="install-grid">
+          <div class="install-steps">
+            <ol class="steps">
+              <li>
+                <span class="step-n" aria-hidden="true">1</span>
+                <div>
+                  <h3>下载 APK</h3>
+                  <p>打开 <a href="https://github.com/rzbdz/JMusic-TV/releases/latest" rel="noopener">Releases 最新版</a>，下载 <code>app-release.apk</code>。</p>
+                </div>
+              </li>
+              <li>
+                <span class="step-n" aria-hidden="true">2</span>
+                <div>
+                  <h3>用 adb 安装（推荐）</h3>
+                  <div class="codeblock">
+                    <pre><code id="adb-cmd">adb install -r app-release.apk</code></pre>
+                    <button class="copy-btn" type="button" data-copy="#adb-cmd" aria-label="复制命令">
+                      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5.5A2.5 2.5 0 0 1 7.5 3H17"/></svg>
+                      <span class="copy-label">复制</span>
+                    </button>
+                  </div>
+                  <p class="muted">也可以在电视上打开同一地址，或者用 U 盘拷贝 APK 后用文件管理器安装。</p>
+                </div>
+              </li>
+              <li>
+                <span class="step-n" aria-hidden="true">3</span>
+                <div>
+                  <h3>打开 JMusic TV</h3>
+                  <p>首次启动即可播放本地音乐；需要在线能力时，再到「设置 → 插件」里安装你信任的插件。</p>
+                </div>
+              </li>
+            </ol>
+          </div>
+
+          <aside class="spec" aria-labelledby="spec-title">
+            <h3 id="spec-title">安装前先看一眼</h3>
+            <dl class="spec-list">
+              <div><dt>系统版本</dt><dd>Android 9 及以上（API 28+）</dd></div>
+              <div><dt>CPU 架构</dt><dd>armeabi-v7a（32 位），32 位电视盒子也能装</dd></div>
+              <div><dt>内存</dt><dd>面向 2 GB RAM 的电视与电视盒子</dd></div>
+              <div><dt>签名</dt><dd>Release APK 使用调试证书签名，直接从 Releases 下载安装即可</dd></div>
+              <div><dt>大小</dt><dd>约 38 MB</dd></div>
+              <div><dt>源码构建</dt><dd>Flutter 3.50.1+、JDK 17、Android SDK，<code>flutter build apk --release --target-platform android-arm</code></dd></div>
+            </dl>
+            <a class="btn btn-primary btn-block" href="https://github.com/rzbdz/JMusic-TV/releases/latest" rel="noopener">下载最新版 APK</a>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ FAQ ============ -->
+    <section class="section" id="faq" aria-labelledby="faq-title">
+      <div class="wrap wrap-narrow">
+        <div class="section-head">
+          <p class="eyebrow"><span class="dot" aria-hidden="true"></span>常见问题</p>
+          <h2 id="faq-title">你可能想知道</h2>
+        </div>
+
+        <div class="faq">
+          <details open>
+            <summary>为什么没有在线音乐？</summary>
+            <div class="faq-body">
+              <p>JMusic TV 不内置任何在线音乐服务。开箱能用的只有本地音乐；在线曲库、歌单、歌词、评论等能力全部由插件提供，需要你自己安装并信任对应的插件。应用本身不附带任何音乐服务账号，也不替你做登录。</p>
+            </div>
+          </details>
+          <details>
+            <summary>如何更新？</summary>
+            <div class="faq-body">
+              <p>两种方式：在应用内的「设置」里点检查更新，应用会读取 GitHub Releases 并在有新版时下载 APK 交给系统安装；或者直接到 <a href="https://github.com/rzbdz/JMusic-TV/releases/latest" rel="noopener">GitHub Releases</a> 下载最新 APK，用 <code>adb install -r app-release.apk</code> 覆盖安装。</p>
+            </div>
+          </details>
+          <details>
+            <summary>怎么安装插件？插件安全吗？</summary>
+            <div class="faq-body">
+              <p>在「设置 → 插件」里安装：可以粘贴插件来源链接，也可以安装本地插件包。插件运行在 App 内置的 QuickJS 沙箱里，安装前应用会列出插件 manifest 声明的权限——它能访问哪些网站、哪些本地通道、能启动哪些外部程序。只安装你信任的插件。</p>
+            </div>
+          </details>
+          <details>
+            <summary>为什么 APK 是用调试证书签名的？</summary>
+            <div class="faq-body">
+              <p>这是当前 Release 的发布方式。只要能拿到同一个签名的 APK，就可以用 <code>adb install -r</code> 覆盖升级；如果以后更换签名，需要先卸载旧版再装新版。</p>
+            </div>
+          </details>
+          <details>
+            <summary>哪些设备可以用？</summary>
+            <div class="faq-body">
+              <p>面向 Android TV：Android 9（API 28）及以上、armeabi-v7a 架构、2 GB 内存的电视与电视盒子。手机和平板布局不是这个分支的目标。</p>
+            </div>
+          </details>
+          <details>
+            <summary>下载按钮打不开或者 404？</summary>
+            <div class="faq-body">
+              <p>JMusic TV 的仓库目前需要访问权限。请先登录有权限的 GitHub 账号再打开 Release 页面；没有权限时，下载地址会返回 404。</p>
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ English ============ -->
+    <section class="section section-alt" id="english" lang="en" aria-labelledby="english-title">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow"><span class="dot" aria-hidden="true"></span>English</p>
+          <h2 id="english-title">JMusic TV in a nutshell</h2>
+        </div>
+        <div class="en-grid">
+          <div class="en-copy">
+            <p><strong>JMusic TV is the TV fork of JMusic</strong>: a big-screen music player for Android TV, with the YesPlayMusic-style desktop layout rebuilt for remote controls.</p>
+            <p>It ships with <strong>no online music service built in</strong>. Local music plays out of the box; online catalogs, playlists, lyrics and comments come entirely from plugins. Plugins run in the app's built-in QuickJS sandbox, and their manifest declares which sites, local channels and external programs they may access.</p>
+            <p>The interface follows the original YesPlayMusic layout on a 16:9 screen — left rail, wide content area, full-screen Now Playing page — and is driven by the D-pad, OK, Back and Menu keys. Lyrics flow in a borderless waterfall; holding OK on the Now Playing page starts the like gesture.</p>
+          </div>
+          <div class="en-side">
+            <ul class="en-list">
+              <li><span>Remote</span> D-pad, OK, Back, Menu; long-press skip / seek</li>
+              <li><span>Local first</span> scan and play local music with no plugin installed</li>
+              <li><span>Plugins</span> QuickJS sandbox with manifest permissions</li>
+              <li><span>Updates</span> in-app check against GitHub Releases</li>
+              <li><span>Optional</span> MCP control server, off by default</li>
+              <li><span>Requires</span> Android 9+ (API 28), armeabi-v7a, 2 GB RAM TVs</li>
+              <li><span>Signing</span> release APK is signed with a debug certificate</li>
+            </ul>
+            <a class="btn btn-primary btn-block" href="https://github.com/rzbdz/JMusic-TV/releases/latest" rel="noopener">Download latest APK</a>
+            <p class="muted small">The repository currently requires access; the release page returns 404 without it.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ============ Footer ============ -->
+  <footer class="site-footer">
+    <div class="wrap footer-grid">
+      <div class="footer-brand">
+        <a class="brand" href="#top" aria-label="回到顶部">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 32 32" width="24" height="24" fill="none">
+              <rect x="3" y="6" width="26" height="18" rx="3.5" stroke="currentColor" stroke-width="2"/>
+              <path d="M11 24.5h10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+              <path d="M13.4 11.4v7.2l6.2-3.6-6.2-3.6z" fill="currentColor"/>
+            </svg>
+          </span>
+          <span class="brand-name">JMusic<span class="brand-tv">TV</span></span>
+        </a>
+        <p>JMusic TV 是 JMusic 的 TV 分支。界面基于 YesPlayMusic 的布局并针对电视调整；不内置任何在线音乐服务。</p>
+        <a class="footer-gh" href="https://github.com/rzbdz/JMusic-TV" rel="noopener">
+          <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.5 7.5 0 0 1 2-.27c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+          github.com/rzbdz/JMusic-TV
+        </a>
+      </div>
+
+      <div class="footer-col">
+        <h4>许可证与致谢</h4>
+        <ul>
+          <li>JMusic TV 以 <a href="https://github.com/rzbdz/JMusic-TV/blob/main/LICENSE" rel="noopener">GNU GPL v3.0</a> 发布，修改自 JMusic，并经由 JMusic 源自 YesPlayMusic。</li>
+          <li>基于 <a href="https://github.com/zhuzhengjundev/JMusic" rel="noopener">zhuzhengjundev/JMusic</a> 的 Android 应用框架：Flutter 应用壳、libmpv 播放、插件运行时、MCP 服务等。</li>
+          <li>界面源自 <a href="https://github.com/qier222/YesPlayMusic" rel="noopener">qier222/YesPlayMusic</a>（GPL-3.0）；交互层（方向键导航、播放详情页状态机、首页返回逻辑）是本分支特有的改动。</li>
+          <li>播放详情页的部分动效、布局与背景处理方式改编自 <a href="https://github.com/Sam20060720/am_atv" rel="noopener">AM for TV</a>（MIT）。</li>
+        </ul>
+      </div>
+
+      <div class="footer-col">
+        <h4>第三方组件</h4>
+        <ul class="comp-list">
+          <li><span>QuickJS-ng</span> MIT</li>
+          <li><span>Archivo 字体</span> SIL OFL 1.1</li>
+          <li><span>Flutter</span> BSD 3-Clause</li>
+          <li><span>media_kit</span> MIT</li>
+          <li><span>libmpv / FFmpeg</span> LGPL-2.1-or-later</li>
+          <li><span>pointycastle / flutter_svg</span> MIT</li>
+          <li><span>qr_flutter</span> BSD 3-Clause</li>
+          <li><span>audio_metadata_reader</span> MIT</li>
+          <li><span>auto_updater</span> MIT</li>
+        </ul>
+        <p class="muted small">完整声明见仓库根目录的 <a href="https://github.com/rzbdz/JMusic-TV/blob/main/THIRD_PARTY_NOTICES.zh-CN.md" rel="noopener">THIRD_PARTY_NOTICES.zh-CN.md</a> 与 <a href="https://github.com/rzbdz/JMusic-TV/blob/main/LICENSE" rel="noopener">LICENSE</a>。文中提到的第三方名称是其各自所有者的商标，仅用于说明兼容性。</p>
+      </div>
+    </div>
+    <div class="wrap footer-base">
+      <p>JMusic TV · GPL-3.0 · 本页为静态页面，不加载任何外部资源</p>
+      <p>界面预览为纯 CSS 示意图，不使用截图</p>
+    </div>
+  </footer>
+
+  <script src="assets/main.js" defer></script>
+</body>
+</html>

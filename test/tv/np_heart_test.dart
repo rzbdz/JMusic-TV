@@ -50,6 +50,16 @@ bool _isBrightFillRed(_Px p) =>
 bool _isHeartRed(_Px p) =>
     p.a > 24 && (p.r - p.g) > 80 && p.r > 120 && p.g < 120;
 
+/// Neutral ink: visible and R ≈ G ≈ B (within 12/255).
+bool _isNeutral(_Px p) {
+  final hi = p.r >= p.g ? (p.r >= p.b ? p.r : p.b) : (p.g >= p.b ? p.g : p.b);
+  final lo = p.r <= p.g ? (p.r <= p.b ? p.r : p.b) : (p.g <= p.b ? p.g : p.b);
+  return p.a > 24 && hi - lo <= 12;
+}
+
+/// Visible neutral ink that is not white (traces/outlines filled at α1).
+bool _isNeutralInk(_Px p) => _isNeutral(p) && p.r < 240;
+
 int _count(_Px Function(int, int) at, int w, int h, bool Function(_Px) test) {
   var n = 0;
   for (var y = 0; y < h; y++) {
@@ -142,6 +152,354 @@ void main() {
     test('reference constants', () {
       expect(npHeartRed, const Color(0xFFF42850));
       expect(npHeartFillRed, const Color(0xFFFF2442));
+      // Grey ("cancel like") palette.
+      expect(npHeartGrey, const Color(0xFF9A9AA2));
+      expect(npHeartFillGrey, const Color(0xFFD0D0D6));
+      expect(npHeartSolidGrey, const Color(0xFF8E8E96));
+    });
+  });
+
+  group('grey palette (grey: true)', () {
+    test('constants are neutral (R ≈ G ≈ B) and default stays red', () {
+      for (final c in [npHeartGrey, npHeartFillGrey, npHeartSolidGrey]) {
+        expect((c.r - c.g).abs(), lessThan(0.05), reason: '$c');
+        expect((c.g - c.b).abs(), lessThan(0.05), reason: '$c');
+      }
+      // Sanity: the red palette is clearly not neutral.
+      expect(npHeartRed.r - npHeartRed.g, greaterThan(0.5));
+      expect(npHeartFillRed.r - npHeartFillRed.g, greaterThan(0.5));
+    });
+
+    test('resting outline (liked=false, trace=0, grey): neutral grey edges, '
+        'no red anywhere', () async {
+      const size = 64.0;
+      final grey = await _render(
+        const NpHeartPainter(size: size, liked: false, grey: true),
+        canvasSize: 96,
+        ox: 16,
+        oy: 16,
+      );
+      final red = await _render(
+        const NpHeartPainter(size: size, liked: false),
+        canvasSize: 96,
+        ox: 16,
+        oy: 16,
+      );
+      // Centre empty for the outline.
+      expect(grey(16 + 32, 16 + 32).a, 0);
+      // The right widest edge is inked, opaque-ish and neutral.
+      var maxA = 0;
+      _Px? strongest;
+      for (var y = 16 + 14; y <= 16 + 28; y++) {
+        for (var x = 16 + 57; x <= 16 + 64; x++) {
+          final p = grey(x, y);
+          if (p.a > maxA) {
+            maxA = p.a;
+            strongest = p;
+          }
+        }
+      }
+      expect(maxA, greaterThan(200));
+      expect(strongest, isNotNull);
+      final greyStrong = strongest!;
+      expect(_isNeutral(greyStrong), isTrue, reason: '$greyStrong');
+      // The grey outline is mid-grey: noticeably darker than the white-ish
+      // trace but clearly brighter than black.
+      expect(greyStrong.r, greaterThan(120));
+      expect(greyStrong.r, lessThan(190));
+      // Nothing red-dominant in the grey render, and plenty in the default.
+      expect(_count(grey, 96, 96, _isTinted), 0);
+      expect(_count(grey, 96, 96, _isBrightFillRed), 0);
+      expect(_count(red, 96, 96, _isTinted), greaterThan(0));
+      // The default (no grey) resting outline is still red-dominant.
+      _Px? redStrong;
+      var redMaxA = 0;
+      for (var y = 16 + 8; y <= 16 + 28; y++) {
+        for (var x = 16 + 48; x <= 16 + 64; x++) {
+          final p = red(x, y);
+          if (p.a > redMaxA) {
+            redMaxA = p.a;
+            redStrong = p;
+          }
+        }
+      }
+      expect(redMaxA, greaterThan(200));
+      expect(redStrong, isNotNull);
+      expect(redStrong!.r, greaterThan(redStrong.g + 30));
+    });
+
+    test('liking trace (liked=false, grey) is grey + lighter trace, not red',
+        () async {
+      const size = 64.0;
+      Future<int> neutral(double t) async {
+        final at = await _render(
+          NpHeartPainter(size: size, liked: false, trace: t, grey: true),
+          canvasSize: 96,
+          ox: 16,
+          oy: 16,
+        );
+        return _count(at, 96, 96, _isNeutralInk);
+      }
+
+      final n0 = await neutral(0.0);
+      final n50 = await neutral(0.5);
+      final n100 = await neutral(1.0);
+      expect(n0, greaterThan(50));
+      expect(n50, greaterThan(n0)); // lit trace adds neutral pixels
+      expect(n100, greaterThan(n50));
+      for (final t in [0.0, 0.25, 0.5, 1.0]) {
+        final at = await _render(
+          NpHeartPainter(size: size, liked: false, trace: t, grey: true),
+          canvasSize: 96,
+          ox: 16,
+          oy: 16,
+        );
+        expect(_count(at, 96, 96, _isTinted), 0, reason: 't=$t red');
+        expect(_count(at, 96, 96, _isBrightFillRed), 0, reason: 't=$t bright');
+      }
+      // The traced segment is lighter than the dim untraced outline: at 0.15
+      // the right side (traced) has a brighter neutral peak than the left.
+      final at15 = await _render(
+        const NpHeartPainter(
+          size: size,
+          liked: false,
+          trace: 0.15,
+          grey: true,
+        ),
+        canvasSize: 96,
+        ox: 16,
+        oy: 16,
+      );
+      // The traced side has lighter (brighter-grey) ink than the untraced
+      // side: the trace colour (#D0D0D6) vs the dim outline (#9A9AA2 at low
+      // alpha). Compare the lightest neutral R value on each half.
+      int brightest(bool right) {
+        var best = 0;
+        for (var y = 0; y < 96; y++) {
+          for (var x = 0; x < 96; x++) {
+            if (right != (x + 0.5 > 16 + 32 + 3.0)) continue;
+            final p = at15(x, y);
+            if (p.a < 40 || !_isNeutral(p)) continue;
+            if (p.r > best) best = p.r;
+          }
+        }
+        return best;
+      }
+
+      // Untraced dim outline blends to ~#81; the lit trace reaches ~#B0+.
+      expect(brightest(true), greaterThanOrEqualTo(brightest(false)));
+    });
+
+    test('unlike stroke (liked=true, grey): red fill drains while a bright '
+        'red stroke disappears counter-clockwise and the grey outline rises',
+        () async {
+      const size = 64.0;
+      Future<_Px> centre(double t) async {
+        final at = await _render(
+          NpHeartPainter(size: size, liked: true, trace: t, grey: true),
+          canvasSize: 96,
+          ox: 16,
+          oy: 16,
+        );
+        return at(16 + 32, 16 + 32);
+      }
+
+      // t = 0: the solid red fill (the gesture starts from the liked heart).
+      final c0 = await centre(0.0);
+      expect(c0.a, 255);
+      expect(c0.r, 0xF4);
+      expect(c0.g, 0x28);
+      expect(_isTinted(c0), isTrue);
+      // Mid-gesture: the red fill drains.
+      final c50 = await centre(0.5);
+      // Halfway: the fill has faded to ~50 % alpha and its red is diluted
+      // (visibly giving way to the grey heart).
+      expect(c50.a, closeTo(128, 6));
+      expect(c50.a, lessThan(255));
+      expect(c50.r - c50.g, greaterThan(40));
+      expect(c50.r - c50.g, lessThan(c0.r - c0.g));
+      expect((await centre(1.0)).a, 0);
+
+      // A bright red stroke (the same bright red as the like trace) is lit
+      // mid-gesture and gets shorter as t grows (it is being erased).
+      Future<int> stroke(int step) async {
+        final at = await _render(
+          NpHeartPainter(
+            size: size,
+            liked: true,
+            trace: step / 8,
+            grey: true,
+          ),
+          canvasSize: 96,
+          ox: 16,
+          oy: 16,
+        );
+        return _count(at, 96, 96, _isBrightFillRed);
+      }
+
+      final s1 = await stroke(1);
+      final s3 = await stroke(3);
+      final s6 = await stroke(6);
+      expect(s1, greaterThan(40));
+      expect(s3, lessThan(s1));
+      expect(s6, lessThan(s3));
+      expect(await stroke(8), 0);
+
+      // The remaining stroke is the counter-clockwise tail: at t = 0.25 the
+      // right side (first part of the counter-clockwise path, from the bottom
+      // tip) is already erased while the left side is still lit.
+      final at2 = await _render(
+        const NpHeartPainter(size: size, liked: true, trace: 0.25, grey: true),
+        canvasSize: 96,
+        ox: 16,
+        oy: 16,
+      );
+      var left = 0, right = 0;
+      for (var y = 0; y < 96; y++) {
+        for (var x = 0; x < 96; x++) {
+          final p = at2(x, y);
+          if (!_isBrightFillRed(p) && !_isTinted(p)) continue;
+          // Bright stroke only (exclude the softer fill red).
+          if (p.r < 250 || p.g > 50) continue;
+          final dx = x + 0.5 - (16 + 32.0);
+          if (dx < -3.0) left++;
+          if (dx > 3.0) right++;
+        }
+      }
+      expect(left, greaterThan(10));
+      expect(right, greaterThan(0)); // the stroke still wraps the top right
+      expect(right, lessThan(left));
+
+      // Mid-gesture the grey outline is visible underneath (neutral ink),
+      // and once the stroke is gone (t = 1) only the resting grey outline is
+      // left — identical to the post-cancel resting look.
+      final atMid = await _render(
+        const NpHeartPainter(size: size, liked: true, trace: 0.6, grey: true),
+        canvasSize: 96,
+        ox: 16,
+        oy: 16,
+      );
+      expect(_count(atMid, 96, 96, _isNeutralInk), greaterThan(50));
+      final drained = await _render(
+        const NpHeartPainter(size: size, liked: true, trace: 1.0, grey: true),
+        canvasSize: 96,
+        ox: 16,
+        oy: 16,
+      );
+      final resting = await _render(
+        const NpHeartPainter(size: size, liked: false, grey: true),
+        canvasSize: 96,
+        ox: 16,
+        oy: 16,
+      );
+      expect(_count(drained, 96, 96, _isNeutralInk),
+          _count(resting, 96, 96, _isNeutralInk));
+      expect(_count(drained, 96, 96, _isTinted), 0);
+      expect(_count(drained, 96, 96, _isBrightFillRed), 0);
+
+      // Default (red palette, grey false) still drains as before.
+      final redDrain = await _render(
+        const NpHeartPainter(size: size, liked: true, trace: 0.5),
+        canvasSize: 96,
+        ox: 16,
+        oy: 16,
+      );
+      expect(_count(redDrain, 96, 96, _isBrightFillRed), greaterThan(0));
+    });
+
+    test('grey suppresses the burst (petals are for likes only)', () async {
+      const box = 64.0;
+      const canvasSize = 160;
+      const ox = 48, oy = 48;
+      var outsideInk = 0;
+      final at = await _render(
+        const NpHeartPainter(
+          size: box,
+          liked: true,
+          burst: 0.5,
+          grey: true,
+        ),
+        canvasSize: canvasSize,
+        ox: ox,
+        oy: oy,
+      );
+      for (var y = 0; y < canvasSize; y++) {
+        for (var x = 0; x < canvasSize; x++) {
+          if (x >= ox && x < ox + box && y >= oy && y < oy + box) continue;
+          if (at(x, y).a > 0) outsideInk++;
+        }
+      }
+      expect(outsideInk, 0);
+      // Same painter without grey still bursts outside the box in red.
+      final red = await _render(
+        const NpHeartPainter(size: box, liked: true, burst: 0.5),
+        canvasSize: canvasSize,
+        ox: ox,
+        oy: oy,
+      );
+      var redOutside = 0;
+      for (var y = 0; y < canvasSize; y++) {
+        for (var x = 0; x < canvasSize; x++) {
+          if (x >= ox && x < ox + box && y >= oy && y < oy + box) continue;
+          if (_isTinted(red(x, y))) redOutside++;
+        }
+      }
+      expect(redOutside, greaterThan(20));
+    });
+
+    test('shouldRepaint when grey changes (both directions)', () {
+      const red = NpHeartPainter(size: 32.0, liked: false, trace: 0.2);
+      const grey = NpHeartPainter(
+        size: 32.0,
+        liked: false,
+        trace: 0.2,
+        grey: true,
+      );
+      expect(red.grey, isFalse);
+      expect(grey.grey, isTrue);
+      expect(red.shouldRepaint(grey), isTrue);
+      expect(grey.shouldRepaint(red), isTrue);
+      expect(
+        red.shouldRepaint(
+          const NpHeartPainter(size: 32.0, liked: false, trace: 0.2),
+        ),
+        isFalse,
+      );
+      expect(
+        grey.shouldRepaint(
+          const NpHeartPainter(
+            size: 32.0,
+            liked: false,
+            trace: 0.2,
+            grey: true,
+          ),
+        ),
+        isFalse,
+      );
+    });
+
+    testWidgets('NpHeart forwards grey (default false)', (tester) async {
+      NpHeartPainter painterOf() => tester
+          .widget<CustomPaint>(find.byKey(const ValueKey('np-heart-paint')))
+          .painter! as NpHeartPainter;
+
+      await tester.pumpWidget(
+        const Directionality(
+          textDirection: TextDirection.ltr,
+          child: Center(child: NpHeart(size: 32, liked: false)),
+        ),
+      );
+      expect(painterOf().grey, isFalse);
+
+      await tester.pumpWidget(
+        const Directionality(
+          textDirection: TextDirection.ltr,
+          child: Center(
+            child: NpHeart(size: 32, liked: false, grey: true),
+          ),
+        ),
+      );
+      expect(painterOf().grey, isTrue);
     });
   });
 

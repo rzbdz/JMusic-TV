@@ -196,7 +196,12 @@ class _NpCoverArtState extends State<NpCoverArt> with TickerProviderStateMixin {
           alignment: Alignment.center,
           child: child,
         ),
-        child: Stack(fit: StackFit.expand, children: layers),
+        // Repaint boundary INSIDE the scale transform: while the play/pause
+        // scale animates, only the transform layer is recomposited; the cover
+        // raster (with its shadow) is not repainted each frame.
+        child: RepaintBoundary(
+          child: Stack(fit: StackFit.expand, children: layers),
+        ),
       ),
     );
     final onTap = widget.onTap;

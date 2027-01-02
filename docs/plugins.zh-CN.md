@@ -309,7 +309,7 @@ if (ok) {
 ```js
 {
   track: {
-    source: "netease",
+    source: "example",
     id: "123",
     name: "Song",
     artists: [{ id: "a", name: "Artist" }],

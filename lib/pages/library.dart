@@ -32,7 +32,7 @@ const _headerH = 122.0;
 const _headerMobileH = 92.0;
 
 /// TV header: two separate rows in hierarchy order — the primary tab bar
-/// (歌曲 | 专辑 | 歌单 | 艺人) on top (y 66), the sort/filter controls
+/// (歌单 | 专辑 | 艺人 | 歌曲) on top (y 66), the sort/filter controls
 /// (标题 A-Z · 发行时间 | 全部 · 我创建的 · 收藏的) on their own row below it
 /// (y 118), directly above the content. UP from the content lands on the
 /// sort/filter row, then the tab row; DOWN reverses (two presses from the
@@ -190,11 +190,12 @@ class _LibraryHeader extends StatelessWidget {
         ? '…'
         : formatCount(count, locale);
     final l = context.l10n;
+    // Order: 歌单 · 专辑 · 艺人 · 歌曲 (playlists first, the default tab).
     final tabs = [
-      (l.tabSongs, n('tracks', lib?.tracks.length ?? 0), 'songs'),
-      (l.tabAlbums, n('albums', lib?.albums.length ?? 0), 'albums'),
       (l.tabPlaylists, n('playlists', lib?.playlists.length ?? 0), 'playlists'),
+      (l.tabAlbums, n('albums', lib?.albums.length ?? 0), 'albums'),
       (l.tabArtists, n('artists', lib?.artists.length ?? 0), 'artists'),
+      (l.tabSongs, n('tracks', lib?.tracks.length ?? 0), 'songs'),
     ];
     final selected = math.max(0, tabs.indexWhere((t) => t.$3 == active));
     // The whole library is empty (no music source added, no local songs): show only the empty state, no tabs or Coverflow
@@ -213,7 +214,7 @@ class _LibraryHeader extends StatelessWidget {
     );
     if (tvLayout) {
       // TV: two separate rows in hierarchy order. The main tab bar
-      // (歌曲 | 专辑 | 歌单 | 艺人) is on top; the sort / filter controls
+      // (歌单 | 专辑 | 艺人 | 歌曲) is on top; the sort / filter controls
       // (标题 A-Z | 发行时间 | 加入时间, 全部 | 我创建的 | 收藏的) are their own
       // row below the tabs, directly above the content. Coverflow is a desktop
       // pointer view and is left out of the TV header.

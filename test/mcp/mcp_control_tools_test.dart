@@ -426,8 +426,28 @@ void main() {
     expect(app.audioTuning.reconnect, false);
     expect((await set('audioPerf', {'bogus': 1})).isError, true);
 
+    // Default library page: 歌单 first; every tab accepted, junk rejected.
+    expect(app.libraryDefaultTab, LibraryDefaultTab.playlists);
     final tab = await set('libraryDefaultTab', 'albums');
     expect(tab.json['value'], 'albums');
+    expect(app.libraryDefaultTab, LibraryDefaultTab.albums);
+    expect((await set('libraryDefaultTab', 'artists')).json['value'], 'artists');
+    expect((await set('libraryDefaultTab', 'playlists')).json['value'], 'playlists');
+    expect((await set('libraryDefaultTab', 'songs')).json['value'], 'songs');
+    expect((await set('libraryDefaultTab', 'nope')).isError, true);
+    await set('libraryDefaultTab', 'albums');
+
+    // Lyric translation: explicit per-track override via MCP; null clears it.
+    expect((await set('lyricTranslation', true)).json['value'], true);
+    expect(app.lyricTranslation, true);
+    expect(app.lyricTranslationForTrack, true);
+    expect((await set('lyricTranslation', false)).json['value'], false);
+    expect(app.lyricTranslationForTrack, false);
+    expect((await set('lyricTranslation', null)).json['value'], isNull);
+    expect(app.lyricTranslationForTrack, isNull);
+    // Garbage that is not a boolean is rejected and leaves the choice alone.
+    expect((await set('lyricTranslation', ['x'])).isError, true);
+    expect(app.lyricTranslationForTrack, isNull);
     expect((await set('trackChangeNotification', false)).json['value'], false);
     expect((await set('keepRunning', false)).json['value'], false);
     expect((await set('miniLyric', true)).json['value'], true);

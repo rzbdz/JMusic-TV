@@ -1,12 +1,17 @@
 // Plugins shipped inside the APK, installed into the plugin directory on first launch.
 //
 // The TV build can't rely on the user pasting GitHub links or picking local folders
-// (and the TV may not reach GitHub at all), so the APK carries the NetEase source and
-// a no-login fallback source. On start-up each bundled plugin is installed only when
-// it is missing; a newer or equal version already on disk is left alone, an older one
-// is upgraded only when it asks for no new permissions, and a plugin the user
-// uninstalled stays uninstalled. The first bundled plugin that is present becomes the
-// music source of a fresh install (no `source` in prefs.json yet).
+// (and the TV may not reach GitHub at all), so dev builds carry an online music source
+// and a no-login fallback source in the APK. On start-up each bundled plugin is
+// installed only when it is missing; a newer or equal version already on disk is left
+// alone, an older one is upgraded only when it asks for no new permissions, and a
+// plugin the user uninstalled stays uninstalled. The first bundled plugin that is
+// present becomes the music source of a fresh install (no `source` in prefs.json yet).
+//
+// To build without bundled plugins (nothing is installed from the APK; plugins already
+// provisioned in app data are kept and keep loading):
+//
+//   flutter build apk --release --dart-define=YPM_BUNDLE_PLUGINS=false
 
 import 'dart:convert';
 import 'dart:io';
@@ -32,10 +37,25 @@ class BundledPlugin {
 
 const bundledPluginAssetRoot = 'assets/bundled_plugins/';
 
-/// Bundled plugins in priority order: the login-capable NetEase source first, the
-/// no-login multi-source fallback second.
+/// Whether the APK's bundled plugins are installed on start-up.
+///
+/// Defaults to true so existing builds keep working. Build with
+/// `--dart-define=YPM_BUNDLE_PLUGINS=false` to disable bundled installation;
+/// plugins already present in app data are left untouched and keep loading.
+const bool kBundlePlugins = bool.fromEnvironment(
+  'YPM_BUNDLE_PLUGINS',
+  defaultValue: true,
+);
+
+// The primary bundled plugin's asset directory and id. The id is persisted in
+// prefs.json and in the plugin data directory, so it must not change.
+const _primaryAssetDir = 'netease';
+const _primaryPluginId = 'youradoptyd.netease';
+
+/// Bundled plugins in priority order: the login-capable online music source first,
+/// the no-login multi-source fallback second.
 const bundledPlugins = [
-  BundledPlugin('netease', 'youradoptyd.netease'),
+  BundledPlugin(_primaryAssetDir, _primaryPluginId),
   BundledPlugin('all-music', 'zhuzhengjun.jm-plugin-all-music'),
 ];
 
@@ -67,13 +87,20 @@ class BundledPluginsResult {
 /// seeds `prefs.json` so the app opens on the first available bundled source.
 ///
 /// Call before the app state is created (it reads `prefs.json` at construction).
+/// Does nothing when [enabled] (default [kBundlePlugins]) is false.
 /// Returns without throwing for per-plugin failures; they are reported in [result].
 Future<BundledPluginsResult> installBundledPlugins({
   required String supportDir,
   AssetBundle? bundle,
   List<BundledPlugin> plugins = bundledPlugins,
   bool seedDefaultSource = true,
+  bool enabled = kBundlePlugins,
 }) async {
+  // Flag off: install nothing and touch neither the plugin directory nor prefs.json,
+  // so plugins already provisioned in app data stay exactly as they are.
+  if (!enabled) {
+    return const BundledPluginsResult(installed: [], kept: [], failed: {});
+  }
   final b = bundle ?? rootBundle;
   final pluginsRoot = p.join(supportDir, 'plugins');
   Directory(pluginsRoot).createSync(recursive: true);
@@ -170,7 +197,7 @@ Future<BundledPluginsResult> installBundledPlugins({
   );
 }
 
-/// TV builds default the bundled NetEase source to lossless FLAC.
+/// TV builds default the bundled online music source to lossless FLAC.
 ///
 /// Runs before the plugins load (and before [installBundledPlugins]) so the
 /// first start already picks the setting up. Only a missing `quality` key is
@@ -187,7 +214,7 @@ Future<void> seedTvPluginDefaults({required String supportDir}) async {
 /// TV mode switch turned the TV layout on.
 Future<void> seedLosslessPluginDefault({required String supportDir}) async {
   if (!tvLayout) return;
-  const id = 'youradoptyd.netease';
+  const id = _primaryPluginId;
   final file = File(p.join(supportDir, 'plugin-data', id, 'settings.json'));
   Map<String, Object?> current = {};
   if (file.existsSync()) {

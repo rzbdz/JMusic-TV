@@ -30,20 +30,41 @@ void main() {
   setUp(_clearPrefs);
   tearDown(_clearPrefs);
 
-  test('defaults to albums when unconfigured or invalid in prefs', () {
+  test('defaults to playlists when unconfigured or invalid in prefs', () {
     final app1 = AppState();
     addTearDown(app1.dispose);
-    expect(app1.libraryDefaultTab, LibraryDefaultTab.albums);
-    expect(app1.defaultLibraryPath, '/library/albums');
-    expect(app1.path, '/library/albums');
+    expect(app1.libraryDefaultTab, LibraryDefaultTab.playlists);
+    expect(app1.defaultLibraryPath, '/library/playlists');
+    expect(app1.path, '/library/playlists');
 
     _prefsFile()
       ..parent.createSync(recursive: true)
       ..writeAsStringSync(jsonEncode({'libraryDefaultTab': 'unknown'}));
     final app2 = AppState();
     addTearDown(app2.dispose);
-    expect(app2.libraryDefaultTab, LibraryDefaultTab.albums);
-    expect(app2.path, '/library/albums');
+    expect(app2.libraryDefaultTab, LibraryDefaultTab.playlists);
+    expect(app2.path, '/library/playlists');
+  });
+
+  test('every library tab is configurable and persisted', () {
+    for (final tab in LibraryDefaultTab.values) {
+      _clearPrefs();
+      final app1 = AppState();
+      app1.setLibraryDefaultTab(tab);
+      expect(app1.defaultLibraryPath, '/library/${tab.name}');
+      app1.dispose();
+      final app2 = AppState();
+      addTearDown(app2.dispose);
+      expect(app2.libraryDefaultTab, tab);
+      expect(app2.defaultLibraryPath, '/library/${tab.name}');
+      expect(app2.path, '/library/${tab.name}');
+    }
+    expect(LibraryDefaultTab.values.map((t) => t.name).toList(), [
+      'playlists',
+      'albums',
+      'artists',
+      'songs',
+    ]);
   });
 
   test('persists selection and uses it on next launch', () {
@@ -62,16 +83,17 @@ void main() {
   test('updates saved library start path on next launch', () {
     _prefsFile()
       ..parent.createSync(recursive: true)
-      ..writeAsStringSync(jsonEncode({'start': '/library/albums'}));
+      ..writeAsStringSync(jsonEncode({'start': '/library/playlists'}));
 
     final app1 = AppState();
     addTearDown(app1.dispose);
-    app1.setLibraryDefaultTab(LibraryDefaultTab.playlists);
+    // Changing the default also moves a saved /library start path.
+    app1.setLibraryDefaultTab(LibraryDefaultTab.albums);
 
     final app2 = AppState();
     addTearDown(app2.dispose);
-    expect(app2.libraryDefaultTab, LibraryDefaultTab.playlists);
-    expect(app2.path, '/library/playlists');
+    expect(app2.libraryDefaultTab, LibraryDefaultTab.albums);
+    expect(app2.path, '/library/albums');
   });
 
   test('goTab and source switching respect configured default library tab', () {

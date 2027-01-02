@@ -57,6 +57,42 @@ import 'web_sign_in.dart';
 
 enum NpTab { lyrics, queue, similar, comments }
 
+/// Sections of the sidebar / TV rail. On a TV each one keeps its own history
+/// stack (see `AppState.goTab`).
+enum TvTab { home, discover, library, search, settings }
+
+/// Whether [route] is the root page of a rail section. Navigating to a root
+/// selects that section's stack; any other route is recorded on the active
+/// section's stack.
+bool tvTabIsRoot(String route) =>
+    route == '/home' ||
+    route == '/discover' ||
+    route == '/search' ||
+    route == '/settings' ||
+    route == '/profile' ||
+    route == '/library' ||
+    route.startsWith('/library/') ||
+    route.startsWith('/coverflow');
+
+/// The section a route belongs to by its prefix: `/home…` Home, `/discover…`
+/// Discover, `/library…` `/album…` `/playlist…` `/artist…` `/coverflow…`
+/// Library, `/search…` Search, `/settings…` `/profile…` Settings. Anything
+/// else is treated as Library, like the rail's highlight fallback.
+TvTab tvTabOf(String route) {
+  if (route == '/home' || route.startsWith('/home/')) return TvTab.home;
+  if (route == '/discover' || route.startsWith('/discover/')) {
+    return TvTab.discover;
+  }
+  if (route == '/search' || route.startsWith('/search/')) return TvTab.search;
+  if (route == '/settings' ||
+      route.startsWith('/settings/') ||
+      route == '/profile' ||
+      route.startsWith('/profile/')) {
+    return TvTab.settings;
+  }
+  return TvTab.library;
+}
+
 enum LyricMode { original, both, trans }
 
 enum LoopMode { off, all, one }
@@ -260,13 +296,84 @@ class AppState extends ChangeNotifier {
   // For debugging: --dart-define=ROUTE=/search opens a page directly, NP=lyrics|queue|similar opens Now Playing, TRACK=n selects the nth song in the queue
   // Start page: home if there is one, otherwise Discover, otherwise the library. Only known after plugins load,
   // so use the last computed one first and change it after loading (if the user hasn't navigated elsewhere yet).
+  //
+  // Two stack models share this state:
+  //
+  //  * Desktop/phone (tvLayout off): one history stack [_stack], as before.
+  //    goTab(i) is an ordinary navigation (go) that leaves the previous page
+  //    behind Back.
+  //
+  //  * TV (tvLayout on): each rail section keeps its own history stack.
+  //    [_tabStacks] maps a section (TvTab) to its pages; [_tvTab] is the
+  //    active section. [_stack] mirrors the active section's stack, so `path`,
+  //    `canBack`, `back()`, `forward()` and `_refreshLibraryIfShown` work as
+  //    before. goTab(i) switches the active section and restores the stack it
+  //    had (its root if it was never visited); it never pushes on, or clears,
+  //    another section's stack. Routes opened from a section are recorded on
+  //    that section's stack (an artist page opened from Home belongs to Home,
+  //    the same artist opened from Library belongs to Library).
   final List<String> _stack = [
     _initialStartPath(),
     if (const String.fromEnvironment('ROUTE').isNotEmpty)
       const String.fromEnvironment('ROUTE'),
   ];
+
+  /// TV per-section stacks. The active section's copy is written through on
+  /// every navigation; the others keep the pages they were left on.
+  final Map<TvTab, List<String>> _tabStacks = {};
+
+  /// TV: the active rail section (resolved lazily by [_activeTab]). Null on
+  /// desktop/phone and until the first TV navigation.
+  TvTab? _tvTab;
+
+  bool get _useTabStacks => tvLayout;
+
+  /// The active TV section, resolved lazily (tvLayout may be turned on after
+  /// construction, e.g. in tests that flip the global before pumping).
+  TvTab? get _activeTab {
+    if (!_useTabStacks) return null;
+    final t = _tvTab ??= tvTabOf(_stack.last);
+    // Capture the launch page on the first TV navigation so the section it
+    // belongs to is never lost (its saved stack is its root if it was a root).
+    _tabStacks.putIfAbsent(t, () => List<String>.of(_stack));
+    return t;
+  }
+
+  void _syncTabStacks() {
+    final t = _activeTab;
+    if (t == null) return;
+    _tabStacks[t] = List<String>.of(_stack);
+  }
+
+  String _tabRoot(TvTab t) => switch (t) {
+    TvTab.home => '/home',
+    TvTab.discover => '/discover',
+    TvTab.library => defaultLibraryPath,
+    TvTab.search => '/search',
+    TvTab.settings => '/settings',
+  };
+
+  void _loadTab(TvTab tab) {
+    final saved = _tabStacks[tab];
+    _stack
+      ..clear()
+      ..addAll(saved ?? [_tabRoot(tab)]);
+    _tvTab = tab;
+  }
+
   String get path => _stack.last;
   bool get canBack => _stack.length > 1;
+
+  /// The active TV section's stack (a copy), for tests and diagnostics.
+  @visibleForTesting
+  List<String> get tvTabStack =>
+      _useTabStacks ? List<String>.of(_stack) : const [];
+
+  /// The saved stack of TV section [tab] (its root when never visited).
+  @visibleForTesting
+  List<String> tvStackOf(TvTab tab) =>
+      List<String>.of(_tabStacks[tab] ?? [_tabRoot(tab)]);
+
   // Incremented on every navigation, drives page transition animations
   int navSerial = 0;
   bool navBack = false;
@@ -283,17 +390,70 @@ class AppState extends ChangeNotifier {
 
   void go(String p) {
     if (path == p) return;
+    if (!_useTabStacks) {
+      _forward.clear();
+      _stack.add(p);
+      _navigated();
+      return;
+    }
+    // A rail root of another section selects that section: its saved stack is
+    // restored (the root when it was never visited) and [p] is appended unless
+    // it already is the top page. Any other route is recorded on the active
+    // section's stack.
+    final cur = _activeTab!;
+    final own = tvTabOf(p);
     _forward.clear();
-    _stack.add(p);
-    navSerial++;
-    navBack = false;
-    _refreshLibraryIfShown();
-    notifyListeners();
+    if (tvTabIsRoot(p) && own != cur) {
+      _syncTabStacks();
+      final saved = _tabStacks[own];
+      _tvTab = own;
+      _stack.clear();
+      if (saved == null || saved.isEmpty) {
+        _stack.add(p);
+      } else {
+        _stack.addAll(saved);
+        if (path != p) _stack.add(p);
+      }
+    } else {
+      _tvTab = cur;
+      _stack.add(p);
+    }
+    _syncTabStacks();
+    _navigated();
   }
 
   void replace(String p) {
     if (path == p) return;
-    _stack[_stack.length - 1] = p;
+    if (!_useTabStacks) {
+      _stack[_stack.length - 1] = p;
+      _navigated();
+      return;
+    }
+    final cur = _activeTab!;
+    final own = tvTabOf(p);
+    if (tvTabIsRoot(p) && own != cur) {
+      // A rail root of another section: switch to it and put [p] on its stack.
+      // With no history (or only its root) [p] becomes the root; a section
+      // with deeper history keeps its pages and gets [p] on top instead of
+      // losing the page it was left on.
+      _syncTabStacks();
+      final saved = _tabStacks[own];
+      _tvTab = own;
+      _stack.clear();
+      if (saved != null && saved.length > 1) _stack.addAll(saved);
+      _stack.add(p);
+    } else {
+      // The active section's top page is replaced (a route with another
+      // section's prefix, e.g. /album… opened from Search, is recorded here
+      // on the active stack; it never touches the section its prefix names).
+      _tvTab = cur;
+      _stack[_stack.length - 1] = p;
+    }
+    _syncTabStacks();
+    _navigated();
+  }
+
+  void _navigated() {
     navSerial++;
     navBack = false;
     _refreshLibraryIfShown();
@@ -303,6 +463,7 @@ class AppState extends ChangeNotifier {
   void back() {
     if (!canBack) return;
     _forward.add(_stack.removeLast());
+    _syncTabStacks();
     navSerial++;
     navBack = true;
     _refreshLibraryIfShown();
@@ -312,6 +473,7 @@ class AppState extends ChangeNotifier {
   void forward() {
     if (!canForward) return;
     _stack.add(_forward.removeLast());
+    _syncTabStacks();
     navSerial++;
     navBack = false;
     _refreshLibraryIfShown();
@@ -320,6 +482,11 @@ class AppState extends ChangeNotifier {
 
   /// The [i]th sidebar page (0 home, 1 Discover, 2 library, 3 search), going to the same place as the sidebar button.
   /// Goes to the library when the current source has no home or Discover (local mode has neither).
+  ///
+  /// TV: switches to the section and restores the stack it had (the page it
+  /// was left on; its root when never visited — defaultLibraryPath for the
+  /// library). Nothing is pushed on the section being left and its stack is
+  /// kept. Desktop/phone: an ordinary navigation (go).
   void goTab(int i) {
     final target = switch (i) {
       0 when !hasHome => defaultLibraryPath,
@@ -333,14 +500,57 @@ class AppState extends ChangeNotifier {
       go(target);
       return;
     }
-    // TV: the rail tabs are peers, not a history. Switching tabs starts a fresh
-    // stack so Back from Home runs the home rule (Now Playing + exit hint)
-    // instead of walking back through previously visited tabs.
-    if (path == target) return;
+    final cur = _activeTab!;
+    _syncTabStacks();
+    final tab = tvTabOf(target);
+    // Already on this section: stay on its current page, its stack is kept.
+    if (tab == cur) return;
+    // Sections never visited have no saved stack yet: save the current one
+    // before loading the target (so the section being left keeps its pages).
+    var saved = _tabStacks[tab];
+    if (saved == null || saved.isEmpty) {
+      saved = [target];
+    } else if (tab == TvTab.library &&
+        saved.first.startsWith('/library') &&
+        saved.first != target) {
+      // The library section's root follows the configured default tab (only
+      // when the root is a library tab itself, never a /coverflow default
+      // left behind by the desktop sidebar).
+      saved[0] = target;
+    }
+    _tabStacks[tab] = saved;
+    _loadTab(tab);
     _forward.clear();
+    navSerial++;
+    navBack = false;
+    _refreshLibraryIfShown();
+    notifyListeners();
+  }
+
+  /// Clears every TV section's history stack: each one goes back to just its
+  /// root, so Back at any section's root runs that section's root rule. The
+  /// active section is reset at once; Now Playing stays open above it. Called
+  /// by the TV Now Playing history timer ([tvNpHistoryClearDelay]); a no-op on
+  /// desktop/phone.
+  void clearTabHistories() {
+    if (!_useTabStacks) return;
+    _syncTabStacks();
+    final cleared = <TvTab>[];
+    for (final e in _tabStacks.entries) {
+      final s = e.value;
+      if (s.length > 1) {
+        cleared.add(e.key);
+      }
+    }
+    if (cleared.isEmpty) return;
+    for (final t in cleared) {
+      _tabStacks[t] = [_tabStacks[t]!.first];
+    }
+    _forward.clear();
+    final t = _activeTab!;
     _stack
       ..clear()
-      ..add(target);
+      ..addAll(_tabStacks[t] ?? [_tabRoot(t)]);
     navSerial++;
     navBack = false;
     _refreshLibraryIfShown();
@@ -372,6 +582,11 @@ class AppState extends ChangeNotifier {
       ..clear()
       ..addAll([start, if (cur.startsWith('/settings')) cur]);
     _forward.clear();
+    _tabStacks.clear();
+    if (_useTabStacks) {
+      _tvTab = tvTabOf(_stack.last);
+      _syncTabStacks();
+    }
     navSerial++;
     navBack = false;
   }
@@ -380,7 +595,14 @@ class AppState extends ChangeNotifier {
   void _leaveMissingTabs() {
     if ((path == '/home' && !hasHome) ||
         (path == '/discover' && !hasDiscover)) {
-      replace(defaultLibraryPath);
+      // Fall back to the library on the active section's stack: this is a
+      // correction of the current page, not a rail switch.
+      _stack[_stack.length - 1] = defaultLibraryPath;
+      _tvTab = tvTabOf(defaultLibraryPath);
+      _syncTabStacks();
+      navSerial++;
+      navBack = false;
+      _refreshLibraryIfShown();
     }
   }
 
@@ -492,16 +714,104 @@ class AppState extends ChangeNotifier {
       (r >= 0x1100 && r <= 0x11FF) || // Hangul Jamo
       (r >= 0x20000 && r <= 0x2FA1F); // CJK extensions B–F, compatibility
 
-  void openNowPlaying([NpTab? tab]) {
+  // ───── Now Playing history clear (TV) ─────
+  /// After Now Playing has stayed open continuously for this long, every TV
+  /// section's back-stack history is cleared (each resets to its root).
+  static const Duration tvNpHistoryClearDelay = Duration(minutes: 1);
+
+  /// Creates the timer for the history clear; injectable for tests.
+  Timer Function(Duration, void Function()) tvHistoryTimerFactory =
+      Timer.new;
+
+  Timer? _npHistoryTimer;
+
+  /// Whether the TV Now Playing history-clear timer is running.
+  bool get npHistoryTimerActive => _npHistoryTimer?.isActive ?? false;
+
+  /// When true the timer is (re)armed by [openNowPlaying] itself, without a
+  /// widget tree (pure AppState unit tests / tools). Inside the app an
+  /// [AppScope] is mounted instead: it drives the timer from the widget tree,
+  /// so the timer is cancelled when the tree is torn down.
+  bool autoNpHistoryTimer = false;
+
+  /// Whether a mounted [AppScope] is driving the timer.
+  bool _npTimerHost = false;
+
+  /// The app is in the foreground while Now Playing is open.
+  bool _npForeground = true;
+  bool get _npHistoryWanted =>
+      tvLayout && npOpen && _npForeground && (_npHistoryHosted || autoNpHistoryTimer);
+  bool get _npHistoryHosted => _npTimerHost;
+
+  void _setNpTimerHost(bool mounted) {
+    _npTimerHost = mounted;
+    if (mounted) {
+      if (_npHistoryWanted) {
+        if (_npHistoryTimer == null) _armNpHistoryTimer();
+      } else {
+        cancelNpHistoryTimer();
+      }
+    } else {
+      // The tree went away: never leave a timer behind for a dead widget tree.
+      cancelNpHistoryTimer();
+    }
+  }
+
+  void _pauseNpHistoryTimer() {
+    _npForeground = false;
+    cancelNpHistoryTimer();
+  }
+
+  void _resumeNpHistoryTimer() {
+    _npForeground = true;
+    if (_npHistoryWanted && _npHistoryTimer == null) _armNpHistoryTimer();
+  }
+
+  void _armNpHistoryTimer() {
+    _npHistoryTimer?.cancel();
+    _npHistoryTimer = tvHistoryTimerFactory(tvNpHistoryClearDelay, () {
+      _npHistoryTimer = null;
+      if (_disposed) return;
+      clearTabHistories();
+    });
+  }
+
+  /// (Re)starts the 60 s history-clear timer. Called when Now Playing becomes
+  /// visible on a TV; a track change or the controls showing does not restart it.
+  void startNpHistoryTimer() {
+    cancelNpHistoryTimer();
+    if (!_npHistoryWanted) return;
+    _armNpHistoryTimer();
+  }
+
+  /// Cancels the history-clear timer (Now Playing closed before 60 s).
+  void cancelNpHistoryTimer() {
+    _npHistoryTimer?.cancel();
+    _npHistoryTimer = null;
+  }
+
+  void _npOpenChanged() {
+    if (npOpen) {
+      startNpHistoryTimer();
+    } else {
+      cancelNpHistoryTimer();
+    }
+  }
+
+  void setNpOpen(bool open, [NpTab? tab]) {
     if (tab != null) npTab = tab;
-    npOpen = true;
+    if (npOpen == open) {
+      if (!open) cancelNpHistoryTimer();
+      return;
+    }
+    npOpen = open;
+    _npOpenChanged();
     notifyListeners();
   }
 
-  void closeNowPlaying() {
-    npOpen = false;
-    notifyListeners();
-  }
+  void openNowPlaying([NpTab? tab]) => setNpOpen(true, tab);
+
+  void closeNowPlaying() => setNpOpen(false);
 
   void setNpTab(NpTab t) {
     npTab = t;
@@ -897,7 +1207,23 @@ class AppState extends ChangeNotifier {
   void _pickStart() {
     final start = _startPath;
     _savePrefs({'start': start});
-    if (_stack.length == 1 && _stack.first != start) _stack[0] = start;
+    if (!_useTabStacks) {
+      if (_stack.length == 1 && _stack.first != start) _stack[0] = start;
+      return;
+    }
+    // TV: only an untouched start page is replaced (still on the launch
+    // section's root, nothing opened yet); a section stack is never rewritten
+    // once the user has navigated in it.
+    _syncTabStacks();
+    if (_stack.length == 1 &&
+        _stack.first != start &&
+        tvTabIsRoot(_stack.first)) {
+      final target = tvTabOf(start);
+      if (_activeTab == target && _tabStacks.length == 1) {
+        _stack[0] = start;
+        _tabStacks[target] = List<String>.of(_stack);
+      }
+    }
   }
 
   // Sections ("style:count") each source's home had last time; the skeleton is drawn from them while loading so the layout doesn't jump when content arrives.
@@ -1642,6 +1968,7 @@ class AppState extends ChangeNotifier {
     Analytics.instance.event('source_change', {'music_source': id});
     // Songs from the previous source don't stay in the queue
     npOpen = false;
+    cancelNpHistoryTimer();
     clearQueue();
     _scheduleRefresh();
     _resetToStart();
@@ -2857,6 +3184,7 @@ class AppState extends ChangeNotifier {
   /// Goes to a page, collapsing Now Playing first if open.
   void open(String route) {
     npOpen = false;
+    cancelNpHistoryTimer();
     go(route);
     notifyListeners();
   }
@@ -5663,6 +5991,8 @@ class AppState extends ChangeNotifier {
     _urlPrefetchTimer?.cancel();
     _streamPrefetcher.clear();
     _sleepTick?.cancel();
+    _npTimerHost = false;
+    cancelNpHistoryTimer();
     if (_eqSave?.isActive ?? false) {
       _eqSave!.cancel();
       _savePrefs({'eq': eq.toJson()});
@@ -5695,16 +6025,76 @@ class AppState extends ChangeNotifier {
 }
 
 /// Provided through InheritedNotifier; any change rebuilds dependent widgets.
-class AppScope extends InheritedNotifier<AppState> {
-  const AppScope({super.key, required AppState state, required super.child})
-    : super(notifier: state);
+///
+/// While an [AppScope] is mounted its state's TV Now Playing history timer is
+/// driven by the live widget tree (see [TvNpHistoryDriver]): the timer runs
+/// only while Now Playing is open and is cancelled when the scope goes away.
+/// A state without an AppScope (pure AppState unit tests) runs the timer only
+/// when [AppState.autoNpHistoryTimer] is on.
+class AppScope extends StatefulWidget {
+  const AppScope({super.key, required this.state, required this.child});
+
+  final AppState state;
+  final Widget child;
 
   static AppState of(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<AppScope>()!.notifier!;
+      context.dependOnInheritedWidgetOfExactType<_AppScopeData>()!.notifier!;
 
   /// Reads only, without subscribing.
   static AppState read(BuildContext context) =>
-      context.getInheritedWidgetOfExactType<AppScope>()!.notifier!;
+      context.getInheritedWidgetOfExactType<_AppScopeData>()!.notifier!;
+
+  @override
+  State<AppScope> createState() => _AppScopeState();
+}
+
+class _AppScopeState extends State<AppScope> with WidgetsBindingObserver {
+  void _sync() => widget.state._setNpTimerHost(mounted);
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(AppScope old) {
+    super.didUpdateWidget(old);
+    if (!identical(old.state, widget.state)) {
+      old.state._setNpTimerHost(false);
+      _sync();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState lifecycle) {
+    // Leaving the app (home button, another app) cancels the timer: the minute
+    // has to be spent on Now Playing. Coming back restarts it from zero.
+    if (lifecycle == AppLifecycleState.resumed) {
+      widget.state._resumeNpHistoryTimer();
+    } else if (lifecycle == AppLifecycleState.paused ||
+        lifecycle == AppLifecycleState.hidden) {
+      widget.state._pauseNpHistoryTimer();
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    // `mounted` is still true while dispose() runs: tell the state directly
+    // that nothing drives its timer any more.
+    widget.state._setNpTimerHost(false);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      _AppScopeData(notifier: widget.state, child: widget.child);
+}
+
+class _AppScopeData extends InheritedNotifier<AppState> {
+  const _AppScopeData({required super.notifier, required super.child});
 }
 
 extension AppX on BuildContext {

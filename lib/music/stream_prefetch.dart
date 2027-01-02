@@ -2,7 +2,7 @@
 // parallel, independently of the full-audio disk-cache downloads.
 //
 // Why: getting a playable URL means a round trip through the QuickJS plugin
-// (NetEase API call, signature, sometimes a mirror probe). Doing that when the
+// (a plugin API call, signature check, sometimes a mirror probe). Doing that when the
 // user presses "next" adds that latency before libmpv even starts opening the
 // stream. Resolving the next few URLs right after a track opens makes skipping
 // and natural track changes open (almost) immediately.

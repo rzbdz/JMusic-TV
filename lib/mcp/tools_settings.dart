@@ -1,6 +1,6 @@
 // MCP tools for reading and changing app settings: appearance, TV mode,
 // playback options, equalizer, audio buffer tuning, cache, sleep timer,
-// MCP server config and plugin settings (including NetEase audio quality).
+// MCP server config and plugin settings (including plugin settings).
 
 import '../debug.dart';
 import '../l10n/l10n.dart';
@@ -758,7 +758,7 @@ List<McpTool> buildSettingsTools() => [
     inputSchema: const {
       'type': 'object',
       'properties': {
-        'id': {'type': 'string', 'description': 'Plugin id, e.g. "youradoptyd.netease".'},
+        'id': {'type': 'string', 'description': 'Plugin id (as listed by list_sources), e.g. "<plugin-id>".'},
         'enabled': {'type': 'boolean', 'description': 'true to enable, false to disable.'},
       },
       'required': ['id', 'enabled'],
@@ -789,8 +789,8 @@ List<McpTool> buildSettingsTools() => [
     readOnly: true,
     idempotent: true,
     description:
-        'Read the settings schema and current values of a plugin (defaults to the active source, e.g. the NetEase plugin: '
-        'audio quality, login method, scrobble, lyric translation, tabs). Password values are masked as "***".',
+        'Read the settings schema and current values of a plugin (defaults to the active source, e.g. audio quality, '
+        'login method, scrobble, lyric translation, tabs). Password values are masked as "***".',
     inputSchema: const {
       'type': 'object',
       'properties': {
@@ -831,9 +831,9 @@ List<McpTool> buildSettingsTools() => [
     idempotent: true,
     mutatesData: true,
     description:
-        'Change one or more settings of a running plugin. Examples: set the NetEase audio quality with '
-        'source:"youradoptyd.netease", key:"quality", value:"lossless" (or standard/higher/exhigh/hires/jyeffect/sky/dolby/jymaster, '
-        'or "" to follow the player); enable comments with key:"showComments", value:true. '
+        'Change one or more settings of a running plugin. Examples: set an audio quality setting on the active source with '
+        'source:"<plugin-id>", key:"quality", value:"high" (or "" to follow the player); enable comments with '
+        'key:"showComments", value:true. '
         'Pass either key+value or settings:{key:value,...}. Settings apply immediately.',
     inputSchema: const {
       'type': 'object',

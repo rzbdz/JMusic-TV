@@ -84,7 +84,7 @@ List<McpTool> buildDebugTools() => [
         'source': {
           'type': 'string',
           'description':
-              'Restrict plugin diagnostics to one plugin/source id (e.g. "youradoptyd.netease").',
+              'Restrict plugin diagnostics to one plugin/source id (as listed by list_sources).',
         },
       },
       'additionalProperties': false,

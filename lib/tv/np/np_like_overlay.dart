@@ -2,7 +2,7 @@
 // unlike gesture is held on the TV Now Playing page.
 //
 // Pure: no controllers, no tickers, no implicit animations. Every bit of
-// motion comes from the four values the page passes in, so the overlay never
+// motion comes from the values the page passes in, so the overlay never
 // schedules frames when the page is idle. It is intentionally NOT gated by
 // `reduceMotion`: this is a user-initiated gesture (the page's own
 // AnimationControllers use AnimationBehavior.preserve).
@@ -59,6 +59,7 @@ const double npLikeAppearStartScale = 0.86;
 ///     progress: _likeFill.value,      // 0..1 raw hold progress
 ///     liked: app.isLiked,             // CURRENT app state before the toggle
 ///     burst: burst >= 1 ? 0.0 : burst,// 0..1 burst clock
+///     grey: _unlikeGesture,           // true for the whole unliking gesture
 ///   ),
 /// ])
 /// ```
@@ -69,16 +70,26 @@ const double npLikeAppearStartScale = 0.86;
 ///
 /// [liked] is the CURRENT liked state (`app.isLiked`), NOT the target:
 ///   · liked == false → the gesture is LIKING: the heart is the dim outline and
-///     [progress] lights the bright trace CLOCKWISE from the bottom tip.
+///     [progress] lights the bright red trace CLOCKWISE from the bottom tip.
 ///   · liked == true  → the gesture is UNLIKING: the solid fill drains while
 ///     the bright trace sweeps COUNTER-CLOCKWISE from the bottom tip.
 /// These are exactly [NpHeartPainter]'s semantics, so the big heart is just
 /// `NpHeartPainter(liked: liked, trace: progress, burst: burst,
-/// clockwise: !liked)`.
+/// clockwise: !liked, grey: grey)`.
 ///
 /// Completion: once the toggle lands pass the NEW state and reset progress,
 /// i.e. liking done → `liked: true, progress: 0, burst: 0→1` (solid fill +
 /// burst); unliking done → `liked: false, progress: 0` (resting outline).
+///
+/// [grey] selects the neutral "cancel like" palette for the whole unliking
+/// gesture. The page keeps it true from the moment the unlike gesture starts
+/// (liked == true) until the overlay closes, so the draining fill, the
+/// counter-clockwise trace AND the resting outline held after the cancel
+/// completes (liked == false, progress == 0 during the overlay's hold) are
+/// all grey instead of red. With `grey == true` the big heart is painted
+/// grey with `clockwise: false` (counter-clockwise); with `grey == false`
+/// (default) it is the red heart with `clockwise: !liked` — exactly the
+/// original look. Like bursts are never painted grey ([NpHeartPainter.grey]).
 ///
 /// All inputs are clamped, so out-of-range animation values are safe.
 class NpLikeOverlay extends StatelessWidget {
@@ -88,6 +99,7 @@ class NpLikeOverlay extends StatelessWidget {
     required this.progress,
     required this.liked,
     required this.burst,
+    this.grey = false,
   });
 
   /// 0..1 fade/scale-in of the whole overlay; 0 = fully hidden (nothing is
@@ -105,6 +117,14 @@ class NpLikeOverlay extends StatelessWidget {
 
   /// 0..1 burst clock, forwarded to [NpHeartPainter.burst].
   final double burst;
+
+  /// True for the whole UNLIKING gesture (from the moment it starts until the
+  /// overlay closes, including the resting outline held after the cancel
+  /// landed): the big heart uses the neutral grey palette and always traces
+  /// counter-clockwise ([NpHeartPainter.clockwise] false). False (default) =
+  /// the red heart, clockwise trace when liking. The page passes
+  /// `grey: _unlikeGesture`.
+  final bool grey;
 
   @override
   Widget build(BuildContext context) {
@@ -173,7 +193,11 @@ class NpLikeOverlay extends StatelessWidget {
                                       liked: liked,
                                       trace: p,
                                       burst: b,
-                                      clockwise: !liked,
+                                      // Unliking gesture: grey, counter-
+                                      // clockwise. Otherwise the original red
+                                      // heart (clockwise while liking).
+                                      clockwise: grey ? false : !liked,
+                                      grey: grey,
                                     ),
                                   ),
                                 ),

@@ -27,7 +27,7 @@ PS5 / Switch / Xbox UIs the pattern is:
 
 | Class | Examples | Focused behavior | OK |
 | :--- | :--- | :--- | :--- |
-| **Navigation** (focus = select) | `LineTabs` (library tabs, search result tabs — the search kinds 单曲 / 歌单 / … are a `LineTabs`, not a Segmented — artist page 专辑 / 单曲与EP tabs), `TextTabs` (Songs sort 加入时间 / 标题 A-Z / 艺人 A-Z / 专辑 A-Z; Albums sort 标题 A-Z / 发行时间; playlist sort 默认 / 标题 / 专辑 and filter 全部 / 我创建的 / 收藏的), `Segmented` (settings option groups), the TV rail tab list (home / discover / library / search / settings, vertical: UP/DOWN) | Whole bar highlighted; LEFT/RIGHT (UP/DOWN on the rail) change the selection immediately, animated; content follows | Not required (OK is a no-op on the bar while focus is on it — no confirm ring). Exception: on the **Songs** sort bar and the **playlist** sort bar OK flips the direction of the active key (标题 A-Z ↔ 标题 Z-A, 艺人 A-Z ↔ 艺人 Z-A / 专辑 A-Z ↔ 专辑 Z-A), the same as tapping the selected tab with a pointer. 加入时间, the whole Albums sort bar (标题 A-Z / 发行时间) and 默认 have no reverse order |
+| **Navigation** (focus = select) | `LineTabs` (library tabs, search result tabs — the search kinds 单曲 / 歌单 / … are a `LineTabs`, not a Segmented — artist page 专辑 / 单曲与EP tabs), `TextTabs` (Songs sort 加入时间 / 标题 A-Z / 艺人 A-Z / 专辑 A-Z; Albums sort 标题 A-Z / 发行时间; playlist sort 默认 / 标题 / 专辑 and filter 全部 / 我创建的 / 收藏的), `Segmented` (settings option groups), the TV rail tab list (home / library / discover / search / settings, vertical: UP/DOWN) | Whole bar highlighted; LEFT/RIGHT (UP/DOWN on the rail) change the selection immediately, animated; content follows | Not required (OK is a no-op on the bar while focus is on it — no confirm ring). Exception: on the **Songs** sort bar and the **playlist** sort bar OK flips the direction of the active key (标题 A-Z ↔ 标题 Z-A, 艺人 A-Z ↔ 艺人 Z-A / 专辑 A-Z ↔ 专辑 Z-A), the same as tapping the selected tab with a pointer. 加入时间, the whole Albums sort bar (标题 A-Z / 发行时间) and 默认 have no reverse order |
 | **Action** | hero cards, mode rows, song rows, album / playlist covers, Play/Shuffle buttons, playlist filter button, settings rows, the rail's Now Playing cover and bottom avatar | Focus ring / scale / brighten (existing `Tap` ring) | Activates |
 | **Overlay** | menus, dialogs, queue sheet, now playing controls | Own modal focus scope | Activates / closes |
 
@@ -132,7 +132,7 @@ bottom (40×40, 24 px bottom inset).
 - LEFT from the first control of any content row → the rail's tab bar (the
   active tab), never the cover or avatar at the same height.
 - RIGHT from the rail → on `/library*` pages it goes to the page's **top
-  header row first** — the `歌曲 | 专辑 | 歌单 | 艺人` tab bar
+  header row first** — the `歌单 | 专辑 | 艺人 | 歌曲` tab bar
   (`TvPageSectionsScope.latest` row 0, enabled by
   `TvShellRegions.railEnterTopRow`), so selecting 音乐库 and pressing RIGHT
   lands on the tabs instead of an album card (DOWN then walks the sort row
@@ -141,10 +141,17 @@ bottom (40×40, 24 px bottom inset).
   to the rail), or the first real control when the page has none remembered
   yet — never a geometric jump to whatever sits to the right of the rail
   bar.
-- Switching tabs on the rail starts a fresh back stack on TV: the rail tabs
-  are peers, not history. Previously visited tabs are not left behind Back,
-  so Back on Home always reaches the home rule (open Now Playing + the
-  "press Back again to exit" hint) instead of walking back to another tab.
+- Per-section history stacks (r8, TV): every rail section (Home, Library,
+  Discover, Search, Settings) keeps its own page stack. Leaving a section
+  (e.g. an artist page opened from Library) and returning to it restores the
+  exact stack; Back walks the active section's stack one entry at a time.
+  Opening another section from the rail switches to that section's saved
+  stack, so Back on Home still reaches the home rule (open Now Playing + the
+  1 s 「再按返回退出」 toast) instead of walking back to another tab.
+- Staying in Now Playing for 1 minute without leaving clears every section's
+  history stack (each resets to its root); closing Now Playing earlier
+  cancels that timer. Track changes and showing the controls do not restart
+  it.
 - RIGHT at the last control of a row → no-op (do not wrap, do not fall to a
   lower row).
 - LEFT at content edges of a row → rail (never a geometric jump to another shelf).
@@ -179,7 +186,10 @@ bottom (40×40, 24 px bottom inset).
 
 Header has two rows, hierarchy top → bottom:
 
-1. **Tab row** (`歌曲 | 专辑 | 歌单 | 艺人`) — Navigation, top of header.
+1. **Tab row** (`歌单 | 专辑 | 艺人 | 歌曲`) — Navigation, top of header. The
+   default landing tab is `playlists`; it is configurable via the settings
+   `libraryDefaultTab` (MCP `libraryDefaultTab`, one of `playlists`, `albums`,
+   `artists`, `songs`).
 2. **Sort / filter row** — Navigation, its own row **below** the tabs,
    directly above the content. Its content depends on the tab:
    - 歌曲: `加入时间 · 标题 A-Z · 艺人 A-Z · 专辑 A-Z` (OK on 标题 / 艺人 / 专辑
@@ -198,14 +208,17 @@ the direction only on the 歌曲 sort bar (see above).
 ### Home (`/home`)
 
 - The modes section opens with up to two large hero cards (the source's first
-  two modes; NetEase: 每日推荐 · 私人FM). The TV-only `继续播放` (Continue
-  Playing) card returns to Now Playing and is shown only while a queue exists:
-  - when `心动模式` (Heartbeat) is one of the two hero cards, `继续播放` sits
-    right next to it in the hero row;
+  two modes). The TV-only `继续播放` (Continue Playing) card returns to Now
+  Playing and is shown only while a queue exists. Its eyebrow reads
+  `继续播放：歌名 歌手` (current title + artist) and it sits on the **LEFT** of
+  the hero row, with the `心动模式` (Heartbeat) card on its **RIGHT**:
+  - when the Heartbeat mode is one of the two hero cards, `继续播放` takes
+    the left hero slot and Heartbeat moves to the right slot (the other hero
+    drops into the small rows);
   - when Heartbeat is one of the small rows, `继续播放` is inserted right
-    after it;
-  - when the source has no Heartbeat card at all (NetEase), `继续播放` leads
-    the small rows — the first row below the hero cards.
+    before it;
+  - when the plugin provides no Heartbeat card at all, `继续播放` leads the
+    small rows — the first row below the hero cards.
 - Row 1+: the remaining mode rows (3 per row), then shelves / song grids.
 - No bottom mini player on TV; the rail's now-playing cover (top) opens Now
   Playing.

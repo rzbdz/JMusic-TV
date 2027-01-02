@@ -125,7 +125,8 @@ class ModesSection extends StatelessWidget {
       ? _StationHero(key: ValueKey('station:${x.station}'), src: src, mode: x)
       : _CoversHero(src: src, mode: x);
 
-  // The NetEase plugin emits the Heartbeat station as station 'heartbeat'; other sources only carry the title
+  // The Heartbeat station is identified by station 'heartbeat' or a title
+  // containing '心动' / 'heartbeat'; other sources only carry the title
   static bool _isHeartbeat(m.Mode x) =>
       x.station == 'heartbeat' ||
       x.title.contains('心动') ||
