@@ -628,21 +628,20 @@ void main() {
       expect(painter.levels.every((v) => v >= 0 && v <= 1), isTrue);
 
       await t.pumpWidget(_centered(const NpBandIndicator(playing: false)));
-      await t.pump(const Duration(milliseconds: 16));
-      // Still decaying right after the pause.
-      expect(t.binding.transientCallbackCount, 1);
-      // Within 180 ms the bars are flat and the ticker has stopped.
+      // Within 180 ms the bars settle on the paused pattern and the ticker
+      // has stopped (an uneven, stilled equaliser — never three equal dots).
       for (var i = 0; i < 5; i++) {
         await t.pump(const Duration(milliseconds: 40));
       }
-      expect(painter.levels, [0.0, 0.0, 0.0]);
+      expect(painter.levels, npBandStaticLevels(playing: false));
+      expect(painter.levels, [0.30, 0.62, 0.18]);
       expect(t.binding.transientCallbackCount, 0);
       expect(t.binding.hasScheduledFrame, isFalse);
       await t.pumpAndSettle();
     });
 
-    testWidgets('reduceMotion: static pattern while playing, flat dashes when '
-        'paused, no ticker', (t) async {
+    testWidgets('reduceMotion: static pattern while playing, paused pattern, '
+        'no ticker', (t) async {
       debugSetReduceMotionPref(kReduceMotionOn);
       await t.pumpWidget(_centered(const NpBandIndicator(playing: true)));
       await t.pump(const Duration(milliseconds: 300));
@@ -653,8 +652,8 @@ void main() {
       await t.pumpWidget(_centered(const NpBandIndicator(playing: false)));
       await t.pump();
       expect(t.binding.transientCallbackCount, 0);
-      expect(painterOf(t).levels, [0.0, 0.0, 0.0]);
-      expect(npBandStaticLevels(playing: false), [0.0, 0.0, 0.0]);
+      expect(painterOf(t).levels, npBandStaticLevels(playing: false));
+      expect(npBandStaticLevels(playing: false), [0.30, 0.62, 0.18]);
       await t.pumpAndSettle();
     });
 
@@ -662,7 +661,7 @@ void main() {
       await t.pumpWidget(_centered(const NpBandIndicator(playing: false)));
       await t.pump(const Duration(milliseconds: 100));
       expect(t.binding.transientCallbackCount, 0);
-      expect(painterOf(t).levels, [0.0, 0.0, 0.0]);
+      expect(painterOf(t).levels, npBandStaticLevels(playing: false));
     });
 
     testWidgets('synthetic mix is bounded 0..1 and differs between bars',

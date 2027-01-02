@@ -2505,12 +2505,12 @@ void main() {
           .whereType<NpBandPainter>()
           .first;
       expect(painter().levels, [0.55, 0.9, 0.4]);
-      // Pause at rest (long OK): the bars collapse to the rest dashes.
+      // Pause at rest (long OK): the bars settle on the paused pattern.
       await hold(t, LogicalKeyboardKey.select, ms: 650);
       await t.pump(const Duration(milliseconds: 300));
       expect(app.playing, isFalse);
       expect(t.widget<NpBandIndicator>(band).playing, isFalse);
-      expect(painter().levels, [0.0, 0.0, 0.0]);
+      expect(painter().levels, npBandStaticLevels(playing: false));
       // Resume: the pattern is back.
       await hold(t, LogicalKeyboardKey.select, ms: 650);
       await t.pump(const Duration(milliseconds: 300));
