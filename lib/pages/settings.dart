@@ -996,7 +996,7 @@ class _AboutTab extends StatelessWidget {
           children: [
             Image.asset('assets/app_icon.png', width: 96, height: 96),
             const SizedBox(height: 12),
-            tx('JMusic', 24, w: w800, f: F.wide),
+            tx('JMusic-TV', 24, w: w800, f: F.wide),
             const SizedBox(height: 40),
             const SizedBox(width: 512, child: _About()),
           ],
@@ -1040,7 +1040,7 @@ class _About extends StatelessWidget {
       child: Column(
         children: [
           _line(
-            l.aboutVersion(appVersion),
+            _tvVersionLabel(context),
             ListenableBuilder(
               listenable: Updater.instance,
               builder: (context, _) {
@@ -1057,6 +1057,8 @@ class _About extends StatelessWidget {
               },
             ),
           ),
+          _gap,
+          _line(_upstreamVersionLabel(context), const SizedBox.shrink()),
           _gap,
           _rule(),
           _gap,
@@ -1086,6 +1088,19 @@ class _About extends StatelessWidget {
       ),
     );
   }
+
+  /// Locale switch for the two version lines without new ARB keys.
+  bool _isZh(BuildContext context) {
+    final lang = Localizations.maybeLocaleOf(context)?.languageCode ?? 'zh';
+    return lang == 'zh';
+  }
+
+  String _tvVersionLabel(BuildContext context) =>
+      _isZh(context) ? 'TV 版本 $appVersionLabel' : 'TV version $appVersionLabel';
+
+  String _upstreamVersionLabel(BuildContext context) => _isZh(context)
+      ? 'YesPlayMusic 版本 v$upstreamVersion'
+      : 'YesPlayMusic version v$upstreamVersion';
 
   /// Manual check: a newer release downloads and installs right away, otherwise
   /// only a toast reports the result.
