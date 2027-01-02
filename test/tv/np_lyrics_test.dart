@@ -96,6 +96,7 @@ const _markerKey = ValueKey('tv-np-lyric-sel');
 Widget _app({
   required List<NpLyricRow> rows,
   required int singing,
+  int? anchor,
   int? picked,
   bool controlsShown = false,
   double topInset = _topInset,
@@ -118,6 +119,7 @@ Widget _app({
                 child: NpLyricsView(
                   rows: rows,
                   singing: singing,
+                  anchor: anchor,
                   picked: picked,
                   controlsShown: controlsShown,
                   topInset: topInset,
@@ -924,4 +926,70 @@ void main() {
       expect(m, lessThan(0.86));
     },
   );
+
+  // ───────────── karaoke fill (r8.1): interlude, clock, grey hierarchy ─────
+
+  group('karaoke fill', () {
+    // 4 lines, 4 s cues; line 1 is cleared early by a blank cue at 5 s and
+    // line 2 starts at 8 s → interlude 5..8 s with singing = −1, anchor = 1.
+    const cleared = [
+      NpLyricRow(main: '第一句歌词', startMs: 0, endMs: 5000, clearAt: 5000),
+      NpLyricRow(main: '第二句歌词', startMs: 1000, endMs: 5000, clearAt: 5000),
+      NpLyricRow(main: '第三句歌词', startMs: 8000),
+      NpLyricRow(main: '第四句歌词', startMs: 12000),
+    ];
+
+    testWidgets('interlude after a blank cue keeps the fill on the last line '
+        'and runs it to 100 % at clearAt', (tester) async {
+      _setView(tester);
+      await tester.pumpWidget(
+        _app(rows: cleared, singing: -1, anchor: 1),
+      );
+      await tester.pump();
+      // The karaoke box is still on row 1 (the last reached line).
+      expect(_karaokeText(tester, 1), isNotNull);
+      expect(_karaokeText(tester, 2), isNull);
+      // The focal row stays the anchor during the whole interlude: it is not
+      // blurred, and the following rows are.
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('np-lyric-1')),
+          matching: find.byType(ImageFiltered),
+        ),
+        findsNothing,
+      );
+    });
+
+    testWidgets('before the first line (anchor −1, singing −1) nothing is '
+        'karaoke', (tester) async {
+      _setView(tester);
+      await tester.pumpWidget(_app(rows: cleared, singing: -1, anchor: -1));
+      await tester.pump();
+      expect(_karaokeText(tester, 0), isNull);
+    });
+
+    testWidgets('karaoke box at the anchor row uses the current-line grey: '
+        'bright fill, raised unsung grey, dimmer neighbours', (tester) async {
+      await _start(tester, rows: _en, singing: 2);
+      final k = _karaokeText(tester, 2)!;
+      expect(
+        k.fillColor.a,
+        closeTo(NpLyricsView.activeAlpha, 0.01), // 0.96 — brightest
+      );
+      final unsung = k.baseColor.a;
+      expect(
+        unsung,
+        closeTo(NpLyricsView.activeAlpha * NpLyricsView.kNpKaraokeBase, 0.01),
+      );
+      expect(unsung, greaterThan(0.55)); // clearly lighter than neighbours
+      expect(unsung, lessThan(k.fillColor.a));
+      // Neighbouring rows (plain text) are at the dim scroll-mask greys.
+      expect(_mainStyle(tester, 1).color!.a, closeTo(npLyricRowAlpha(1), 0.01));
+      expect(_mainStyle(tester, 3).color!.a, closeTo(npLyricRowAlpha(1), 0.01));
+      expect(unsung, greaterThan(npLyricRowAlpha(1) + 0.12));
+      // No ticker at rest: the fill's frame clock is not running.
+      expect(tester.binding.transientCallbackCount, 0);
+      expect(tester.binding.hasScheduledFrame, isFalse);
+    });
+  });
 }

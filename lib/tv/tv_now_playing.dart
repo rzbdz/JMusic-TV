@@ -1324,9 +1324,7 @@ class _TvNowPlayingState extends State<TvNowPlaying>
                   left: l.columnLeft,
                   top: l.titleTop,
                   width: l.columnW,
-                  child: RepaintBoundary(
-                    child: _titleRow(context, app, t, l),
-                  ),
+                  child: RepaintBoundary(child: _titleRow(context, app, t, l)),
                 ),
               ],
             );
@@ -1423,78 +1421,92 @@ class _TvNowPlayingState extends State<TvNowPlaying>
         SizedBox(width: titleSize * 0.35),
         Padding(
           padding: EdgeInsets.only(top: l.heartTop),
-          child: AnimatedBuilder(
-            animation: Listenable.merge([
-              _likeFill,
-              _burst,
-              _overlayCtrl,
-              _heartFocus,
-            ]),
-            builder: (context, _) {
-              final burst = _burst.value;
-              final v = _likeFill.value;
-              final overlay = _overlayCtrl.value.clamp(0.0, 1.0);
-              final focus = _heartFocus.value.clamp(0.0, 1.0);
-              return Opacity(
-                // The long-press like overlay carries the big heart: the
-                // small heart (and its focus block) hide while it shows.
-                opacity: 1.0 - overlay,
-                child: SizedBox(
-                  width: l.heartSize,
-                  height: l.heartSize,
-                  child: Stack(
-                    clipBehavior: Clip.none,
-                    alignment: Alignment.center,
-                    children: [
-                      NpHeart(
-                        key: const ValueKey('tv-np-heart'),
-                        size: l.heartSize,
-                        liked: app.isLiked,
-                        // Raw 0 → 1 rising gesture progress; the painter
-                        // handles liking (the outline fills in) vs unliking
-                        // (the solid drains out). Back to 0 once the toggle
-                        // lands. The trace is drawn on the big overlay heart.
-                        trace: v <= 0 ? 0.0 : v,
-                        burst: burst >= 1.0 ? 0.0 : burst,
-                        clockwise: !app.isLiked,
-                        onTap: () {
-                          _toggleLike(app);
-                          _pokeIdle();
-                        },
-                      ),
-                      // HeartZone focus: a rounded-rectangle block around the
-                      // small heart (accent thin border + light tint), the
-                      // same focus language as the rail / tabs highlight. No
-                      // block when unfocused.
-                      if (focus > 0)
-                        Positioned(
-                          left: -_heartFocusPad,
-                          right: -_heartFocusPad,
-                          top: -_heartFocusPad,
-                          bottom: -_heartFocusPad,
-                          child: IgnorePointer(
-                            child: DecoratedBox(
-                              key: const ValueKey('tv-np-heart-focus'),
-                              decoration: BoxDecoration(
-                                color: accent.withValues(alpha: 0.16 * focus),
-                                borderRadius: BorderRadius.circular(
-                                  _heartFocusRadius,
-                                ),
-                                border: Border.all(
-                                  color: accent.withValues(
-                                    alpha: 0.95 * focus,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              AnimatedBuilder(
+                animation: Listenable.merge([
+                  _likeFill,
+                  _burst,
+                  _overlayCtrl,
+                  _heartFocus,
+                ]),
+                builder: (context, _) {
+                  final burst = _burst.value;
+                  final v = _likeFill.value;
+                  final overlay = _overlayCtrl.value.clamp(0.0, 1.0);
+                  final focus = _heartFocus.value.clamp(0.0, 1.0);
+                  return Opacity(
+                    // The long-press like overlay carries the big heart: the
+                    // small heart (and its focus block) hide while it shows.
+                    opacity: 1.0 - overlay,
+                    child: SizedBox(
+                      width: l.heartSize,
+                      height: l.heartSize,
+                      child: Stack(
+                        clipBehavior: Clip.none,
+                        alignment: Alignment.center,
+                        children: [
+                          NpHeart(
+                            key: const ValueKey('tv-np-heart'),
+                            size: l.heartSize,
+                            liked: app.isLiked,
+                            // Raw 0 → 1 rising gesture progress; the painter
+                            // handles liking (the outline fills in) vs unliking
+                            // (the solid drains out). Back to 0 once the toggle
+                            // lands. The trace is drawn on the big overlay heart.
+                            trace: v <= 0 ? 0.0 : v,
+                            burst: burst >= 1.0 ? 0.0 : burst,
+                            clockwise: !app.isLiked,
+                            onTap: () {
+                              _toggleLike(app);
+                              _pokeIdle();
+                            },
+                          ),
+                          // HeartZone focus: a rounded-rectangle block around the
+                          // small heart (accent thin border + light tint), the
+                          // same focus language as the rail / tabs highlight. No
+                          // block when unfocused.
+                          if (focus > 0)
+                            Positioned(
+                              left: -_heartFocusPad,
+                              right: -_heartFocusPad,
+                              top: -_heartFocusPad,
+                              bottom: -_heartFocusPad,
+                              child: IgnorePointer(
+                                child: DecoratedBox(
+                                  key: const ValueKey('tv-np-heart-focus'),
+                                  decoration: BoxDecoration(
+                                    color: accent.withValues(
+                                      alpha: 0.16 * focus,
+                                    ),
+                                    borderRadius: BorderRadius.circular(
+                                      _heartFocusRadius,
+                                    ),
+                                    border: Border.all(
+                                      color: accent.withValues(
+                                        alpha: 0.95 * focus,
+                                      ),
+                                      width: 2,
+                                    ),
                                   ),
-                                  width: 2,
                                 ),
                               ),
                             ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              );
-            },
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+              // Word-sync (TTML) tag under the heart: only when this song's
+              // lyrics really carry per-word timing.
+              if (app.hasWordSyncLyrics) ...[
+                SizedBox(height: l.heartSize * 0.16),
+                const NpTtmlTag(key: ValueKey('tv-np-ttml')),
+              ],
+            ],
           ),
         ),
       ],
@@ -1537,9 +1549,11 @@ class _TvNowPlayingState extends State<TvNowPlaying>
                       : (i == lines.length - 1 && totalMs > lines[i].start
                             ? totalMs
                             : null)),
+              clearAt: lines[i].clearAt,
             ),
         ],
         singing: app.lyricIndex,
+        anchor: app.lyricAnchorIndex,
         picked: _sel,
         controlsShown: controlsShown,
         blurSigmaFactor: tvLyricBlurFactor,
@@ -2036,4 +2050,38 @@ class _ArtworkDecelCurve extends Curve {
 
   @override
   double transformInternal(double t) => 1.0 - math.pow(1.0 - t, 2.4);
+}
+
+/// Small glass tag shown under the like heart when the current song's lyrics
+/// have per-word timing (YRC / TTML / enhanced LRC). White-grey pill that
+/// follows the app's rounded, translucent focus/label language.
+class NpTtmlTag extends StatelessWidget {
+  const NpTtmlTag({super.key, this.height = 16});
+
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: height,
+      padding: EdgeInsets.symmetric(horizontal: height * 0.42),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: wa(0.14),
+        borderRadius: BorderRadius.circular(height * 0.34),
+        border: Border.all(color: wa(0.30), width: 1),
+      ),
+      child: Text(
+        'TTML',
+        style: ts(
+          height * 0.62,
+          w: w800,
+          c: wa(0.86),
+          f: F.wide,
+          h: 1.0,
+          ls: height * 0.06,
+        ),
+      ),
+    );
+  }
 }

@@ -4578,6 +4578,7 @@ class AppState extends ChangeNotifier {
     _lyrics = const [];
     _lyricsRaw = null;
     _lyricsKey = null;
+    _lyricsWordSync = false;
     _lyricsRequests.clear();
     _stopEngine();
     _playbackSoon();
@@ -5403,6 +5404,7 @@ class AppState extends ChangeNotifier {
   List<LyricLine> _lyrics = const [];
   m.Lyrics? _lyricsRaw;
   String? _lyricsKey;
+  bool _lyricsWordSync = false;
   final Map<String, int> _lyricsRequests = {};
   int _lyricsRequestSerial = 0;
 
@@ -5411,6 +5413,10 @@ class AppState extends ChangeNotifier {
       _lyricsKey == track.key ? _lyrics : const [];
 
   bool get hasLyrics => lyricLines.isNotEmpty;
+
+  /// Whether the current song's lyrics carry per-word timing (word-synced):
+  /// YRC lines from the plugin, enhanced LRC or an injected TTML track.
+  bool get hasWordSyncLyrics => _lyricsKey == track.key && _lyricsWordSync;
 
   /// Lyrics for the current song are still being fetched from the source (the source supports lyrics and isn't done yet).
   bool get lyricsLoading {
@@ -5423,6 +5429,9 @@ class AppState extends ChangeNotifier {
 
   List<LyricLine> _parseLyrics(m.Lyrics l) {
     final lines = lrc.lyricLines(l);
+    // Per-word timing (YRC from the plugin, enhanced LRC <mm:ss.xx>, or an
+    // injected TTML source): lets the TV Now Playing page show the TTML tag.
+    _lyricsWordSync = lines.any((x) => x.words.isNotEmpty);
     return [
       for (var i = 0; i < lines.length; i++)
         if (lines[i].text.isNotEmpty)

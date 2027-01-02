@@ -75,12 +75,20 @@ import 'package:yesplaymusic/ui/modal_depth.dart' show appModalDepth;
 import '../pages/pages_smoke_test.dart' show appFor, prepareEnv;
 
 class _LyricsSource extends Source {
-  _LyricsSource(this._lrc, {this._translation = '', this.byId = const {}});
+  _LyricsSource(
+    this._lrc, {
+    this._translation = '',
+    this.byId = const {},
+    this.wordSync = false,
+  });
   final String _lrc;
   final String _translation;
 
   /// Per-track translations (overrides [_translation] for that track id).
   final Map<String, String> byId;
+
+  /// Songs whose lyrics carry per-word timing (YRC words in `lines`).
+  final bool wordSync;
 
   @override
   m.SourceInfo get info => const m.SourceInfo(id: 'test', name: 'Test');
@@ -89,8 +97,36 @@ class _LyricsSource extends Source {
   Set<String> get ops => const {Op.lyrics, Op.stream};
 
   @override
-  Future<m.Lyrics> lyrics(String id) async =>
-      m.Lyrics(lrc: _lrc, translation: byId[id] ?? _translation);
+  Future<m.Lyrics> lyrics(String id) async {
+    if (!wordSync) {
+      return m.Lyrics(lrc: _lrc, translation: byId[id] ?? _translation);
+    }
+    // YRC-style lines: every word carries its own start/end.
+    return m.Lyrics(
+      lrc: _lrc,
+      translation: byId[id] ?? _translation,
+      lines: [
+        for (var i = 0; i < 4; i++)
+          m.LyricLine(
+            start: i * 10000,
+            end: (i + 1) * 10000,
+            text: 'Line ${['one', 'two', 'three', 'four'][i]}',
+            words: [
+              m.LyricWord(
+                start: i * 10000,
+                end: i * 10000 + 400,
+                text: 'Line ',
+              ),
+              m.LyricWord(
+                start: i * 10000 + 400,
+                end: i * 10000 + 900,
+                text: ['one', 'two', 'three', 'four'][i],
+              ),
+            ],
+          ),
+      ],
+    );
+  }
 
   @override
   Future<m.AudioStream> stream(String id, {String quality = 'high'}) async =>
@@ -307,6 +343,7 @@ void main() {
     String? lrc,
     String? translation,
     Map<String, String>? translationById,
+    bool wordSync = false,
     Locale locale = const Locale('zh'),
     Size size = const Size(1280, 720),
   }) async {
@@ -319,9 +356,10 @@ void main() {
         lrc ?? _lrc,
         translation: translation ?? '',
         byId: translationById ?? const {},
+        wordSync: wordSync,
       ),
     );
-    if (lrc != null || translation != null) {
+    if (lrc != null || translation != null || wordSync) {
       tracks = [
         Track(
           title: tracks.first.title,
@@ -2908,6 +2946,138 @@ void main() {
     expect(tvControlsShown, isFalse);
     await t.pump(const Duration(seconds: 3));
   });
+  testWidgets(
+    'TTML tag: shown as a small pill under the heart only when the lyrics have per-word timing',
+    (t) async {
+      await open(t);
+      // Plain LRC: no word timing → no tag.
+      expect(app.hasWordSyncLyrics, isFalse);
+      expect(find.byKey(const ValueKey('tv-np-ttml')), findsNothing);
+      expect(find.byType(NpTtmlTag), findsNothing);
+      await t.pump(const Duration(seconds: 8));
+    },
+  );
+
+  testWidgets(
+    'TTML tag: white-grey rounded pill below the heart, inside the column',
+    (t) async {
+      await open(t, wordSync: true);
+      expect(app.hasWordSyncLyrics, isTrue);
+      final tag = find.byKey(const ValueKey('tv-np-ttml'));
+      expect(tag, findsOneWidget);
+      expect(find.text('TTML'), findsOneWidget);
+      final heart = t.getRect(find.byKey(const ValueKey('tv-np-heart')));
+      final r = t.getRect(tag);
+      // Directly under the heart, centred on it.
+      expect(r.top, greaterThanOrEqualTo(heart.bottom));
+      expect(r.top - heart.bottom, lessThan(12));
+      expect(r.center.dx, closeTo(heart.center.dx, 1.5));
+      // Pill: rounded, low-contrast glass fill + hairline border.
+      final deco =
+          t
+                  .widget<Container>(
+                    find
+                        .descendant(of: tag, matching: find.byType(Container))
+                        .first,
+                  )
+                  .decoration!
+              as BoxDecoration;
+      expect(deco.borderRadius, isNotNull);
+      expect(deco.border, isNotNull);
+      expect(r.height, closeTo(16, 0.5));
+      expect(r.width, greaterThan(r.height * 1.6));
+      final label = t.widget<Text>(find.text('TTML'));
+      expect(label.style!.color!.a, closeTo(0.86, 0.02));
+      expect(label.style!.fontWeight, w800);
+      // The tag stays above the controls row.
+      await showControls(t);
+      expect(tvControlsShown, isTrue);
+      final row = t.getRect(find.byKey(const ValueKey('tv-np-play')));
+      expect(r.bottom, lessThan(row.top));
+      await t.pump(const Duration(seconds: 8));
+    },
+  );
+  testWidgets(
+    'karaoke fill clock: extrapolates between the 10 Hz position samples on every frame and stops when the cue is full',
+    (t) async {
+      await open(t);
+      // Line two spans 10 s → 20 s; position 12 s = 20 %.
+      double fill() => t
+          .widget<NpLyricsKaraokeText>(
+            find.byKey(const ValueKey('np-karaoke-active')),
+          )
+          .progress
+          .value;
+      final p0 = fill();
+      expect(p0, greaterThan(0.18));
+      // No new position sample: the fill still advances frame by frame.
+      var prev = p0;
+      final steps = <double>[];
+      for (var i = 0; i < 6; i++) {
+        await t.pump(const Duration(milliseconds: 100));
+        final p = fill();
+        steps.add(p - prev);
+        expect(p, greaterThan(prev), reason: 'frame $i must advance the fill');
+        prev = p;
+      }
+      // Smooth: each 100 ms frame adds ≈ 0.01 of the 10 s cue (not one big
+      // 0.1 jump when a sample lands).
+      for (final d in steps) {
+        expect(d, greaterThan(0.005));
+        expect(d, lessThan(0.03));
+      }
+      // A new sample re-anchors the clock: at 21 s the cue is line three
+      // (20 s → 30 s), so the fill restarts near 10 % and keeps moving.
+      app.position = 21;
+      await t.pump(const Duration(milliseconds: 100));
+      await t.pump(const Duration(milliseconds: 100));
+      expect(fill(), greaterThan(0.08));
+      expect(fill(), lessThan(0.20));
+      await t.pump(const Duration(seconds: 8));
+    },
+  );
+
+  testWidgets(
+    'karaoke fill across a blank-cue interlude: the previous line keeps the fill and finishes it at the blank cue',
+    (t) async {
+      await open(
+        t,
+        waitForLyrics: false,
+        lrc:
+            '[00:00.00]Line one\n'
+            '[00:04.00]Line two\n'
+            '[00:06.00]\n'
+            '[00:10.00]Line three\n',
+      );
+      await waitLyrics(t);
+      expect(app.lyricLines, hasLength(3));
+      final active = find.byKey(const ValueKey('np-karaoke-active'));
+      double fill() => t.widget<NpLyricsKaraokeText>(active).progress.value;
+      // Line two (4 s → 6 s blank cue): at 5 s = 50 %.
+      app.position = 5;
+      await t.pump(const Duration(milliseconds: 100));
+      await t.pump(const Duration(milliseconds: 100));
+      expect(app.lyricIndex, 1);
+      expect(fill(), greaterThan(0.45));
+      expect(fill(), lessThan(0.75));
+      // In the interlude (6 s..10 s) app.lyricIndex is −1, but the fill keeps
+      // running on line two and reaches 100 % at the blank cue.
+      app.position = 6.5;
+      await t.pump(const Duration(milliseconds: 100));
+      await t.pump(const Duration(milliseconds: 100));
+      expect(app.lyricIndex, -1);
+      expect(active, findsOneWidget);
+      final k = t.widget<NpLyricsKaraokeText>(active);
+      expect(k.text, 'Line two');
+      expect(fill(), 1.0);
+      // The fill's frame clock and scroll animation settle: nothing ticks.
+      await t.pump(const Duration(milliseconds: 900));
+      expect(fill(), 1.0);
+      expect(t.binding.transientCallbackCount, 0);
+      expect(t.binding.hasScheduledFrame, isFalse);
+      await t.pump(const Duration(seconds: 8));
+    },
+  );
 }
 
 double mathMin(double a, double b) => a < b ? a : b;
@@ -2944,4 +3114,5 @@ class _ExitTimer implements Timer {
     _active = false;
     callback();
   }
+
 }
